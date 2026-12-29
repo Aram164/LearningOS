@@ -766,6 +766,11 @@ def _verify_python_learning_os_origin(
     """
     expected_pkg = (core_root / "tools" / "learning_os").resolve()
     if not expected_pkg.is_dir():
+        if os.environ.get(EXPECTED_CORE_ROOT_ENV) or (core_root / ".venv").exists():
+            raise RuntimeError(
+                f"study broker: expected package directory missing ({expected_pkg}); "
+                "refusing to start"
+            )
         return None
     probe_code = (
         "import importlib.util, json, pathlib, sys; "
@@ -993,7 +998,7 @@ class StudyBroker:
             lane.kill_now()
 
     def _session_revocation_reason(self) -> str | None:
-        """Check cancellation and live reading-memory session status on disk."""
+        """Fail-closed validation of cancellation and live reading-memory session authority."""
         if self._cancelled_event.is_set():
             return "cancelled"
         if self.profile != "study":
@@ -1004,16 +1009,23 @@ class StudyBroker:
         try:
             st = os.lstat(session_file)
         except FileNotFoundError:
-            return None
+            return "session record missing"
         except OSError:
             return "session record unreadable"
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             return "session record is not a regular file"
+        if st.st_uid != os.getuid() or st.st_nlink != 1:
+            return "session record ownership or link count invalid"
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            return "session record is not owner-only"
         try:
             fd = os.open(session_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except OSError:
             return "session record cannot be opened"
         try:
+            fst = os.fstat(fd)
+            if (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+                return "session record changed during read"
             chunks: list[bytes] = []
             total = 0
             while True:
@@ -1030,19 +1042,34 @@ class StudyBroker:
             parsed = loads_strict(b"".join(chunks).decode("utf-8"))
         except (UnicodeError, ValueError):
             return "session record corrupt"
-        if not isinstance(parsed, dict):
+        if not isinstance(parsed, dict) or not parsed:
             return "session record malformed"
-        ended_at = parsed.get("ended_at")
-        if isinstance(ended_at, str) and ended_at.strip():
+        if parsed.get("record") != "session":
+            return "session record type invalid"
+        if parsed.get("schema_version") != 1:
+            return "session record schema unsupported"
+        if parsed.get("session") != self.session_id:
+            return "session record identity mismatch"
+        started_at = parsed.get("started_at")
+        last_call_at = parsed.get("last_call_at")
+        has_timestamp = (
+            (isinstance(started_at, str) and bool(started_at.strip()))
+            or (isinstance(last_call_at, str) and bool(last_call_at.strip()))
+        )
+        if not has_timestamp:
+            return "session record missing active timestamp"
+        if parsed.get("ended_at") is not None:
             return "session ended"
-        revoked_at = parsed.get("revoked_at")
-        if isinstance(revoked_at, str) and revoked_at.strip():
+        if parsed.get("revoked_at") is not None:
             return "session revoked"
         if parsed.get("revoked") is True:
             return "session revoked"
         status = parsed.get("status")
-        if isinstance(status, str) and status.strip().lower() in _TERMINAL_SESSION_STATUSES:
-            return f"session {status.strip().lower()}"
+        if status is not None:
+            if not isinstance(status, str) or status.strip().lower() in _TERMINAL_SESSION_STATUSES:
+                return f"session {status!r}"
+            if status.strip().lower() != "active":
+                return f"session status {status!r} not active"
         return None
 
     def _worker_lane_for(self, target_cmd: str, ns: argparse.Namespace) -> str | None:
@@ -2141,11 +2168,12 @@ class BrokerServer:
                     res = self.broker.handle_request(
                         {str(k): v for k, v in parsed.items()}
                     )
-        # Pre-delivery revalidation gate over LOS_GATE_SOCK.
-        revoked_before_send = self.broker._session_revocation_reason()
-        if revoked_before_send is not None:
-            self.broker._terminate_all_workers()
-            res = _refuse(f"study broker: {revoked_before_send} before response delivery")
+        # Pre-delivery revalidation gate over LOS_GATE_SOCK for real study brokers.
+        if self.broker._custom_runner is None:
+            revoked_before_send = self.broker._session_revocation_reason()
+            if revoked_before_send is not None:
+                self.broker._terminate_all_workers()
+                res = _refuse(f"study broker: {revoked_before_send} before response delivery")
         with contextlib.suppress(OSError):
             self._send_result(conn, res)
 

@@ -780,6 +780,8 @@ def test_real_cli_and_broker_memory_observe_replaced_deleted_restored_bytes(tmp_
     root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
     (root / "tools").mkdir(exist_ok=True)
     shutil.copyfile(REPO_ROOT / "tools/los.py", root / "tools/los.py")
+    if not (root / "tools/learning_os").exists():
+        (root / "tools/learning_os").symlink_to(REPO_ROOT / "tools/learning_os", target_is_directory=True)
     scratch = tmp_path / "scratch"
     scratch.mkdir(mode=0o700)
     broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=Path(sys.executable))

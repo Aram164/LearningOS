@@ -3452,7 +3452,12 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                         )
                         prepared_context = PreparedSearchContext.from_dict(context_data)
                     if prepared_context is not None:
-                        publish_prepared = (lookup.expected_fingerprint, context_data, repo.concepts)
+                        publish_prepared = (
+                            lookup.expected_fingerprint,
+                            context_data,
+                            repo.concepts,
+                            lookup.parent_digest,
+                        )
                 except (OSError, ValueError):
                     prepared_context = None
     else:
@@ -3686,8 +3691,13 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     def finalize_observations() -> None:
         _validate_search_observations(batch.observations)
         if publish_prepared is not None:
-            fingerprint, context_data, concepts = publish_prepared
-            save_prepared_search_context(root, expected_fingerprint=fingerprint, data=context_data)
+            fingerprint, context_data, concepts, parent_digest = publish_prepared
+            save_prepared_search_context(
+                root,
+                expected_fingerprint=fingerprint,
+                data=context_data,
+                expected_parent_digest=parent_digest,
+            )
             save_prepared_concepts(root, concepts)
 
     if not hypotheses:

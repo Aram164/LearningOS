@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import importlib
 import os
 import threading
 import weakref
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
@@ -237,6 +239,31 @@ _EMBEDDER_CACHES: weakref.WeakKeyDictionary[
 ] = weakref.WeakKeyDictionary()
 _EMBEDDER_CACHES_LOCK = threading.Lock()
 MAX_CACHED_PARTITIONS_PER_EMBEDDER = 16
+_REQUEST_QUERY_CACHE: contextvars.ContextVar[
+    dict[tuple[int, str, str], VectorLRU] | None
+] = contextvars.ContextVar("los_request_query_cache", default=None)
+
+
+@contextlib.contextmanager
+def request_query_cache() -> Iterator[None]:
+    """Scope transient query-vector deduplication strictly to one request.
+
+    Per DEPENDENCY-MODEL.md, query embeddings expire at request boundaries and
+    never survive across independent requests.
+    """
+    token = _REQUEST_QUERY_CACHE.set({})
+    try:
+        yield
+    finally:
+        _REQUEST_QUERY_CACHE.reset(token)
+
+
+def clear_public_embedding_caches() -> None:
+    """Drop all non-record (``public``) partitions while retaining authorized record caches."""
+    with _EMBEDDER_CACHES_LOCK:
+        for partitions in _EMBEDDER_CACHES.values():
+            for key in [k for k in partitions if k and k[0] == "public"]:
+                partitions.pop(key, None)
 
 
 def _embedder_cache(embedder: Embedder, *, partition: tuple[str, ...]) -> VectorLRU:
@@ -271,13 +298,31 @@ def embed_batch(
     no_cache: bool | None = None,
     identity: EmbeddingIdentity | None = None,
 ) -> NDArray[np.float32]:
-    """Owned in-process public/transient batch path with request-local LRU."""
+    """Owned in-process public/transient batch path.
+
+    Query vectors (``field == "query"``) are strictly request-local via
+    ``_REQUEST_QUERY_CACHE`` (never retained in module-global caches across
+    requests, per DEPENDENCY-MODEL.md).
+    """
     current = identity or default_identity()
-    partition = ("public", current.policy_digest())
+    cache: VectorLRU | None
+    if field == "query":
+        req_caches = _REQUEST_QUERY_CACHE.get()
+        if req_caches is not None:
+            req_key = (id(embedder), current.policy_digest(), field)
+            cache = req_caches.get(req_key)
+            if cache is None:
+                cache = VectorLRU()
+                req_caches[req_key] = cache
+        else:
+            cache = None
+    else:
+        partition = ("public", current.policy_digest())
+        cache = _embedder_cache(embedder, partition=partition)
     outcome = embed_texts(
         embedder,
         texts,
-        cache=_embedder_cache(embedder, partition=partition),
+        cache=cache,
         identity=current,
         field=field,
         no_cache=no_cache,
@@ -292,6 +337,7 @@ def embed_canonical_records(
     core_root: Path,
     no_cache: bool | None = None,
     identity: EmbeddingIdentity | None = None,
+    text_prefix: str | None = None,
 ) -> EmbeddingOutcome:
     """Embed provenance-verified canonical record texts through shared-canonical.
 
@@ -331,6 +377,7 @@ def embed_canonical_records(
         persist=persistent is not None,
         no_cache=no_cache,
         diagnostic=diagnostic,
+        text_prefix=text_prefix,
     )
 
 

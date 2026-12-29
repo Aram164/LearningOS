@@ -127,7 +127,9 @@ def _verify_worker_execution_identity(core_root: Path) -> None:
     """Verify every loaded learning_os module resolves strictly inside core_root/tools."""
     expected_pkg = (core_root / "tools" / "learning_os").resolve()
     if not expected_pkg.is_dir():
-        return
+        raise RuntimeError(
+            f"study worker identity check failed: expected package directory missing ({expected_pkg})"
+        )
     pkg = sys.modules.get("learning_os")
     pkg_file = getattr(pkg, "__file__", None) if pkg is not None else None
     if not isinstance(pkg_file, str) or Path(pkg_file).resolve().parent != expected_pkg:
@@ -156,6 +158,11 @@ def _reset_module_globals(*, clear_caches: bool = False) -> None:
     tracer._current = None
     tracer._current_source = None
     observations._override_cache = None
+    if "learning_os.store.materials.semantic_runtime" in sys.modules:
+        from learning_os.store.materials import semantic_runtime
+
+        # Never retain public/transient embedding partitions across requests.
+        semantic_runtime.clear_public_embedding_caches()
 
     if clear_caches:
         from learning_os.store.derived import remembered
@@ -208,6 +215,7 @@ _TRACKED_CONTEXTVARS: tuple[tuple[str, str, object], ...] = (
     ("learning_os.app.render", "_RENDER", None),
     ("learning_os.app.commit", "LAST_VALIDATION", None),
     ("learning_os.store.transactions", "_ENGINE_PHASE", None),
+    ("learning_os.store.materials.semantic_runtime", "_REQUEST_QUERY_CACHE", None),
 )
 
 
@@ -246,7 +254,16 @@ def _dispatch_one(
     overflow: str | None = None
     exit_code = 2
     try:
-        with contextlib.redirect_stdout(cap_out), contextlib.redirect_stderr(cap_err):
+        query_scope = (
+            _request_query_cache_ctx()
+            if lane == "ml"
+            else contextlib.nullcontext()
+        )
+        with (
+            contextlib.redirect_stdout(cap_out),
+            contextlib.redirect_stderr(cap_err),
+            query_scope,
+        ):
             parser = cli_parser.invocation_parser(argv)
             try:
                 args = parser.parse_args(argv)
@@ -305,6 +322,12 @@ def _dispatch_one(
     return exit_code, cap_out.getvalue(), cap_err.getvalue(), overflow
 
 
+def _request_query_cache_ctx() -> contextlib.AbstractContextManager[None]:
+    from learning_os.store.materials import semantic_runtime
+
+    return semantic_runtime.request_query_cache()
+
+
 def _write_frame(stream: TextIO, payload: Mapping[str, object]) -> None:
     stream.write(json.dumps(dict(payload), ensure_ascii=False) + "\n")
     stream.flush()
@@ -359,10 +382,11 @@ def _serve_stdio() -> int:
     # Strip spawn-only handshake markers before snapshotting baseline env.
     for key in (HANDSHAKE_ENV, LANE_ENV, CORE_ROOT_ENV, SESSION_ID_ENV, PROFILE_ENV):
         os.environ.pop(key, None)
-    if lane == "ml" and os.environ.get("LOS_DISABLE_SEMANTIC_MMAP") != "1":
-        # Stage 1G-2: full cryptographic SHA-256 verification once on first mmap
-        # load inside ml_worker, then O(1) fstat(fd) verification thereafter.
-        os.environ.setdefault("LOS_SEMANTIC_MMAP_VERIFY", "full")
+    if lane == "ml":
+        # Stage 1G-2 / Stage 3 mandatory invariant: ml_worker ALWAYS enforces full
+        # cryptographic SHA-256 verification once on first mmap bundle load; an
+        # inherited host env value (e.g. "stat") MUST NOT downgrade verification.
+        os.environ["LOS_SEMANTIC_MMAP_VERIFY"] = "full"
     baseline_env = dict(os.environ)
 
     os.chdir(core_root)
@@ -406,6 +430,8 @@ def _serve_stdio() -> int:
         if isinstance(raw_env, dict):
             for k, v in raw_env.items():
                 if isinstance(k, str) and isinstance(v, str) and k in PER_REQUEST_ENV_KEYS:
+                    if lane == "ml" and k == "LOS_SEMANTIC_MMAP_VERIFY":
+                        continue
                     overrides[k] = v
 
         no_cache_req = overrides.get("LOS_NO_CACHE") == "1" or baseline_env.get("LOS_NO_CACHE") == "1"

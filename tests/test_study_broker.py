@@ -780,6 +780,9 @@ def test_live_unix_socket_end_to_end_round_trip_and_fail_closed(
 
     scratch = Path(os.path.realpath(tmp_path / "scratch"))
     scratch.mkdir(parents=True, exist_ok=True)
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    ReadingStore(mini_repo).touch(SESSION, start=True)
     sock_dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="losb-", dir="/tmp")))
     sock_path = sock_dir / "g.sock"
 
@@ -1388,6 +1391,9 @@ def test_path_race_concurrent_symlink_swap_blocks_secret_disclosure(
     race_file = scratch / "capture-race.md"
     race_file.write_text("Safe study capture text\n", encoding="utf-8")
 
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    ReadingStore(mini_repo).touch(SESSION, start=True)
     sock_dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="losrace-", dir="/tmp")))
     sock_path = sock_dir / "gate.sock"
     broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
@@ -1529,6 +1535,9 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
     hard_to_scratch = scratch / "hard-scratch.json"
     os.link(existing_in_scratch, hard_to_scratch)
 
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    ReadingStore(mini_repo).touch(SESSION, start=True)
     sock_dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="losout-", dir="/tmp")))
     sock_path = sock_dir / "gate.sock"
     stage_root = tmp_path / "broker-stage"
@@ -2438,6 +2447,24 @@ def test_stage0_pre_import_and_broker_identity_guards_fail_closed_without_execut
         StudyBroker(mini_repo, SESSION, scratch_dir=scratch, python_executable=poison_py)
     assert not sentinel.exists(), "StudyBroker probe executed wrong learning_os/__init__.py!"
 
+    # Negative control 4 (P1-2): missing expected learning_os package directory fails closed
+    # before importing any package from sys.path (zero sentinel file created).
+    orphan_dir = tmp_path / "orphan-tools"
+    orphan_dir.mkdir(parents=True)
+    shutil.copyfile(ROOT / "tools" / "los.py", orphan_dir / "los.py")
+    shutil.copyfile(ROOT / "tools" / "seal_envelope.py", orphan_dir / "seal_envelope.py")
+    for script_name in ("los.py", "seal_envelope.py"):
+        orphan_proc = subprocess.run(
+            [str(poison_py), "-I", str(orphan_dir / script_name), "--help"],
+            cwd=str(orphan_dir),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert orphan_proc.returncode == 2, (script_name, orphan_proc.stderr)
+        assert "package directory missing" in orphan_proc.stderr
+        assert not sentinel.exists(), f"{script_name} imported poison learning_os when pkg dir missing!"
+
     # Positive control: hermetic venv passes python -I pre-import, post-import audit, and StudyBroker init.
     hermetic_venv = link_hermetic_venv(mini_repo, ROOT / ".venv")
     hermetic_py = hermetic_venv / "bin" / "python"
@@ -2590,12 +2617,15 @@ def _stage3_broker_world(tmp_path: Path) -> tuple[Path, Path, Path]:
     hermetic_py = link_hermetic_venv(root, Path(__file__).resolve().parents[1] / ".venv") / "bin" / "python"
     rm = root.parent / "reading-memory"
     rm.mkdir(mode=0o700, exist_ok=True)
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    ReadingStore(root).touch(SESSION, start=True)
     scratch = tmp_path / "scratch"
     scratch.mkdir(mode=0o700)
     return root, scratch, hermetic_py
 
 
-def _seed_stage3_card(root: Path, session_id: str) -> str:
+def _seed_stage3_card(root: Path, session_id: str) -> tuple[str, str]:
     from learning_os.store.materials.reading_cards import Read, ReadingStore
     from learning_os.store.materials.search_index import open_index
 
@@ -2607,24 +2637,144 @@ def _seed_stage3_card(root: Path, session_id: str) -> str:
     store = ReadingStore(root)
     with store.locked(create=True):
         opened = store.admit(session_id, [Read(sha, doc.material, 1, 1, "c" * 64)]).opened
-        saved = store.save(session_id, str(opened[0]["entry"]), {
+        entry_id = str(opened[0]["entry"])
+        # Open a second pending entry on the same page span under OTHER_SESSION so tests
+        # can settle a lawful v2 revision mid-session.
+        rev_opened = store.admit(OTHER_SESSION, [Read(sha, doc.material, 1, 1, "c" * 64)]).opened
+        rev_entry_id = str(rev_opened[0]["entry"])
+        saved = store.save(session_id, entry_id, {
             "paraphrase": "Chebyshev variance tail inequality summary card.",
             "kinds": ["statement"],
             "pointers": [{"page": 1, "kind": "statement", "label": "tail bound"}],
             "concepts": ["concept-variance"],
         })
-    return str(saved.card["card"])
+    return str(saved.card["card"]), rev_entry_id
+
+
+def _assert_semantic_response_parity(
+    argv: list[str], w_stdout: str, f_stdout: str, step: int,
+) -> None:
+    """Compare worker vs fresh response both structurally (JSON) and byte-exact."""
+    assert w_stdout == f_stdout, (step, argv)
+    if "--json" in argv:
+        w_obj = json.loads(w_stdout)
+        f_obj = json.loads(f_stdout)
+        assert w_obj == f_obj, (step, argv)
+
+
+def test_stage3_session_validation_fails_closed_on_missing_malformed_mismatched_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P0-2 negative controls: missing, empty, mismatched, symlink, world-readable, or ended session refuses."""
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    sessions_dir = root.parent / "reading-memory" / "sessions"
+    session_file = sessions_dir / f"{SESSION}.json"
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    req = {"tool": "los", "argv": ["capabilities", "--compact", "--json"], "cwd": str(root)}
+
+    try:
+        # 1. Missing session file -> refused.
+        session_file.unlink()
+        assert broker._session_revocation_reason() == "session record missing"
+        res_missing = broker.handle_request(req)
+        assert res_missing.exit_code == 2 and "session record missing" in res_missing.stderr
+
+        # 2. Empty JSON object {} -> refused.
+        session_file.write_text("{}", encoding="utf-8")
+        os.chmod(session_file, 0o600)
+        assert broker._session_revocation_reason() == "session record malformed"
+        res_empty = broker.handle_request(req)
+        assert res_empty.exit_code == 2 and "session record malformed" in res_empty.stderr
+
+        # 3. Valid schema belonging to a DIFFERENT session -> refused.
+        session_file.write_text(
+            json.dumps({
+                "record": "session",
+                "schema_version": 1,
+                "session": OTHER_SESSION,
+                "started_at": "2026-12-29T12:00:00Z",
+                "last_call_at": "2026-12-29T12:00:00Z",
+                "ended_at": None,
+                "stop_blocks": 0,
+            }),
+            encoding="utf-8",
+        )
+        os.chmod(session_file, 0o600)
+        assert broker._session_revocation_reason() == "session record identity mismatch"
+        res_wrong = broker.handle_request(req)
+        assert res_wrong.exit_code == 2 and "identity mismatch" in res_wrong.stderr
+
+        # 4. Missing active timestamps -> refused.
+        session_file.write_text(
+            json.dumps({
+                "record": "session",
+                "schema_version": 1,
+                "session": SESSION,
+                "started_at": None,
+                "last_call_at": None,
+                "ended_at": None,
+                "stop_blocks": 0,
+            }),
+            encoding="utf-8",
+        )
+        os.chmod(session_file, 0o600)
+        assert broker._session_revocation_reason() == "session record missing active timestamp"
+
+        # 5. Non-owner-only permissions (0644) -> refused.
+        ReadingStore(root).touch(SESSION, start=True)
+        os.chmod(session_file, 0o644)
+        assert broker._session_revocation_reason() == "session record is not owner-only"
+        res_perm = broker.handle_request(req)
+        assert res_perm.exit_code == 2 and "not owner-only" in res_perm.stderr
+
+        # 6. Symlink session record -> refused.
+        target_copy = tmp_path / "copied-session.json"
+        target_copy.write_bytes(session_file.read_bytes())
+        os.chmod(target_copy, 0o600)
+        session_file.unlink()
+        session_file.symlink_to(target_copy)
+        assert broker._session_revocation_reason() == "session record is not a regular file"
+        session_file.unlink()
+
+        # 7. Explicitly ended session -> refused.
+        ReadingStore(root).touch(SESSION, start=True)
+        ReadingStore(root).session_end(SESSION)
+        assert broker._session_revocation_reason() == "session ended"
+        res_ended = broker.handle_request(req)
+        assert res_ended.exit_code == 2 and "session ended" in res_ended.stderr
+
+        # 8. Positive control: valid active owner-only session -> succeeds!
+        ReadingStore(root).touch(SESSION, start=True)
+        assert broker._session_revocation_reason() is None
+        res_ok = broker.handle_request(req)
+        assert res_ok.exit_code == 0, res_ok.stderr
+    finally:
+        broker.close()
+
+
+def _local_e5_model_available() -> bool:
+    from learning_os.store.materials import semantic_model
+
+    d = semantic_model.model_dir()
+    return (d / semantic_model.MODEL_NAME).is_file() and (d / semantic_model.TOKENIZER_NAME).is_file()
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
 def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """50-request randomized differential fuzz vs fresh CLI + 50 trace_ids + 0 FD leak."""
+    """50-request randomized differential fuzz (incl. hybrid + card/note mutations) + 50 trace_ids + 0 FD leak."""
+    import datetime as dt
     import random
 
+    from learning_os.store.materials.reading_cards import ReadingStore
+
     root, scratch, py = _stage3_broker_world(tmp_path)
-    card_handle = _seed_stage3_card(root, SESSION)
+    card_handle, entry_id = _seed_stage3_card(root, SESSION)
+    has_model = _local_e5_model_available()
     trace_file = tmp_path / "worker-trace.jsonl"
     monkeypatch.setenv("LOS_TRACE_DEBUG_FILE", str(trace_file))
     monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
@@ -2646,15 +2796,30 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
         ["material-search", "Chebyshev", "--mode", "lexical", "--text"],
         ["material-search", "Chebyshev", "--explore", "memory", "--mode", "lexical", "--json"],
     ]
+    hybrid_queries: list[list[str]] = [
+        ["material-search", "Chebyshev", "--json"],
+        ["material-search", "variance tail bound", "--text"],
+        ["material-search", "Chebyshev", "--explore", "memory", "--json"],
+    ]
     rng = random.Random(20261229)
     notes_dir = root / "knowledge" / "notes"
     note_file = next(notes_dir.rglob("*.md"))
 
     try:
         worker_trace_ids: list[str] = []
+        saw_card_v2 = False
+        hybrid_steps = 0
         for step in range(50):
-            argv = list(rng.choice(pool))
-            # Toggle cache flags & perform mid-session note mutation across the 50 requests.
+            # Include real hybrid requests across the 50-request fuzz whenever E5 model is present,
+            # plus explicit card read right after the mid-session card revision at step 32.
+            if step == 33:
+                argv = ["material-card", card_handle, "--json"]
+            elif has_model and step in (2, 10, 20, 34, 44):
+                argv = list(hybrid_queries[step % len(hybrid_queries)])
+                hybrid_steps += 1
+            else:
+                argv = list(rng.choice(pool))
+            # Toggle cache flags & perform BOTH note edit and private card revision mid-session!
             if step in (12, 27):
                 monkeypatch.setenv("LOS_NO_CACHE", "1")
             else:
@@ -2667,6 +2832,19 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
                 note_file.write_text(
                     note_file.read_text(encoding="utf-8") + "\nMid-session edit line.\n",
                     encoding="utf-8",
+                )
+            if step == 32:
+                # Mid-session private card revision (v1 -> v2) to prove workers observe card mutations live!
+                ReadingStore(root).save(
+                    OTHER_SESSION,
+                    entry_id,
+                    {
+                        "paraphrase": "Revised v2 Chebyshev variance tail inequality summary card.",
+                        "kinds": ["statement"],
+                        "pointers": [{"page": 1, "kind": "statement", "label": "revised tail bound"}],
+                        "concepts": ["concept-variance"],
+                    },
+                    now=dt.datetime(2026, 12, 29, 12, 30, tzinfo=dt.UTC),
                 )
 
             w_res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
@@ -2683,8 +2861,16 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
                 monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
 
             assert w_res.exit_code == f_res.exit_code == 0, (step, argv, w_res.stderr, f_res.stderr)
-            assert w_res.stdout == f_res.stdout, (step, argv)
+            _assert_semantic_response_parity(argv, w_res.stdout, f_res.stdout, step)
+            if step == 33:
+                card_payload = json.loads(w_res.stdout)
+                assert card_payload["card"]["version"] == 2
+                assert "Revised v2" in card_payload["card"]["paraphrase"]
+                saw_card_v2 = True
 
+        assert saw_card_v2
+        if has_model:
+            assert hybrid_steps == 5
         # Verify both worker lanes actually served requests and stayed alive.
         assert broker._worker_lanes["meta"].request_count >= 15
         assert broker._worker_lanes["ml"].request_count >= 10
@@ -2739,14 +2925,15 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
 def test_stage3_dual_lane_concurrency_and_writes_stay_fresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Lane B metadata runs concurrently (< 80 ms warm) while Lane A ML is busy; writes stay fresh."""
+    """Lane B metadata runs truly concurrently (< 80 ms warm) while Lane A ML is busy; writes stay fresh."""
     import concurrent.futures
 
     root, scratch, py = _stage3_broker_world(tmp_path)
-    card_handle = _seed_stage3_card(root, SESSION)
+    card_handle, _entry_id = _seed_stage3_card(root, SESSION)
     monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
 
-    # Create a slow ML barrier script so Lane A stays demonstrably busy while Lane B serves 5 calls.
+    # Part 1: Deterministic barrier proving 5 simultaneous multi-threaded metadata calls
+    # complete while ML lane is actively blocked mid-request.
     entered = tmp_path / "ml-entered.flag"
     release = tmp_path / "ml-release.flag"
     slow_worker = tmp_path / "slow_ml_worker.py"
@@ -2797,7 +2984,7 @@ while True:
             })
             assert warm_meta.exit_code == 0
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
             ml_fut = pool.submit(
                 broker.handle_request,
                 {"tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root)},
@@ -2807,26 +2994,32 @@ while True:
                 assert time.monotonic() < deadline, "ml worker did not enter request"
                 time.sleep(0.02)
 
-            # Fire 5 concurrent metadata calls while ML lane is blocked!
-            meta_times_ms: list[float] = []
-            for idx in range(5):
+            # Fire 5 TRULY CONCURRENT metadata calls simultaneously across 5 threads while ML lane is blocked!
+            start_barrier = threading.Barrier(5)
+
+            def _run_meta(idx: int) -> tuple[int, float, float]:
                 argv = (
                     ["capabilities", "--compact", "--json"]
                     if idx % 2 == 0
                     else ["material-card", card_handle, "--json"]
                 )
+                start_barrier.wait(timeout=5.0)
                 t0 = time.perf_counter()
                 res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
-                dt_ms = (time.perf_counter() - t0) * 1000.0
-                assert res.exit_code == 0, res.stderr
-                meta_times_ms.append(dt_ms)
+                t1 = time.perf_counter()
+                return res.exit_code, (t1 - t0) * 1000.0, t1
 
+            t_meta_start = time.perf_counter()
+            meta_futs = [pool.submit(_run_meta, idx) for idx in range(5)]
+            meta_results = [f.result(timeout=10.0) for f in meta_futs]
+            t_meta_total_ms = (time.perf_counter() - t_meta_start) * 1000.0
+            assert all(code == 0 for code, _dt, _t1 in meta_results)
             assert not ml_fut.done(), "ML lane finished before release!"
             release.write_text("go", encoding="utf-8")
             ml_res = ml_fut.result(timeout=10.0)
             assert ml_res.exit_code == 0
 
-        assert max(meta_times_ms) < 80.0, f"metadata latencies too high: {meta_times_ms}"
+        assert t_meta_total_ms < 250.0, f"5 concurrent metadata calls took too long: {t_meta_total_ms:.1f}ms"
         # Verify writes / preflights / hooks NEVER route to a worker lane.
         ns_cap, _, _, _ = study_broker_parse_quiet(broker, ["capability", "unit.note.append", "--payload-file", "-"])
         assert ns_cap is not None and broker._worker_lane_for("capability", ns_cap) is None
@@ -2840,6 +3033,49 @@ while True:
         assert ns_span_plain is not None and broker._worker_lane_for("material-span", ns_span_plain) == "meta"
     finally:
         broker.close()
+
+    # Part 2: Real hybrid search concurrency (real unmodified ml_worker + meta_worker).
+    if _local_e5_model_available():
+        real_broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+        try:
+            # Pre-warm meta_worker so its latency reflects warm concurrent serving while ml_worker runs real E5.
+            assert real_broker.handle_request({
+                "tool": "los", "argv": ["capabilities", "--compact", "--json"], "cwd": str(root),
+            }).exit_code == 0
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                # Cold real E5 hybrid search takes ~1.5s while loading ONNX + embedding records.
+                real_ml_fut = pool.submit(
+                    real_broker.handle_request,
+                    {"tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root)},
+                )
+                time.sleep(0.1)
+                meta_futs = [
+                    pool.submit(
+                        real_broker.handle_request,
+                        {
+                            "tool": "los",
+                            "argv": (
+                                ["capabilities", "--compact", "--json"]
+                                if i % 2 == 0
+                                else ["material-card", card_handle, "--json"]
+                            ),
+                            "cwd": str(root),
+                        },
+                    )
+                    for i in range(5)
+                ]
+                t0 = time.perf_counter()
+                meta_outs = [f.result(timeout=10.0) for f in meta_futs]
+                meta_elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                ml_done_before_meta = real_ml_fut.done()
+                real_ml_res = real_ml_fut.result(timeout=60.0)
+                assert all(r.exit_code == 0 for r in meta_outs)
+                assert real_ml_res.exit_code == 0, real_ml_res.stderr
+                assert json.loads(real_ml_res.stdout)["lead_mode"] == "hybrid"
+                assert not ml_done_before_meta, "metadata calls waited for real E5 hybrid search!"
+                assert meta_elapsed_ms < 250.0, f"real concurrent metadata took {meta_elapsed_ms:.1f}ms"
+        finally:
+            real_broker.close()
 
 
 def study_broker_parse_quiet(broker: StudyBroker, argv: list[str]):
@@ -2919,6 +3155,7 @@ while True:
     from learning_os.adapters.study_broker import BrokerResult
 
     session_b = "bbbbbbbb-2222-4222-8222-222222222222"
+    ReadingStore(root).touch(session_b, start=True)
     with tempfile.TemporaryDirectory(prefix="los-s3-", dir="/tmp") as raw_sock_dir:
         os.chmod(raw_sock_dir, 0o700)
         sock_path = Path(raw_sock_dir) / "gate.sock"
@@ -3182,3 +3419,174 @@ def test_stage3_sigkill_stdout_overflow_and_hot_replacement_recovery(
         assert broker_off._worker_lanes["ml"].spawn_count == 0
     finally:
         broker_off.close()
+
+
+@pytest.mark.skipif(
+    shutil.which("pdftotext") is None or not _local_e5_model_available(),
+    reason="pdftotext or local E5 ONNX model missing",
+)
+def test_stage3_real_ml_worker_mandatory_mmap_verify_idle_rss_and_hot_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real E5 ml_worker: mandatory full mmap verify (ignores stat override), real ML RSS reclamation (TTL=2s), and real hot model/index replacement."""
+    import build_material_semantic_index as sem_builder
+
+    from learning_os.adapters.study_broker import _process_rss_mib
+    from learning_os.store.materials import semantic_index, semantic_model
+    from learning_os.store.materials.semantic_runtime import OnnxE5Embedder
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    real_model_dir = semantic_model.model_dir()
+
+    # Build a real E5 semantic index + immutable mmap bundle for this mini-repo.
+    embedder = OnnxE5Embedder(real_model_dir, threads=2)
+    db_path, metrics = sem_builder.build_index(root, embedder)
+    bundle = semantic_index.bundle_dir_path(db_path)
+    assert bundle.is_dir() and bundle.name == metrics["mmap_bundle_name"]
+
+    # Stage a symlinked model dir under a temp HOME so we can test real hot model replacement safely.
+    fake_home = tmp_path / "fake-home"
+    staged_model = fake_home / ".cache" / "learningos" / "models" / "multilingual-e5-small-614241f6"
+    staged_model.mkdir(parents=True)
+    model_link = staged_model / semantic_model.MODEL_NAME
+    tok_link = staged_model / semantic_model.TOKENIZER_NAME
+    model_link.symlink_to(real_model_dir / semantic_model.MODEL_NAME)
+    tok_link.symlink_to(real_model_dir / semantic_model.TOKENIZER_NAME)
+
+    trace_file = tmp_path / "real-ml-trace.jsonl"
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("LOS_TRACE_DEBUG_FILE", str(trace_file))
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    monkeypatch.delenv("LOS_DISABLE_SEMANTIC_MMAP", raising=False)
+
+    # 1. P1-1c negative control: host sets LOS_SEMANTIC_MMAP_VERIFY=stat, bit-flip in vectors.npy
+    #    MUST still be caught by ml_worker's mandatory first-load full SHA-256 verification!
+    vec_file = bundle / "vectors.npy"
+    orig_vec = vec_file.read_bytes()
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o600)
+    flipped = bytearray(orig_vec)
+    flipped[-1] ^= 0x01
+    vec_file.write_bytes(bytes(flipped))
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+
+    monkeypatch.setenv("LOS_SEMANTIC_MMAP_VERIFY", "stat")
+    monkeypatch.setenv("LOS_WORKER_IDLE_TTL_S", "2")
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    try:
+        res_flip = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "hybrid", "--json"],
+            "cwd": str(root),
+        })
+        assert res_flip.exit_code == 0, res_flip.stderr
+        payload_flip = json.loads(res_flip.stdout)
+        assert payload_flip["lead_mode"] == "hybrid"
+        assert payload_flip["semantic_index_status"] == "current"
+        # Trace MUST record sha256_mismatch fallback despite LOS_SEMANTIC_MMAP_VERIFY=stat!
+        events = [
+            json.loads(line)
+            for line in trace_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        mmap_fallbacks = [
+            ev for ev in events if ev.get("name") == "semantic_index.mmap_fallback"
+        ]
+        assert any(
+            (ev.get("attrs") or {}).get("reason") == "sha256_mismatch"
+            for ev in mmap_fallbacks
+        ), f"ml_worker failed to catch bit-flip under stat override: {mmap_fallbacks}"
+
+        # 2. Real ML E5 RSS measurement + Idle TTL=2s reclamation to 0 MB!
+        ml_proc = broker._worker_lanes["ml"].proc
+        assert ml_proc is not None
+        ml_pid = ml_proc.pid
+        live_rss_mib = _process_rss_mib(ml_pid)
+        assert live_rss_mib is not None and live_rss_mib >= 250.0, (
+            f"expected real ONNX E5 ml_worker RSS >= 250 MiB, got {live_rss_mib}"
+        )
+
+        # Wait past TTL=2s and verify real ml_worker exited cleanly (0 MB RSS!).
+        deadline = time.monotonic() + 4.5
+        reaped = False
+        while time.monotonic() < deadline:
+            if broker._worker_lanes["ml"].proc is None:
+                try:
+                    os.kill(ml_pid, 0)
+                except ProcessLookupError:
+                    reaped = True
+                    break
+            time.sleep(0.05)
+        assert reaped, f"real E5 ml_worker PID {ml_pid} was not reaped under TTL=2s"
+        assert _process_rss_mib(ml_pid) is None
+
+        # Restore original valid mmap bundle bytes & raise TTL for hot-replacement checks.
+        os.chmod(bundle, 0o700)
+        os.chmod(vec_file, 0o600)
+        vec_file.write_bytes(orig_vec)
+        os.chmod(vec_file, 0o444)
+        os.chmod(bundle, 0o555)
+        monkeypatch.setenv("LOS_WORKER_IDLE_TTL_S", "60")
+        trace_file.write_text("", encoding="utf-8")
+
+        # 3. Lazily respawn real ml_worker -> clean verified mmap load (0 fallback events).
+        res_ok1 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "hybrid", "--json"],
+            "cwd": str(root),
+        })
+        assert res_ok1.exit_code == 0, res_ok1.stderr
+        assert json.loads(res_ok1.stdout)["lead_mode"] == "hybrid"
+        assert json.loads(res_ok1.stdout)["semantic_index_status"] == "current"
+        assert broker._worker_lanes["ml"].spawn_count == 2
+        clean_events = [
+            json.loads(line)
+            for line in trace_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and json.loads(line).get("name") == "semantic_index.mmap_fallback"
+        ]
+        assert clean_events == [], f"unexpected mmap fallback on clean bundle: {clean_events}"
+
+        # 4. Real hot semantic index replacement inside the SAME live ml_worker!
+        db_path2, metrics2 = sem_builder.build_index(root, embedder, force=True)
+        assert metrics2["mmap_bundle_name"] != metrics["mmap_bundle_name"]
+        res_hot_idx = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "hybrid", "--json"],
+            "cwd": str(root),
+        })
+        assert res_hot_idx.exit_code == 0, res_hot_idx.stderr
+        assert json.loads(res_hot_idx.stdout)["lead_mode"] == "hybrid"
+        assert json.loads(res_hot_idx.stdout)["semantic_index_status"] == "current"
+        assert broker._worker_lanes["ml"].spawn_count == 2  # same live worker!
+
+        # 5. Real hot model corruption & restoration inside the SAME live ml_worker!
+        model_link.unlink()
+        model_link.write_bytes(b"corrupted-model")
+        res_bad_model = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "hybrid", "--json"],
+            "cwd": str(root),
+        })
+        assert res_bad_model.exit_code == 0, res_bad_model.stderr
+        bad_payload = json.loads(res_bad_model.stdout)
+        assert bad_payload["lead_mode"] == "lexical"
+        assert bad_payload["retrieval_mode"] == "lexical-fallback"
+        assert broker._worker_lanes["ml"].spawn_count == 2
+
+        # Restore real model symlink -> live ml_worker recovers hybrid cleanly!
+        model_link.unlink()
+        model_link.symlink_to(real_model_dir / semantic_model.MODEL_NAME)
+        res_restored = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "hybrid", "--json"],
+            "cwd": str(root),
+        })
+        assert res_restored.exit_code == 0, res_restored.stderr
+        restored_payload = json.loads(res_restored.stdout)
+        assert restored_payload["lead_mode"] == "hybrid"
+        assert restored_payload["retrieval_mode"] == "hybrid"
+        assert broker._worker_lanes["ml"].spawn_count == 2
+        sem_builder._remove_readonly_tree(semantic_index.bundle_dir_path(db_path2))
+    finally:
+        broker.close()

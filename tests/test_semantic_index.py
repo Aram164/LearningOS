@@ -1275,3 +1275,72 @@ def test_stage1g2_atomic_mmap_bundle_integrity_bitflip_symlink_mode_nan_and_roll
 
     # Cleanup writable perms so pytest tmp_path teardown succeeds smoothly.
     builder._remove_readonly_tree(bundle)
+
+
+def test_stage1g2_atomic_unique_bundle_publication_and_legacy_unchanged_upgrade(
+    cache: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-1: immutable build-unique bundle names prevent crash races and upgrade legacy SQLite."""
+    embedder = HashEmbedder()
+    db_path, first_metrics = builder.build_index(cache, embedder)
+    first_bundle = semantic.bundle_dir_path(db_path)
+    assert first_bundle.is_dir()
+    assert first_bundle.name == first_metrics["mmap_bundle_name"]
+    assert first_bundle.name != f"{db_path.stem}.bundle"
+
+    # Second normal build returns unchanged=True because the immutable bundle is present & verified.
+    _, unchanged_metrics = builder.build_index(cache, embedder)
+    assert unchanged_metrics["unchanged"] is True
+
+    # Forced rebuild creates a DIFFERENT unique bundle name and sweeps the old one after os.replace.
+    db_path2, forced_metrics = builder.build_index(cache, embedder, force=True)
+    second_bundle = semantic.bundle_dir_path(db_path2)
+    assert second_bundle.is_dir()
+    assert second_bundle.name != first_bundle.name
+    assert not first_bundle.exists()
+    assert forced_metrics["reused_docs"] == 2
+
+    # Simulate a crash right before os.replace(temp_path, target): existing SQLite + bundle stay intact!
+    real_replace = os.replace
+
+    def crash_on_sqlite_replace(src, dst):
+        if Path(dst) == db_path2:
+            raise OSError("simulated crash before SQLite atomic switch")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", crash_on_sqlite_replace)
+    with pytest.raises(OSError, match="simulated crash"):
+        builder.build_index(cache, embedder, force=True)
+    monkeypatch.undo()
+    assert second_bundle.is_dir()
+    assert semantic.verify_mmap_bundle(db_path2)["full_sha256_verified"] is True
+
+    # Simulate a legacy SQLite generation predating Stage 1G-2 (strip mmap_* meta keys + remove bundle).
+    with sqlite3.connect(db_path2) as con:
+        con.execute("DELETE FROM meta WHERE key LIKE 'mmap_%'")
+        con.commit()
+    builder._remove_readonly_tree(second_bundle)
+    # Re-record offline verification sidecar matching the mutated legacy SQLite stat.
+    report, st, dig = builder._verify_database(
+        db_path2, semantic.text_cache_dir(cache), embedder, published_name=db_path2.name
+    )
+    assert report["all_ok"] is True
+    builder._record_verification(cache, db_path2, st, report, dig)
+
+    # Now build_index() MUST NOT return unchanged=True; it upgrades legacy SQLite with 0 re-embeds!
+    embed_calls: list[int] = []
+    orig_embed = embedder.embed
+
+    def spy_embed(texts):
+        embed_calls.append(len(texts))
+        return orig_embed(texts)
+
+    monkeypatch.setattr(embedder, "embed", spy_embed)
+    upgraded_path, upgraded_metrics = builder.build_index(cache, embedder)
+    assert upgraded_metrics.get("unchanged") is not True
+    assert upgraded_metrics["reused_docs"] == 2
+    assert embed_calls == [], f"legacy upgrade should reuse chunks with 0 embeds, got {embed_calls}"
+    upgraded_bundle = semantic.bundle_dir_path(upgraded_path)
+    assert upgraded_bundle.is_dir()
+    assert semantic.verify_mmap_bundle(upgraded_path)["full_sha256_verified"] is True
+    builder._remove_readonly_tree(upgraded_bundle)

@@ -90,6 +90,7 @@ SEARCH_CONTEXT_BUILDER_VERSION = 2
 MAX_PREPARED_STATE_BYTES = 8 * 1024 * 1024
 MAX_PREPARED_SECTIONS = 64
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_UNSET = object()
 _CARD_HANDLE_RE = re.compile(r"^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$")
 _ENTRY_RE = re.compile(r"^rd-[0-9a-f]{16}$")
 _SETTLEMENT_KEY_RE = re.compile(
@@ -899,37 +900,58 @@ class PreparedStateStore:
             for name, envelope in sorted(sections.items()):
                 self._write_section_locked(name, cast("Mapping[str, object]", envelope))
 
-    def get_section(
+    def get_section_with_digest(
         self,
         name: str,
         fingerprint: Mapping[str, object] | str,
-    ) -> dict[str, object] | None:
+    ) -> tuple[dict[str, object] | None, str | None]:
+        """Return ``(validated_data_or_None, current_on_disk_data_digest_or_None)``."""
         section = self.load_section_envelope(name)
         if section is None:
-            return None
+            return None, None
+        raw_digest = section.get("data_digest")
+        current_digest = raw_digest if isinstance(raw_digest, str) else None
         expected = (
             fingerprint
             if isinstance(fingerprint, Mapping)
             else {"digest": fingerprint}
         )
         if section.get("fingerprint") != dict(expected):
-            return None
+            return None, current_digest
         data = section.get("data")
         if not isinstance(data, dict):
-            return None
+            return None, current_digest
         validator = _SECTION_VALIDATORS.get(name)
         if validator is None or not validator(data):
-            return None
-        return cast("dict[str, object]", data)
+            return None, current_digest
+        return cast("dict[str, object]", data), current_digest
+
+    def get_section(
+        self,
+        name: str,
+        fingerprint: Mapping[str, object] | str,
+    ) -> dict[str, object] | None:
+        data, _digest = self.get_section_with_digest(name, fingerprint)
+        return data
 
     def put_section(
         self,
         name: str,
         fingerprint: Mapping[str, object] | str,
         data: Mapping[str, object],
-    ) -> None:
+        *,
+        expected_parent_digest: object = _UNSET,
+    ) -> bool:
+        """Atomically publish one section, optionally enforcing I4 parent-digest CAS.
+
+        When ``expected_parent_digest`` is supplied (``str | None``), publication
+        verifies under the partition lock that the current on-disk section's
+        ``data_digest`` still equals ``expected_parent_digest``.  If another
+        writer advanced the section concurrently, this write transitions
+        ``Staged -> Discarded`` and returns ``False`` without overwriting disk.
+        """
         if self.disabled():
-            return
+            return False
         expected = (
             fingerprint
             if isinstance(fingerprint, Mapping)
@@ -950,7 +972,17 @@ class PreparedStateStore:
             "data": payload,
         }
         with self.lock():
+            if expected_parent_digest is not _UNSET:
+                current = self.load_section_envelope(name)
+                actual_digest = (
+                    current.get("data_digest")
+                    if isinstance(current, dict) and isinstance(current.get("data_digest"), str)
+                    else None
+                )
+                if actual_digest != expected_parent_digest:
+                    return False
             self._write_section_locked(name, envelope)
+            return True
 
     def update_section(
         self,
@@ -1312,6 +1344,7 @@ class PreparedSearchLookup:
     repo_snapshot: str
     profile: str
     diagnostic: str | None
+    parent_digest: str | None = None
 
 
 def lookup_prepared_search_context(
@@ -1338,19 +1371,27 @@ def lookup_prepared_search_context(
     store, diagnostic = open_prepared_store(root, profile=profile)
     if store is None:
         return PreparedSearchLookup(None, expected, snapshot_hex, profile, diagnostic)
-    data = store.get_section("search_context", expected)
+    data, parent_digest = store.get_section_with_digest("search_context", expected)
     if data is None:
-        return PreparedSearchLookup(None, expected, snapshot_hex, profile, None)
+        return PreparedSearchLookup(
+            None, expected, snapshot_hex, profile, None, parent_digest=parent_digest,
+        )
     pins = observations or LiveMaterialObservations(root)
     if not pins.renew_bindings(data.get("binding_entries")):
-        return PreparedSearchLookup(None, expected, snapshot_hex, profile, "material bindings changed")
+        return PreparedSearchLookup(
+            None, expected, snapshot_hex, profile, "material bindings changed",
+            parent_digest=parent_digest,
+        )
     context = PreparedSearchContext.from_dict(data)
     if context is None:
         return PreparedSearchLookup(
             None, expected, snapshot_hex, profile,
             "prepared search context is malformed",
+            parent_digest=parent_digest,
         )
-    return PreparedSearchLookup(context, expected, snapshot_hex, profile, None)
+    return PreparedSearchLookup(
+        context, expected, snapshot_hex, profile, None, parent_digest=parent_digest,
+    )
 
 
 def save_prepared_search_context(
@@ -1359,16 +1400,22 @@ def save_prepared_search_context(
     expected_fingerprint: Mapping[str, object],
     data: Mapping[str, object],
     profile: str = "default",
-) -> None:
+    expected_parent_digest: object = _UNSET,
+) -> bool:
     if PreparedStateStore.disabled():
-        return
+        return False
     store, _diagnostic = open_prepared_store(core_root, profile=profile)
     if store is None:
-        return
+        return False
     try:
-        store.put_section("search_context", expected_fingerprint, data)
+        return store.put_section(
+            "search_context",
+            expected_fingerprint,
+            data,
+            expected_parent_digest=expected_parent_digest,
+        )
     except PreparedStateError:
-        return
+        return False
 
 
 # ---------------------------------------------- prepared private records
@@ -1565,8 +1612,11 @@ def prepare_canonical_records(
             (None, None) if no_cache else open_prepared_store(root, profile=profile)
         )
         prior: dict[str, object] | None = None
+        parent_digest: str | None = None
         if store is not None:
-            prior = store.get_section("records_canonical", section_fingerprint)
+            prior, parent_digest = store.get_section_with_digest(
+                "records_canonical", section_fingerprint
+            )
     raw_items, record_slices, membership = _build_section_embedding_items(
         records_map, text_prefix=text_prefix,
     )
@@ -1582,6 +1632,7 @@ def prepare_canonical_records(
         core_root=root,
         no_cache=no_cache,
         identity=current_identity,
+        text_prefix=text_prefix,
     )
     vector_keys = {
         key: outcome.ordered_keys[start:end] for key, (start, end) in record_slices.items()
@@ -1597,7 +1648,12 @@ def prepare_canonical_records(
         }
         if prior != payload:
             try:
-                store.put_section("records_canonical", section_fingerprint, payload)
+                store.put_section(
+                    "records_canonical",
+                    section_fingerprint,
+                    payload,
+                    expected_parent_digest=parent_digest,
+                )
             except PreparedStateError:
                 pass
     return PreparedRecordOutcome(
@@ -1656,8 +1712,11 @@ def prepare_private_card_records(
             (None, None) if no_cache else open_prepared_store(root, profile=profile)
         )
         prior: dict[str, object] | None = None
+        parent_digest: str | None = None
         if store is not None:
-            prior = store.get_section(section_name, section_fingerprint)
+            prior, parent_digest = store.get_section_with_digest(
+                section_name, section_fingerprint
+            )
     items, record_slices, membership = _build_section_embedding_items(
         records_map, text_prefix=text_prefix,
     )
@@ -1683,7 +1742,12 @@ def prepare_private_card_records(
         }
         if prior != payload:
             try:
-                store.put_section(section_name, section_fingerprint, payload)
+                store.put_section(
+                    section_name,
+                    section_fingerprint,
+                    payload,
+                    expected_parent_digest=parent_digest,
+                )
             except PreparedStateError:
                 pass
     return PreparedRecordOutcome(
@@ -1742,8 +1806,9 @@ def prepare_private_records(
     with timed_phase("prepared_state_load"):
         store, diagnostic = (None, None) if no_cache else open_prepared_store(root, profile=profile)
         prior: dict[str, object] | None = None
+        parent_digest: str | None = None
         if store is not None:
-            prior = store.get_section("records", section_fingerprint)
+            prior, parent_digest = store.get_section_with_digest("records", section_fingerprint)
     items, record_slices, membership = _build_section_embedding_items(
         records_map, text_prefix=text_prefix,
     )
@@ -1769,7 +1834,12 @@ def prepare_private_records(
         }
         if prior != payload:
             try:
-                store.put_section("records", section_fingerprint, payload)
+                store.put_section(
+                    "records",
+                    section_fingerprint,
+                    payload,
+                    expected_parent_digest=parent_digest,
+                )
             except PreparedStateError:
                 pass
     return PreparedRecordOutcome(

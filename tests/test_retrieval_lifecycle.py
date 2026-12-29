@@ -862,9 +862,9 @@ def test_prepare_private_records_warm_call_does_not_rewrite_state(
     puts = {"count": 0}
     original = PreparedStateStore.put_section
 
-    def counting(self, name, fingerprint, data):
+    def counting(self, name, fingerprint, data, **kwargs):
         puts["count"] += 1
-        return original(self, name, fingerprint, data)
+        return original(self, name, fingerprint, data, **kwargs)
 
     monkeypatch.setattr(PreparedStateStore, "put_section", counting)
     embedder = _counting_embedder()
@@ -929,9 +929,13 @@ def test_t1_ranker_reuses_persistent_vectors_and_separates_public_private(
     assert fake.rows > 0
     public_texts = list(fake.texts)
     assert all("PRIVATE_MARKER_T1_CARD" not in text for text in public_texts)
-    rows_after_first = fake.rows
+    passages_after_first = [t for t in fake.texts if t.startswith("passage: ")]
+    queries_after_first = [t for t in fake.texts if t.startswith("query: ")]
+    assert len(passages_after_first) > 0 and len(queries_after_first) == 1
     second = rank_records(repo, docs, "Chebyshev", study=False, hybrid=True, limit=4)
-    assert fake.rows == rows_after_first
+    # Record passages are reused with 0 re-embeds; query embedding expires across requests (P0-3).
+    assert [t for t in fake.texts if t.startswith("passage: ")] == passages_after_first
+    assert len([t for t in fake.texts if t.startswith("query: ")]) == 2
     assert [r.id for r in second.leads] == [r.id for r in first.leads]
     # Authorized study traffic adds private card vectors through the private path.
     semantic_runtime.clear_embedding_cache()
@@ -1598,10 +1602,63 @@ def test_stage2a_forged_provenance_rejected_fail_closed(tmp_path: Path) -> None:
             persistent_cache=cache,
         )
 
-    # Positive control: valid provenance succeeds.
+    # P0-1 negative control A: valid canonical path with fabricated SHA-256 MUST fail closed.
+    forged_sha_prov = CanonicalInputProvenance(
+        core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+        version=None, files=(ProvenanceFile(str(note_file.resolve()), "b" * 64),),
+    )
+    real_note_doc = record_sections.note_record("note-ok", title="note-ok", body="# OK\nBody\n")
+    real_sec = real_note_doc.sections[0]
+    derived_item = EmbeddingItem(
+        text="passage: " + real_sec.text,
+        field=f"record:note:{real_sec.kind}",
+        record_digest=real_sec.section_digest,
+        chunk="part:0",
+    )
+    with pytest.raises(EmbeddingCachePermissionError, match="SHA-256 mismatch"):
+        cache.verify_items([CanonicalEmbeddingItem(item=derived_item, provenance=forged_sha_prov)])
+    with pytest.raises(EmbeddingCachePermissionError, match="SHA-256 mismatch"):
+        embed_canonical_items(
+            embedder,
+            [CanonicalEmbeddingItem(item=derived_item, provenance=forged_sha_prov)],
+            core_root=core,
+            persistent_cache=cache,
+        )
+
+    # P0-1 negative control B: genuine canonical file digest with unrelated/private text MUST fail closed.
+    unrelated_item = EmbeddingItem(
+        text="passage: PRIVATE_UNRELATED_SECRET_PROSE",
+        field="record:note:body",
+        record_digest=record_sections.RecordSection("s0", "OK", "PRIVATE_UNRELATED_SECRET_PROSE").section_digest,
+        chunk="part:0",
+    )
+    with pytest.raises(EmbeddingCachePermissionError, match="does not match verified derivation"):
+        cache.verify_items([CanonicalEmbeddingItem(item=unrelated_item, provenance=good_prov)])
+    with pytest.raises(EmbeddingCachePermissionError, match="does not match verified derivation"):
+        embed_canonical_items(
+            embedder,
+            [CanonicalEmbeddingItem(item=unrelated_item, provenance=good_prov)],
+            core_root=core,
+            persistent_cache=cache,
+        )
+
+    # P0-1 negative control C: direct SharedCanonicalCache.put_many() & embed_items() bypass MUST fail closed.
+    import numpy as np
+
+    from learning_os.store.materials.embedding_cache import default_identity, embed_items
+
+    with pytest.raises(EmbeddingCachePermissionError, match="put_many"):
+        cache.put_many(
+            {"c" * 64: np.zeros(384, dtype=np.float32)},
+            policy=default_identity().policy_digest(),
+        )
+    with pytest.raises(EmbeddingCachePermissionError, match="SharedCanonicalCache"):
+        embed_items(embedder, [unrelated_item], persistent_cache=cache)
+
+    # Positive control: genuinely derived section from note-ok.md succeeds.
     ok_outcome = embed_canonical_items(
         embedder,
-        [CanonicalEmbeddingItem(item=valid_item, provenance=good_prov)],
+        [CanonicalEmbeddingItem(item=derived_item, provenance=good_prov)],
         core_root=core,
         persistent_cache=cache,
     )
@@ -1765,8 +1822,6 @@ def test_stage2c_algebraic_search_context_mutations_and_file_open_audit(
     world: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Every true dependency (including absent roots & .flat) invalidates; non-deps do not."""
-    import builtins
-
     from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
 
     from learning_os.derive.material_synthesis import synthesis_destination
@@ -1842,33 +1897,58 @@ def test_stage2c_algebraic_search_context_mutations_and_file_open_audit(
     reg_dir.rmdir()
     assert search_context_inputs_fingerprint(world) == fp_base
 
-    # Dependency 5: runtime file-open audit during load_retrieval_pages + build_search_context_data.
-    opened_in_core: set[str] = set()
-    real_open = builtins.open
-    resolved_core = world.resolve()
+    # Dependency 5: runtime filesystem audit via sys.addaudithook (not builtins.open alone)
+    # during load_retrieval_pages + build_search_context_data.
+    import sys
 
-    def auditing_open(file, *args, **kwargs):
+    accessed_in_core: dict[str, set[str]] = {}
+    resolved_core = world.resolve()
+    audit_active = [True]
+    watched_events = {
+        "open",
+        "os.scandir",
+        "os.listdir",
+        "os.stat",
+        "os.lstat",
+        "os.readlink",
+        "sqlite3.connect",
+    }
+
+    def _audit_hook(event: str, args: tuple[object, ...]) -> None:
+        if not audit_active[0] or event not in watched_events or not args:
+            return
+        raw_target = args[0]
+        if isinstance(raw_target, bytes):
+            try:
+                raw_target = raw_target.decode("utf-8", errors="ignore")
+            except Exception:
+                return
+        if not isinstance(raw_target, (str, os.PathLike)):
+            return
+        target_str = os.fspath(raw_target)
+        if isinstance(target_str, str) and target_str.startswith("file:"):
+            target_str = target_str.removeprefix("file:").split("?", 1)[0]
         try:
-            p = Path(file).resolve()
+            p = Path(target_str).resolve()
             if p.is_relative_to(resolved_core):
-                opened_in_core.add(p.relative_to(resolved_core).as_posix())
+                rel = p.relative_to(resolved_core).as_posix()
+                accessed_in_core.setdefault(event, set()).add(rel)
         except (TypeError, OSError, ValueError):
             pass
-        return real_open(file, *args, **kwargs)
 
     from learning_os.store import digests
 
     digests.clear()
     reader = open_index(world)
+    sys.addaudithook(_audit_hook)
     try:
-        monkeypatch.setattr(builtins, "open", auditing_open)
         repo_pages = load_retrieval_pages(world)
         build_search_context_data(repo_pages, reader)
     finally:
-        monkeypatch.undo()
+        audit_active[0] = False
         reader.close()
 
-    allowed_prefixes = (
+    allowed_open_prefixes = (
         "knowledge/concepts.yaml",
         "knowledge/concepts/",
         "sources/",
@@ -1877,11 +1957,53 @@ def test_stage2c_algebraic_search_context_mutations_and_file_open_audit(
         "curriculum/study-maps/",
         "generated/",
     )
-    unmodeled = [
-        rel for rel in sorted(opened_in_core)
-        if not any(rel == pref or rel.startswith(pref) for pref in allowed_prefixes)
-    ]
-    assert unmodeled == [], f"unmodeled core files opened during search_context build: {unmodeled}"
+    allowed_dir_nav = {".", "knowledge", "curriculum", "sources", "generated", "tools"}
+    unmodeled_opened: list[str] = []
+    for rel in sorted(accessed_in_core.get("open", set()) | accessed_in_core.get("sqlite3.connect", set())):
+        if rel.startswith("tools/"):
+            continue
+        if not any(rel == pref or rel.startswith(pref) for pref in allowed_open_prefixes):
+            unmodeled_opened.append(rel)
+    assert unmodeled_opened == [], (
+        f"unmodeled core files opened during search_context build: {unmodeled_opened}"
+    )
+    unmodeled_listed: list[str] = []
+    for ev in ("os.scandir", "os.listdir"):
+        for rel in sorted(accessed_in_core.get(ev, set())):
+            if rel in allowed_dir_nav or rel.startswith("tools/"):
+                continue
+            if not any(
+                rel == pref.rstrip("/") or rel.startswith(pref)
+                for pref in allowed_open_prefixes
+            ):
+                unmodeled_listed.append(f"{ev}:{rel}")
+    assert unmodeled_listed == [], (
+        f"unmodeled core directories scanned during search_context build: {unmodeled_listed}"
+    )
+
+
+def test_stage2c_prepared_section_i4_expected_parent_digest_cas(tmp_path: Path) -> None:
+    """P1-4 (I4): concurrent put_section with stale expected_parent_digest transitions Staged->Discarded."""
+    core = tmp_path / "LearningOS" / "repository"
+    core.mkdir(parents=True)
+    (tmp_path / "LearningOS" / "reading-memory").mkdir(mode=0o700)
+    store = PreparedStateStore(core)
+
+    # Initial publish expects parent_digest=None -> succeeds.
+    assert store.put_section("concepts", "fp-1", {"ids": ["c-1"]}, expected_parent_digest=None) is True
+    data1, digest1 = store.get_section_with_digest("concepts", "fp-1")
+    assert data1 == {"ids": ["c-1"]} and isinstance(digest1, str)
+
+    # Writer B observes digest1 and advances section to digest2 -> succeeds.
+    assert store.put_section("concepts", "fp-2", {"ids": ["c-1", "c-2"]}, expected_parent_digest=digest1) is True
+    data2, digest2 = store.get_section_with_digest("concepts", "fp-2")
+    assert data2 == {"ids": ["c-1", "c-2"]} and digest2 != digest1
+
+    # Writer A (stale, still holding digest1) tries to publish -> Staged->Discarded (returns False)
+    # and MUST NOT clobber Writer B's committed digest2!
+    assert store.put_section("concepts", "fp-stale", {"ids": ["c-stale"]}, expected_parent_digest=digest1) is False
+    assert store.get_section("concepts", "fp-2") == {"ids": ["c-1", "c-2"]}
+    assert store.get_section("concepts", "fp-stale") is None
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
@@ -1987,9 +2109,9 @@ def test_stage2c_discovery_and_memory_explore_split_zero_thrashing(
     writes: list[str] = []
     orig_put = PreparedStateStore.put_section
 
-    def counting_put(self, name, fingerprint, data):
+    def counting_put(self, name, fingerprint, data, **kwargs):
         writes.append(name)
-        return orig_put(self, name, fingerprint, data)
+        return orig_put(self, name, fingerprint, data, **kwargs)
 
     monkeypatch.setattr(PreparedStateStore, "put_section", counting_put)
     for _ in range(3):

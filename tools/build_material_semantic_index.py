@@ -11,6 +11,7 @@ import json
 import os
 import random
 import resource
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -41,7 +42,7 @@ from learning_os.store.materials.semantic_index import (
     Embedder,
     GenerationStat,
     IndexIdentity,
-    bundle_dir_path,
+    MmapBundleError,
     cache_documents,
     cache_stats,
     generation_files,
@@ -53,6 +54,7 @@ from learning_os.store.materials.semantic_index import (
     read_generation,
     text_cache_dir,
     verification_path,
+    verify_mmap_bundle,
 )
 from learning_os.store.materials.semantic_runtime import (
     E5TokenCounter,
@@ -305,7 +307,8 @@ def _write_mmap_bundle(
     os.chmod(temp_bundle_dir, 0o555)
     sync_directory(temp_bundle_dir)
 
-    bundle_name = f"{identity.filename.removesuffix('.sqlite3')}.bundle"
+    build_nonce = secrets.token_hex(4)
+    bundle_name = f"{identity.filename.removesuffix('.sqlite3')}.{build_nonce}.bundle"
     return {
         "mmap_bundle_version": MMAP_BUNDLE_VERSION,
         "mmap_bundle_name": bundle_name,
@@ -330,7 +333,7 @@ def _create_database(
     previous_docs: dict[str, str],
     *,
     temp_bundle_dir: Path,
-) -> dict[str, int]:
+) -> tuple[dict[str, int], str]:
     chunks = reused_docs = reused_chunks = reuse_rejected_docs = 0
     with closing(sqlite3.connect(temp_path)) as con:
         con.execute("PRAGMA journal_mode = OFF")
@@ -367,7 +370,7 @@ def _create_database(
         }
         con.executemany("INSERT INTO meta VALUES (?,?)", [(key, str(value)) for key, value in meta.items()])
         con.commit()
-    return metrics
+    return metrics, bundle_meta["mmap_bundle_name"]
 
 
 def _failed_checks(report: VerificationReport) -> list[str]:
@@ -501,40 +504,51 @@ def build_index(
                 with read_generation(target) as con:
                     meta = dict(con.execute("SELECT key, value FROM meta"))
                 if meta.get("identity") == identity.sha256:
-                    verified_on_reuse = False
-                    if offline == "unverified":
-                        # #121: an unverified generation is proved before it is reused, never
-                        # accepted on the strength of its rows alone. A failed proof falls
-                        # through to the rebuild, which re-embeds only the rejected documents.
-                        report, stat, digest = _verify_database(
-                            target, cache_dir, embedder, published_name=target.name,
-                        )
-                        _record_verification(repo_root, target, stat, report, digest)
-                        offline = "verified" if report["all_ok"] else "failed"
-                        verified_on_reuse = report["all_ok"]
-                    if offline == "verified":
-                        return target, {
-                            "identity": identity.sha256, "unchanged": True,
-                            "chunks": int(meta["chunks"]), "offline": offline,
-                            "verified_on_reuse": verified_on_reuse,
-                            "documents": len(docs), "seconds": round(time.perf_counter() - started, 2),
-                            "size_mib": round(target.stat().st_size / MIB, 2),
-                            "peak_rss_mib": round(_peak_rss_mib(), 2),
-                        }
+                    has_verified_bundle = False
+                    if (
+                        meta.get("mmap_bundle_version") == MMAP_BUNDLE_VERSION
+                        and "mmap_bundle_name" in meta
+                    ):
+                        try:
+                            verify_mmap_bundle(target)
+                            has_verified_bundle = True
+                        except (MmapBundleError, OSError, sqlite3.Error, ValueError):
+                            has_verified_bundle = False
+                    if has_verified_bundle:
+                        verified_on_reuse = False
+                        if offline == "unverified":
+                            # #121: an unverified generation is proved before it is reused, never
+                            # accepted on the strength of its rows alone. A failed proof falls
+                            # through to the rebuild, which re-embeds only the rejected documents.
+                            report, stat, digest = _verify_database(
+                                target, cache_dir, embedder, published_name=target.name,
+                            )
+                            _record_verification(repo_root, target, stat, report, digest)
+                            offline = "verified" if report["all_ok"] else "failed"
+                            verified_on_reuse = report["all_ok"]
+                        if offline == "verified":
+                            return target, {
+                                "identity": identity.sha256, "unchanged": True,
+                                "chunks": int(meta["chunks"]), "offline": offline,
+                                "verified_on_reuse": verified_on_reuse,
+                                "documents": len(docs), "seconds": round(time.perf_counter() - started, 2),
+                                "size_mib": round(target.stat().st_size / MIB, 2),
+                                "peak_rss_mib": round(_peak_rss_mib(), 2),
+                            }
             except (sqlite3.Error, KeyError, ValueError):
                 pass
 
         fd, temp_path = exclusive_temp_path(base_dir / f"build-{os.getpid()}.sqlite3")
         os.close(fd)
         temp_bundle_dir = base_dir / f".bundle-build-{os.getpid()}"
-        bundle_target = base_dir / path_segment(bundle_dir_path(target).name)
-        old_bundle_backup = base_dir / f".bundle-old-{os.getpid()}"
+        bundle_target: Path | None = None
+        published_sqlite = False
         try:
             with ExitStack() as previous_files:
                 previous, previous_docs = (None, {}) if clean else _previous_generation(
                     base_dir, identity, previous_files,
                 )
-                metrics = _create_database(
+                metrics, bundle_name = _create_database(
                     temp_path,
                     cache_dir,
                     stats,
@@ -546,6 +560,7 @@ def build_index(
                     previous_docs,
                     temp_bundle_dir=temp_bundle_dir,
                 )
+            bundle_target = base_dir / path_segment(bundle_name)
             report, stat, digest = _verify_database(
                 temp_path,
                 cache_dir,
@@ -561,15 +576,16 @@ def build_index(
                 sync_fd(stream.fileno())
             if GenerationStat.read(temp_path) != stat:
                 raise ValueError("temporary generation changed before publication")
-            # Atomically publish the read-only mmap bundle before publishing SQLite.
-            _remove_readonly_tree(old_bundle_backup)
-            if bundle_target.exists() or bundle_target.is_symlink():
-                os.rename(bundle_target, old_bundle_backup)
+            # Crash-consistent atomic multi-file publication:
+            # 1. Publish the build-unique immutable read-only bundle FIRST
+            #    (never touching any bundle referenced by the previous SQLite).
+            # 2. Atomically replace the SQLite file referencing this new bundle.
+            # 3. Sweep unreferenced older bundles ONLY AFTER SQLite publication.
             os.rename(temp_bundle_dir, bundle_target)
             sync_directory(base_dir)
             os.replace(temp_path, target)
+            published_sqlite = True
             sync_directory(base_dir)
-            _remove_readonly_tree(old_bundle_backup)
             published = GenerationStat.read(target)
             # Rename may update ctime. The verified inode and other stat fields must survive publication.
             if replace(published, generation_ctime_ns=stat.generation_ctime_ns) != stat:
@@ -578,15 +594,24 @@ def build_index(
         finally:
             temp_path.unlink(missing_ok=True)
             _remove_readonly_tree(temp_bundle_dir)
-            _remove_readonly_tree(old_bundle_backup)
+            if not published_sqlite and bundle_target is not None:
+                _remove_readonly_tree(bundle_target)
 
         for older in generation_files(base_dir):
             if older != target:
                 (base_dir / path_segment(older.name)).unlink(missing_ok=True)
                 (base_dir / path_segment(verification_path(older).name)).unlink(missing_ok=True)
-                _remove_readonly_tree(base_dir / path_segment(bundle_dir_path(older).name))
+        # Sweep all unreferenced *.bundle directories safely after atomic switch.
+        for candidate in list(base_dir.iterdir()):
+            if (
+                candidate.name.endswith(".bundle")
+                and bundle_target is not None
+                and candidate.name != bundle_target.name
+            ):
+                _remove_readonly_tree(base_dir / path_segment(candidate.name))
         return target, {
             **metrics, "identity": identity.sha256,
+            "mmap_bundle_name": bundle_name,
             "seconds": round(time.perf_counter() - started, 2),
             "size_mib": round(target.stat().st_size / MIB, 2),
             "peak_rss_mib": round(_peak_rss_mib(), 2),

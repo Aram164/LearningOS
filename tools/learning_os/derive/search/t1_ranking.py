@@ -571,6 +571,7 @@ def _dossier_provenance(
     synthesis_id: str,
     required: Sequence[tuple[str, str, int]],
 ) -> CanonicalInputProvenance | None:
+    del required  # PDF obligations are checked by resolve_dossier_pdf_obligations; dossier text derives solely from material-synthesis.yaml.
     origin_map = getattr(repo, "unit_material_synthesis_origins", {})
     dossier_path = origin_map.get(synthesis_id) if isinstance(origin_map, Mapping) else None
     if not isinstance(dossier_path, Path):
@@ -578,18 +579,12 @@ def _dossier_provenance(
     dossier_pf = _provenance_file_for_repo(repo.root, dossier_path)
     if dossier_pf is None:
         return None
-    materials_root = (repo.root.parent / "materials").resolve()
-    files_by_path: dict[str, ProvenanceFile] = {dossier_pf.path: dossier_pf}
-    for rel_path, sha, _page in required:
-        pdf_path = materials_root / rel_path
-        resolved = str(pdf_path.resolve())
-        files_by_path.setdefault(resolved, ProvenanceFile(path=resolved, sha256=sha))
     return CanonicalInputProvenance(
         core_root=str(repo.root.resolve()),
         record_kind="note",
         record_id=f"dossier:{synthesis_id}",
         version=None,
-        files=tuple(files_by_path[k] for k in sorted(files_by_path)),
+        files=(dossier_pf,),
         concept_files=(),
     )
 

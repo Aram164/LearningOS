@@ -16,11 +16,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
 
-from learning_os.domain import note_form
 from learning_os.domain.practice import PRACTICE_ROLES
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import names as concept_names
 from learning_os.store.derived.remembered import content_key, remembered
+from learning_os.store.materials.record_sections import (
+    extract_note_beliefs,
+    extract_note_pieces,
+)
 
 STOPWORDS = frozenset("""
 a an and are as at be been being but by can could did do does for from had has
@@ -45,16 +48,10 @@ _TERM_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+")
 _LIMITS = {"compare": 2, "bridge": 2, "evidence": 1}
 _EXCERPT_CHARS = 900
 _PIECE_CHARS = 1800
-_SHORT_PIECE = 200
 #: The closest passage is judged word for word, the others only have to be recognised.
 _PASSAGE_CHARS = (600, 300)
 _SENTENCE_RE = re.compile(r"(?<=[.!?:;|])\s|\s(?=[-*] )")
 _WORD_RE = re.compile(r"[^\W_]+")
-_HEADING_RE = re.compile(r"^(#{1,4})[ \t]+(.*)$", re.M)
-_FENCE_RE = re.compile(r"```.*?```", re.S)
-_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
-#: Lists of headings or pages, never a passage that explains something.
-_LIST_HEADINGS = ("contents", "inhalt", "sources", "quellen")
 
 
 class _Piece(TypedDict):
@@ -81,39 +78,10 @@ def _words(text: str) -> list[str]:
 
 def note_pieces(note: Note) -> list[_Piece]:
     """One note cut at its headings, in pieces of at most 1,800 characters."""
-    body = _COMMENT_RE.sub("", note.body or "")
-    fences = [match.span() for match in _FENCE_RE.finditer(body)]
-    heads = [
-        (match.start(), match.end(), len(match.group(1)), match.group(2).strip())
-        for match in _HEADING_RE.finditer(body)
-        if not any(start <= match.start() < end for start, end in fences)
+    return [
+        {"note": note, "heading": heading, "text": text}
+        for heading, text in extract_note_pieces(note.body or "")
     ]
-    if not heads or heads[0][0] > 0:
-        heads.insert(0, (0, 0, 0, ""))
-    out: list[_Piece] = []
-    path: list[tuple[int, str]] = []
-    for index, (_start, text_from, level, title) in enumerate(heads):
-        text_to = heads[index + 1][0] if index + 1 < len(heads) else len(body)
-        path = [(depth, name) for depth, name in path if depth < level]
-        if level:
-            path.append((level, title))
-        if title.casefold().startswith(_LIST_HEADINGS):
-            continue
-        text = body[text_from:text_to].strip()
-        for at in range(0, len(text), _PIECE_CHARS):
-            part = text[at:at + _PIECE_CHARS]
-            if len(part) >= _SHORT_PIECE or not out or len(out[-1]["text"]) + len(part) > _PIECE_CHARS:
-                out.append({"note": note, "heading": " > ".join(name for _d, name in path), "text": part})
-            else:
-                # Too short to stand alone, never lost: it goes with the passage before it.
-                out[-1]["text"] += part if at else f"\n\n{title}: {part}"
-    if not out and body.strip():
-        # A short note is one piece: its heading line is no passage of its own.
-        text = _HEADING_RE.sub("", body, count=1).strip() if heads[0][2] else body.strip()
-        out.append({
-            "note": note, "heading": heads[0][3], "text": (text or body.strip())[:_PIECE_CHARS],
-        })
-    return out
 
 
 class PassageIndex:
@@ -407,17 +375,7 @@ def _binding(note: Note) -> _Binding | None:
 
 def note_beliefs(body: str) -> tuple[str, str, str]:
     """The note's own four-line facts where present."""
-    shows = needs = leaves_out = ""
-    for line in (body or "").splitlines():
-        if line.startswith("- **Shows:**"):
-            shows = line.split(":**", 1)[1].strip()
-        elif line.startswith("- **Needs:**"):
-            needs = line.split(":**", 1)[1].strip()
-        elif line.startswith("- **Leaves out:**"):
-            leaves_out = line.split(":**", 1)[1].strip()
-    if not shows:
-        shows = note_form.lead(body) or ""
-    return shows, needs, leaves_out
+    return extract_note_beliefs(body)
 
 
 def _label(repo: Repo, topic_id: str) -> str:

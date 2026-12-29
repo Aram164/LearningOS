@@ -1041,9 +1041,21 @@ def test_stage1d_read_only_get_many_below_watermark_and_io_failure(tmp_path, mon
     keys = [hashlib.sha256(f"k-{i}".encode()).hexdigest() for i in range(16)]
     cache.put_many({k: _vector(k) for k in keys}, policy=policy)
     before_stat = os.stat(cache.db_path)
+
+    # Verify O(1) capacity check: get_many() executes ZERO COUNT(*)/SUM() scans over vectors.
+    real = sqlite3.connect
+    executed_sql: list[str] = []
+
+    class SpyRead(sqlite3.Connection):
+        def execute(self, sql, *args):
+            executed_sql.append(str(sql))
+            return super().execute(sql, *args)
+
     with sqlite3.connect(cache.db_path) as check_con:
         dv_before = check_con.execute("PRAGMA data_version").fetchone()[0]
-        got = cache.get_many(keys, policy=policy)
+        with monkeypatch.context() as spy_patch:
+            spy_patch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, **k, factory=SpyRead))
+            got = cache.get_many(keys, policy=policy)
         dv_after = check_con.execute("PRAGMA data_version").fetchone()[0]
     after_stat = os.stat(cache.db_path)
     assert len(got) == 16
@@ -1051,9 +1063,12 @@ def test_stage1d_read_only_get_many_below_watermark_and_io_failure(tmp_path, mon
     assert after_stat.st_ctime_ns == before_stat.st_ctime_ns
     assert dv_after == dv_before
     assert cache.last_near_capacity_event is None
+    assert not any(
+        ("COUNT(" in s.upper() or "SUM(" in s.upper()) and "VECTORS" in s.upper()
+        for s in executed_sql
+    ), f"get_many() ran linear vectors scan: {executed_sql}"
 
     # BEGIN DEFERRED failure in read-only path closes connection and fails cleanly.
-    real = sqlite3.connect
     closed: list[bool] = []
 
     class BrokenRead(sqlite3.Connection):
@@ -1075,7 +1090,11 @@ def test_stage1d_read_only_get_many_below_watermark_and_io_failure(tmp_path, mon
 
 
 def test_stage1d_watermarked_epoch_lru_near_capacity_churn_and_diagnostic(tmp_path):
-    """At >=75% capacity, emit embedding_cache.near_capacity and retain hot working set."""
+    """Compare Watermarked Epoch LRU vs strict per-read LRU on 75%->100% churn + latency."""
+    import statistics
+    import time
+    from collections import OrderedDict
+
     max_entries = 128
     hot_count = 64
     cache = _cache_for(
@@ -1087,31 +1106,107 @@ def test_stage1d_watermarked_epoch_lru_near_capacity_churn_and_diagnostic(tmp_pa
     policy = cache_mod.default_identity().policy_digest()
     hot_keys = [hashlib.sha256(f"hot-{i}".encode()).hexdigest() for i in range(hot_count)]
     cold_seed = [hashlib.sha256(f"cold-seed-{i}".encode()).hexdigest() for i in range(40)]
+
+    # Reference strict per-read LRU running the identical operation trace.
+    strict_lru: OrderedDict[str, None] = OrderedDict()
+
+    def strict_put(keys_seq: list[str]) -> None:
+        for k in keys_seq:
+            strict_lru[k] = None
+            strict_lru.move_to_end(k)
+        while len(strict_lru) > max_entries:
+            strict_lru.popitem(last=False)
+
+    def strict_get(keys_seq: list[str]) -> int:
+        hits = 0
+        for k in keys_seq:
+            if k in strict_lru:
+                strict_lru.move_to_end(k)
+                hits += 1
+        return hits
+
     # Fill to 104 / 128 = 81.25% (>= 75% watermark) with hot inserted oldest.
     cache.put_many({k: _vector(k) for k in hot_keys}, policy=policy)
     cache.put_many({k: _vector(k) for k in cold_seed}, policy=policy)
+    strict_put(hot_keys)
+    strict_put(cold_seed)
 
     # Touch hot keys while at 81.25% fill -> emits near_capacity and promotes stale hot keys.
     hit_hot = cache.get_many(hot_keys, policy=policy)
     assert len(hit_hot) == hot_count
+    assert strict_get(hot_keys) == hot_count
     assert cache.last_near_capacity_event is not None
     assert cache.last_near_capacity_event["entries"] == hot_count + len(cold_seed)
 
-    # Now churn 120 brand-new cold entries across the 100% cap while periodically reading hot set.
+    # Churn 240 brand-new cold entries across the 100% cap while reading hot set and measuring latency.
     hot_hits = 0
+    strict_hits = 0
     hot_queries = 0
-    for step in range(6):
+    latencies_ms: list[float] = []
+    for step in range(12):
         batch_cold = [
             hashlib.sha256(f"churn-{step}-{j}".encode()).hexdigest()
             for j in range(20)
         ]
         cache.put_many({k: _vector(k) for k in batch_cold}, policy=policy)
+        strict_put(batch_cold)
+        t0 = time.perf_counter()
         got = cache.get_many(hot_keys, policy=policy)
+        latencies_ms.append((time.perf_counter() - t0) * 1000.0)
         hot_hits += len(got)
+        strict_hits += strict_get(hot_keys)
         hot_queries += len(hot_keys)
-    # Hot working set should retain very high hit rate (>85%) despite 120 cold evictions.
-    assert hot_hits / hot_queries >= 0.85, f"hot hit rate too low: {hot_hits}/{hot_queries}"
+
+    watermarked_rate = hot_hits / hot_queries
+    strict_rate = strict_hits / hot_queries
+    sorted_lat = sorted(latencies_ms)
+    median_ms = statistics.median(sorted_lat)
+    p95_ms = sorted_lat[max(0, int(len(sorted_lat) * 0.95) - 1)]
+    assert strict_rate == 1.0
+    assert watermarked_rate >= 0.95 * strict_rate, (
+        f"watermarked hit rate {watermarked_rate:.3f} trailed strict LRU {strict_rate:.3f}"
+    )
+    assert median_ms < 50.0 and p95_ms < 150.0, (
+        f"near-capacity get_many latency too high: median={median_ms:.2f}ms p95={p95_ms:.2f}ms"
+    )
     assert cache.stats()["entries"] <= max_entries
+
+
+def test_query_embeddings_expire_across_fresh_request_contexts() -> None:
+    """P0-3 negative control: query embeddings NEVER survive across request boundaries."""
+    import contextvars
+
+    from learning_os.adapters.study_read_worker import _reset_module_globals
+
+    runtime.clear_embedding_cache()
+    embedder = _CountingEmbedder()
+
+    def _run_one_request() -> np.ndarray:
+        with runtime.request_query_cache():
+            first = runtime.embed_batch(embedder, ["query: Chebyshev bound"], field="query")
+            # Within the SAME request, identical query deduplicates.
+            again = runtime.embed_batch(embedder, ["query: Chebyshev bound"], field="query")
+            assert np.array_equal(first, again)
+            return first
+
+    ctx1 = contextvars.Context()
+    vec1 = ctx1.run(_run_one_request)
+    assert embedder.rows_embedded == 1
+    _reset_module_globals(clear_caches=False)
+
+    ctx2 = contextvars.Context()
+    vec2 = ctx2.run(_run_one_request)
+    assert np.array_equal(vec1, vec2)
+    # Encoder MUST run a second time across the fresh request context!
+    assert embedder.rows_embedded == 2
+
+    # Even direct embed_batch(..., field="query") without request_query_cache never caches globally.
+    ctx3 = contextvars.Context()
+    ctx3.run(runtime.embed_batch, embedder, ["query: Chebyshev bound"], field="query")
+    ctx4 = contextvars.Context()
+    ctx4.run(runtime.embed_batch, embedder, ["query: Chebyshev bound"], field="query")
+    assert embedder.rows_embedded == 4
+    runtime.clear_embedding_cache()
 
 
 def test_persistent_mixed_order_survives_restart(tmp_path):

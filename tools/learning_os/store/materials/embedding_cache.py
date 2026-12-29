@@ -49,13 +49,22 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeVar, cast
 
+from learning_os.domain.topic_names import names as concept_names
 from learning_os.store.contracts.gateway import (
     current_gateway_request,
     current_research_broker,
 )
+from learning_os.store.loading.yamlio import LoaderError, parse_frontmatter, parsed_yaml
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_model as model
-from learning_os.store.materials.record_sections import RECORD_REPRESENTATION_VERSION
+from learning_os.store.materials.record_sections import (
+    RECORD_REPRESENTATION_VERSION,
+    RecordSection,
+    extract_note_beliefs,
+    extract_note_pieces,
+    markdown_sections,
+    normalize_record_text,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -257,6 +266,11 @@ def is_authorized_canonical_scope(scope: str) -> bool:
     )
 
 
+_MAX_PROVENANCE_FILE_BYTES = 16 * 1024 * 1024
+_ALLOWED_CANONICAL_PREFIXES: tuple[str, ...] = ("", model.PASSAGE_PREFIX)
+_SUMMARY_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+
+
 def _verify_provenance_file(
     entry: object,
     *,
@@ -265,7 +279,7 @@ def _verify_provenance_file(
     reading_root: Path,
     concepts_file: Path | None = None,
     concepts_dir: Path | None = None,
-) -> None:
+) -> tuple[Path, bytes]:
     if not isinstance(entry, ProvenanceFile):
         raise EmbeddingCachePermissionError(f"canonical {label} entry must be ProvenanceFile")
     if not isinstance(entry.path, str) or not entry.path.strip() or not os.path.isabs(entry.path):
@@ -290,26 +304,65 @@ def _verify_provenance_file(
         or "reading-memory" in real_path.parts
     ):
         raise EmbeddingCachePermissionError(f"canonical {label} resolves inside reading-memory")
-    if not real_path.is_file():
-        raise EmbeddingCachePermissionError(f"canonical {label} target is not a regular file")
     if concepts_file is not None and concepts_dir is not None:
         if real_path != concepts_file and concepts_dir not in real_path.parents:
             raise EmbeddingCachePermissionError(
                 f"canonical {label} resolves outside knowledge/concepts"
             )
-        return
-    if not any(root in real_path.parents for root in allowed_roots):
+    elif not any(root in real_path.parents for root in allowed_roots):
         raise EmbeddingCachePermissionError(
             f"canonical {label} resolves outside permitted canonical roots"
         )
+    if raw_stat.st_size > _MAX_PROVENANCE_FILE_BYTES:
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} exceeds maximum verifiable size ({_MAX_PROVENANCE_FILE_BYTES} bytes)"
+        )
+    try:
+        fd = os.open(raw_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} cannot be opened without following symlinks: {exc}"
+        ) from exc
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise EmbeddingCachePermissionError(f"canonical {label} target is not a regular file")
+        if (fst.st_dev, fst.st_ino) != (raw_stat.st_dev, raw_stat.st_ino):
+            raise EmbeddingCachePermissionError(f"canonical {label} changed concurrently during open")
+        hasher = hashlib.sha256()
+        parts: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > _MAX_PROVENANCE_FILE_BYTES:
+                raise EmbeddingCachePermissionError(
+                    f"canonical {label} grew beyond maximum verifiable size"
+                )
+            hasher.update(chunk)
+            parts.append(chunk)
+    except OSError as exc:
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} read error during SHA-256 verification: {exc}"
+        ) from exc
+    finally:
+        os.close(fd)
+    actual_sha256 = hasher.hexdigest()
+    if actual_sha256 != entry.sha256:
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} SHA-256 mismatch: expected {entry.sha256}, actual {actual_sha256}"
+        )
+    return real_path, b"".join(parts)
 
 
-def verify_canonical_provenance(
+def _verify_canonical_provenance_bytes(
     provenance: object,
     *,
     core_root: Path,
-) -> CanonicalInputProvenance:
-    """Verify complete canonical input provenance; fail closed with PermissionError."""
+) -> tuple[CanonicalInputProvenance, list[tuple[Path, bytes]], list[tuple[Path, bytes]]]:
+    """Verify complete canonical provenance and actual file bytes; fail closed."""
     if not isinstance(provenance, CanonicalInputProvenance):
         raise EmbeddingCachePermissionError("missing CanonicalInputProvenance for shared-canonical")
     resolved_core = Path(os.path.realpath(core_root))
@@ -347,14 +400,16 @@ def verify_canonical_provenance(
     concepts_file = resolved_core / "knowledge" / "concepts.yaml"
     concepts_dir = resolved_core / "knowledge" / "concepts"
 
-    for entry in provenance.files:
+    verified_files = [
         _verify_provenance_file(
             entry,
             label="source file",
             allowed_roots=allowed_roots,
             reading_root=reading_root,
         )
-    for entry in provenance.concept_files:
+        for entry in provenance.files
+    ]
+    verified_concepts = [
         _verify_provenance_file(
             entry,
             label="concept file",
@@ -363,7 +418,276 @@ def verify_canonical_provenance(
             concepts_file=concepts_file,
             concepts_dir=concepts_dir,
         )
-    return provenance
+        for entry in provenance.concept_files
+    ]
+    return provenance, verified_files, verified_concepts
+
+
+def verify_canonical_provenance(
+    provenance: object,
+    *,
+    core_root: Path,
+) -> CanonicalInputProvenance:
+    """Verify complete canonical input provenance and actual on-disk SHA-256 digests."""
+    verified, _, _ = _verify_canonical_provenance_bytes(provenance, core_root=core_root)
+    return verified
+
+
+def _admissible_section_items(
+    record_kind: str,
+    sections: Sequence[RecordSection],
+    *,
+    prefixes: tuple[str, ...],
+) -> set[tuple[str, str, str, str]]:
+    admissible: set[tuple[str, str, str, str]] = set()
+    for prefix in prefixes:
+        chunk_size = MAX_CHARS - len(prefix)
+        if chunk_size < 1:
+            continue
+        for section in sections:
+            field_name = f"record:{record_kind}:{section.kind}"
+            sec_digest = section.section_digest
+            text = section.text
+            text_chunks = [
+                text[start:start + chunk_size]
+                for start in range(0, max(1, len(text)), chunk_size)
+            ] or [""]
+            for part_index, chunk_text in enumerate(text_chunks):
+                admissible.add((field_name, sec_digest, f"part:{part_index}", prefix + chunk_text))
+    return admissible
+
+
+def _load_verified_concepts(
+    verified_concepts: Sequence[tuple[Path, bytes]],
+) -> dict[str, Mapping[str, object]]:
+    concepts_map: dict[str, Mapping[str, object]] = {}
+    for path, raw in verified_concepts:
+        try:
+            text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            data = parsed_yaml(text)
+        except (UnicodeError, Exception) as exc:
+            raise EmbeddingCachePermissionError(
+                f"canonical concept file {path.name} cannot be parsed: {exc}"
+            ) from exc
+        if not isinstance(data, Mapping):
+            continue
+        rows = data.get("concepts")
+        if not isinstance(rows, list):
+            continue
+        for rec in rows:
+            if isinstance(rec, Mapping):
+                cid = rec.get("id")
+                if isinstance(cid, str) and cid.strip():
+                    concepts_map.setdefault(cid, rec)
+    return concepts_map
+
+
+def _derive_admissible_canonical_items(
+    provenance: object,
+    *,
+    core_root: Path,
+    text_prefix: str | None = None,
+) -> set[tuple[str, str, str, str]]:
+    """Independently re-derive the exact admissible embedding items from verified files."""
+    if text_prefix is None:
+        prefixes = _ALLOWED_CANONICAL_PREFIXES
+    else:
+        if not isinstance(text_prefix, str) or text_prefix not in _ALLOWED_CANONICAL_PREFIXES:
+            raise EmbeddingCachePermissionError(
+                f"canonical text_prefix {text_prefix!r} is not an allowed encoder prefix"
+            )
+        prefixes = (text_prefix,)
+
+    prov, verified_files, verified_concepts = _verify_canonical_provenance_bytes(
+        provenance, core_root=core_root
+    )
+    resolved_core = Path(os.path.realpath(core_root))
+
+    if prov.record_kind != "note":
+        raise EmbeddingCachePermissionError(
+            f"canonical derivation does not admit record_kind {prov.record_kind!r}"
+        )
+
+    # Case 1: Approved comparative material dossier (`dossier:<synthesis_id>`).
+    if prov.record_id.startswith("dossier:"):
+        synthesis_id = prov.record_id.removeprefix("dossier:")
+        if not synthesis_id or len(verified_files) != 1 or verified_concepts:
+            raise EmbeddingCachePermissionError(
+                "approved dossier provenance must name exactly its material-synthesis.yaml"
+            )
+        dossier_path, dossier_raw = verified_files[0]
+        curriculum_root = resolved_core / "curriculum"
+        if (
+            curriculum_root not in dossier_path.parents
+            or dossier_path.name != "material-synthesis.yaml"
+        ):
+            raise EmbeddingCachePermissionError(
+                "approved dossier provenance must point to curriculum/.../material-synthesis.yaml"
+            )
+        try:
+            text = dossier_raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            dossier = parsed_yaml(text)
+        except (UnicodeError, Exception) as exc:
+            raise EmbeddingCachePermissionError(
+                f"approved dossier YAML cannot be parsed: {exc}"
+            ) from exc
+        if (
+            not isinstance(dossier, Mapping)
+            or dossier.get("status") != "approved"
+            or dossier.get("id") != synthesis_id
+        ):
+            raise EmbeddingCachePermissionError(
+                "dossier provenance does not match an approved dossier with the declared id"
+            )
+        raw_assessments = dossier.get("route_assessments")
+        if not isinstance(raw_assessments, list):
+            raise EmbeddingCachePermissionError("approved dossier missing route_assessments")
+        by_route: dict[str, Mapping[str, object]] = {}
+        for row in raw_assessments:
+            if not isinstance(row, Mapping) or not isinstance(row.get("route_id"), str):
+                raise EmbeddingCachePermissionError("approved dossier contains malformed assessment")
+            rid = str(row["route_id"])
+            if rid in by_route:
+                raise EmbeddingCachePermissionError("approved dossier contains duplicate route_id")
+            by_route[rid] = row
+        deep_rows = [row for row in by_route.values() if row.get("review_status") == "deep-reviewed"]
+        if not deep_rows:
+            raise EmbeddingCachePermissionError("approved dossier has no deep-reviewed routes")
+        dossier_chunks: list[str] = []
+        for row in deep_rows:
+            parts = [
+                str(row.get(key) or "")
+                for key in ("best_for", "assumptions", "limitations", "contribution", "notation")
+            ]
+            raw_ev = row.get("evidence")
+            if isinstance(raw_ev, list):
+                for ev in raw_ev:
+                    if isinstance(ev, Mapping) and ev.get("note"):
+                        parts.append(str(ev["note"]))
+            dossier_chunks.append(
+                f"{row.get('route_id', '')}: " + " · ".join(part for part in parts if part)
+            )
+        title = f"Approved Dossier {synthesis_id}"
+        sections = [
+            RecordSection(section_id=f"s{idx}", heading=title, text=f"{title}: {chunk}"[:1200], kind="body")
+            for idx, chunk in enumerate(dossier_chunks[:6])
+        ] or [RecordSection(section_id="s0", heading=title, text=title, kind="body")]
+        return _admissible_section_items("note", sections, prefixes=prefixes)
+
+    # Case 2: Canonical note or promoted-summary note under knowledge/.
+    knowledge_root = resolved_core / "knowledge"
+    summaries_root = knowledge_root / "summaries"
+    note_path, note_raw = verified_files[0]
+    if knowledge_root not in note_path.parents or note_path.suffix != ".md":
+        raise EmbeddingCachePermissionError(
+            "canonical note provenance must start with a Markdown note inside knowledge/"
+        )
+    try:
+        note_text = note_raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        meta, body = parse_frontmatter(note_text, note_path)
+    except (UnicodeError, LoaderError) as exc:
+        raise EmbeddingCachePermissionError(f"canonical note cannot be parsed: {exc}") from exc
+    actual_id = str(meta.get("id") or note_path.stem)
+    if actual_id != prov.record_id:
+        raise EmbeddingCachePermissionError(
+            f"canonical note id mismatch: provenance {prov.record_id!r} != file {actual_id!r}"
+        )
+
+    sum_text = ""
+    if len(verified_files) == 3:
+        extra_by_name = {p.name: (p, raw) for p, raw in verified_files[1:]}
+        if set(extra_by_name) != {"meta.json", "summary.md"}:
+            raise EmbeddingCachePermissionError(
+                "promoted summary provenance must pair meta.json and summary.md"
+            )
+        meta_path, meta_raw = extra_by_name["meta.json"]
+        prose_path, prose_raw = extra_by_name["summary.md"]
+        if (
+            meta_path.parent != prose_path.parent
+            or summaries_root not in meta_path.parents
+            or meta_path.parent.parent.parent != summaries_root
+        ):
+            raise EmbeddingCachePermissionError(
+                "promoted summary provenance files must share one knowledge/summaries leaf"
+            )
+        try:
+            sum_meta = json.loads(meta_raw.decode("utf-8"))
+        except (UnicodeError, ValueError) as exc:
+            raise EmbeddingCachePermissionError(f"invalid promoted summary meta.json: {exc}") from exc
+        folder_sha = meta_path.parent.parent.name
+        if not isinstance(sum_meta, Mapping) or sum_meta.get("sha256") != folder_sha:
+            raise EmbeddingCachePermissionError("promoted summary sha256 mismatch")
+        page_range = sum_meta.get("page_range")
+        if (
+            not isinstance(page_range, list)
+            or len(page_range) != 2
+            or type(page_range[0]) is not int
+            or type(page_range[1]) is not int
+            or meta_path.parent.name != f"pages-{page_range[0]}-{page_range[1]}"
+        ):
+            raise EmbeddingCachePermissionError("promoted summary page_range mismatch")
+        binding = meta.get("material_analysis")
+        if not isinstance(binding, Mapping):
+            raise EmbeddingCachePermissionError("promoted summary note lacks material_analysis binding")
+        note_sha = str(binding.get("recorded_source_digest") or "").removeprefix("sha256:")
+        rng = binding.get("inspected_range")
+        if (
+            note_sha != folder_sha
+            or not isinstance(rng, Mapping)
+            or rng.get("start") != page_range[0]
+            or rng.get("end") != page_range[1]
+        ):
+            raise EmbeddingCachePermissionError(
+                "promoted summary provenance does not match note's material_analysis anchor"
+            )
+        try:
+            prose = prose_raw.decode("utf-8")
+        except UnicodeError as exc:
+            raise EmbeddingCachePermissionError(f"promoted summary prose not UTF-8: {exc}") from exc
+        sum_text = _SUMMARY_COMMENT_RE.sub("", prose).strip()
+    elif len(verified_files) != 1:
+        raise EmbeddingCachePermissionError(
+            f"unexpected number of files ({len(verified_files)}) in canonical note provenance"
+        )
+
+    concepts_map = _load_verified_concepts(verified_concepts)
+    raw_cids = meta.get("concepts")
+    c_ids = [
+        c for c in (raw_cids if isinstance(raw_cids, list) else [])
+        if isinstance(c, str) and c in concepts_map
+    ]
+    labels: list[str] = []
+    for cid in c_ids:
+        named = concept_names(concepts_map[cid])
+        first_name = named[0] if named else ""
+        second_name = named[1] if len(named) > 1 else ""
+        joined = " ".join(part for part in (first_name, second_name or "") if part)
+        if joined:
+            labels.append(joined)
+    c_labels = " ".join(labels)
+
+    title = str(meta.get("title") or actual_id)
+    shows, needs, _leaves_out = extract_note_beliefs(body)
+    pieces = extract_note_pieces(body)
+    header_text = f"{title}. {shows} {needs} {c_labels} {sum_text[:600]}".strip()
+    t1_sections: list[RecordSection] = [
+        RecordSection(section_id="s0", heading=title, text=header_text[:1200], kind="body")
+    ]
+    for idx, (heading, piece_text) in enumerate(pieces, 1):
+        sec_text = f"{title} > {heading}: {piece_text}".strip()
+        t1_sections.append(
+            RecordSection(
+                section_id=f"s{idx}",
+                heading=str(heading or title),
+                text=sec_text[:1200],
+                kind="body",
+            )
+        )
+    generic_sections = markdown_sections(normalize_record_text(body))
+    return (
+        _admissible_section_items("note", t1_sections, prefixes=prefixes)
+        | _admissible_section_items("note", generic_sections, prefixes=prefixes)
+    )
 
 
 @dataclass(frozen=True)
@@ -998,31 +1322,77 @@ class PersistentEmbeddingCache:
             con.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', '0')"
             )
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('entry_count', '0')"
+            )
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('total_bytes', '0')"
+            )
         else:
             con.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES('clock', '0')"
             )
-        # Validate the mutable counter; malformed metadata is repaired, never trusted.
-        clock_row = con.execute(
-            "SELECT value FROM meta WHERE key='clock'"
-        ).fetchone()
-        if clock_row is not None:
+        # Validate mutable counters; malformed or missing metadata is repaired once, never trusted.
+        meta_vals = dict(
+            con.execute(
+                "SELECT key, value FROM meta "
+                "WHERE key IN ('clock', 'entry_count', 'total_bytes')"
+            ).fetchall()
+        )
+        raw_clock = meta_vals.get("clock")
+        try:
+            clock_value = -1 if isinstance(raw_clock, bool) or raw_clock is None else int(raw_clock)
+        except (TypeError, ValueError):
+            clock_value = -1
+        if not 0 <= clock_value < 2**62:
+            max_row = con.execute(
+                "SELECT COALESCE(MAX(last_used), 0) FROM vectors "
+                "WHERE typeof(last_used) = 'integer' AND last_used >= 0"
+            ).fetchone()
+            repaired = int(max_row[0]) if max_row and max_row[0] is not None else 0
+            if not 0 <= repaired < 2**62:
+                repaired = 0
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', ?)",
+                (str(repaired),),
+            )
+        needs_cap_repair = False
+        for cap_key in ("entry_count", "total_bytes"):
+            raw_cap = meta_vals.get(cap_key)
+            if raw_cap is None or isinstance(raw_cap, bool):
+                needs_cap_repair = True
+                break
             try:
-                clock_value = int(clock_row[0])
+                parsed_cap = int(raw_cap)
             except (TypeError, ValueError):
-                clock_value = -1
-            if isinstance(clock_row[0], bool) or not 0 <= clock_value < 2**62:
-                max_row = con.execute(
-                    "SELECT COALESCE(MAX(last_used), 0) FROM vectors "
-                    "WHERE typeof(last_used) = 'integer' AND last_used >= 0"
-                ).fetchone()
-                repaired = int(max_row[0]) if max_row and max_row[0] is not None else 0
-                if not 0 <= repaired < 2**62:
-                    repaired = 0
-                con.execute(
-                    "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', ?)",
-                    (str(repaired),),
-                )
+                needs_cap_repair = True
+                break
+            if not 0 <= parsed_cap < 2**62:
+                needs_cap_repair = True
+                break
+        if needs_cap_repair:
+            cls._recompute_capacity_meta(con)
+
+    @staticmethod
+    def _set_capacity_meta(con: sqlite3.Connection, entries: int, total_bytes: int) -> None:
+        con.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('entry_count', ?)",
+            (str(max(0, int(entries))),),
+        )
+        con.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('total_bytes', ?)",
+            (str(max(0, int(total_bytes))),),
+        )
+
+    @classmethod
+    def _recompute_capacity_meta(cls, con: sqlite3.Connection) -> tuple[int, int]:
+        row = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
+        ).fetchone()
+        entries = int(row[0]) if row else 0
+        total_bytes = int(row[1]) if row and row[1] is not None else 0
+        cls._set_capacity_meta(con, entries, total_bytes)
+        return entries, total_bytes
 
     def _discard(self) -> None:
         from learning_os.store.contracts.write_scopes import (
@@ -1282,42 +1652,35 @@ class PersistentEmbeddingCache:
             if con is None:
                 return {}, [], [], False, None
             try:
-                ver_row = con.execute(
-                    "SELECT value FROM meta WHERE key='schema_version'"
-                ).fetchone()
+                meta_rows = dict(
+                    con.execute(
+                        "SELECT key, value FROM meta "
+                        "WHERE key IN ('schema_version', 'clock', 'entry_count', 'total_bytes')"
+                    ).fetchall()
+                )
             except sqlite3.OperationalError as exc:
                 if "no such table" in str(exc).lower():
                     return {}, [], [], False, None
                 raise
-            if ver_row is None or ver_row[0] != str(CACHE_SCHEMA_VERSION):
+            if meta_rows.get("schema_version") != str(CACHE_SCHEMA_VERSION):
                 return {}, [], [], False, None
-            clock_row = con.execute(
-                "SELECT value FROM meta WHERE key='clock'"
-            ).fetchone()
-            needs_clock_repair = False
-            clock = 0
-            if clock_row is None:
-                needs_clock_repair = True
-            else:
+
+            def _parse_nonneg_meta(key: str) -> tuple[int, bool]:
+                raw = meta_rows.get(key)
+                if raw is None or isinstance(raw, bool):
+                    return 0, True
                 try:
-                    raw_clock = clock_row[0]
-                    parsed_clock = int(raw_clock)
-                    if isinstance(raw_clock, bool) or not 0 <= parsed_clock < 2**62:
-                        needs_clock_repair = True
-                    else:
-                        clock = parsed_clock
+                    val = int(raw)
                 except (TypeError, ValueError):
-                    needs_clock_repair = True
-            try:
-                cap_row = con.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
-                ).fetchone()
-            except sqlite3.OperationalError as exc:
-                if "no such table" in str(exc).lower():
-                    return {}, [], [], False, None
-                raise
-            entries = int(cap_row[0]) if cap_row else 0
-            total_bytes = int(cap_row[1]) if cap_row and cap_row[1] is not None else 0
+                    return 0, True
+                if not 0 <= val < 2**62:
+                    return 0, True
+                return val, False
+
+            clock, clock_bad = _parse_nonneg_meta("clock")
+            entries, entries_bad = _parse_nonneg_meta("entry_count")
+            total_bytes, bytes_bad = _parse_nonneg_meta("total_bytes")
+            needs_meta_repair = clock_bad or entries_bad or bytes_bad
             try:
                 db_bytes = os.lstat(self.db_path).st_size
             except OSError:
@@ -1343,11 +1706,16 @@ class PersistentEmbeddingCache:
             for start in range(0, len(unique), 900):
                 chunk = unique[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
-                rows = con.execute(
-                    f"SELECT key, policy, dim, dtype, vector, nbytes, last_used FROM vectors "
-                    f"WHERE key IN ({marks})",
-                    tuple(chunk),
-                ).fetchall()
+                try:
+                    rows = con.execute(
+                        f"SELECT key, policy, dim, dtype, vector, nbytes, last_used FROM vectors "
+                        f"WHERE key IN ({marks})",
+                        tuple(chunk),
+                    ).fetchall()
+                except sqlite3.OperationalError as exc:
+                    if "no such table" in str(exc).lower():
+                        return {}, [], [], False, None
+                    raise
                 for raw_key, row_policy, dim_value, dtype, blob, nbytes, last_used in rows:
                     key = raw_key if isinstance(raw_key, str) else ""
                     valid = (
@@ -1393,9 +1761,9 @@ class PersistentEmbeddingCache:
                     for key in unique
                     if key in matched_last_used and (clock - matched_last_used[key]) >= epoch_stride
                 ]
-            return found, invalid, stale_keys, needs_clock_repair, near_event
+            return found, invalid, stale_keys, needs_meta_repair, near_event
 
-        found, invalid, stale_keys, needs_clock_repair, near_event = (
+        found, invalid, stale_keys, needs_meta_repair, near_event = (
             self._run_read_operation(read_operation)
         )
         if near_event is not None:
@@ -1407,16 +1775,18 @@ class PersistentEmbeddingCache:
                 stage="embedding_cache",
                 attrs=near_event,
             )
-        if not invalid and not stale_keys and not needs_clock_repair:
+        if not invalid and not stale_keys and not needs_meta_repair:
             return found
 
         def upgrade_operation(con: sqlite3.Connection) -> None:
-            for start in range(0, len(invalid), 900):
-                chunk = sorted(set(invalid))[start:start + 900]
-                if not chunk:
-                    continue
-                marks = ",".join("?" for _ in chunk)
-                con.execute(f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk))
+            if invalid:
+                for start in range(0, len(invalid), 900):
+                    chunk = sorted(set(invalid))[start:start + 900]
+                    if not chunk:
+                        continue
+                    marks = ",".join("?" for _ in chunk)
+                    con.execute(f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk))
+                self._recompute_capacity_meta(con)
             if stale_keys:
                 clock = self._clock(con) + 1
                 for start in range(0, len(stale_keys), 900):
@@ -1523,6 +1893,11 @@ class PersistentEmbeddingCache:
                     (key, policy, dim, sqlite3.Binary(blob), nbytes, clock),
                 )
             self._set_clock(con, clock)
+            kept_bytes = sum(
+                by_key[key][3] if key in by_key else int(existing[key])
+                for key in keep
+            )
+            self._set_capacity_meta(con, len(keep), kept_bytes)
 
         self._run_operation(operation)
         self._maybe_compact()
@@ -1574,6 +1949,8 @@ class PersistentEmbeddingCache:
                     f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk)
                 )
                 deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
+            if deleted:
+                self._recompute_capacity_meta(con)
             return deleted
 
         return self._run_operation(operation)
@@ -1590,6 +1967,7 @@ class PersistentEmbeddingCache:
         def operation(con: sqlite3.Connection) -> int:
             if keep_keys is not None and not keep_keys:
                 cursor = con.execute("DELETE FROM vectors")
+                self._set_capacity_meta(con, 0, 0)
                 return cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
             rows = con.execute("SELECT key, policy FROM vectors").fetchall()
             stale = [
@@ -1605,6 +1983,8 @@ class PersistentEmbeddingCache:
                     f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk)
                 )
                 deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
+            if deleted:
+                self._recompute_capacity_meta(con)
             return deleted
 
         return self._run_operation(operation)
@@ -1690,32 +2070,95 @@ class SharedCanonicalCache(PersistentEmbeddingCache):
         self._ensure_owner_dir(self.shared_root, "shared-canonical root")
         self._ensure_owner_dir(self.partition, "shared-canonical partition")
 
+    def put_many(
+        self,
+        vectors: Mapping[str, NDArray[np.float32]] | Sequence[tuple[str, NDArray[np.float32]]],
+        *,
+        policy: str,
+        dimension: int | None = None,
+        access_order: Sequence[str] = (),
+    ) -> None:
+        del vectors, policy, dimension, access_order
+        raise EmbeddingCachePermissionError(
+            "direct put_many() is forbidden on SharedCanonicalCache; use embed_canonical_items()"
+        )
+
+    def _put_verified_many(
+        self,
+        vectors: Mapping[str, NDArray[np.float32]] | Sequence[tuple[str, NDArray[np.float32]]],
+        *,
+        policy: str,
+        dimension: int | None = None,
+        access_order: Sequence[str] = (),
+    ) -> None:
+        super().put_many(
+            vectors,
+            policy=policy,
+            dimension=dimension,
+            access_order=access_order,
+        )
+
     def verify_items(
         self,
         items: Sequence[CanonicalEmbeddingItem],
+        *,
+        text_prefix: str | None = None,
     ) -> list[EmbeddingItem]:
-        """Verify authorization scope and complete canonical provenance for every item."""
+        """Verify authorization, on-disk SHA-256 digests, and exact derivation for every item."""
         if not is_authorized_canonical_scope(self.authorization):
             raise EmbeddingCachePermissionError(
                 f"authorization scope {self.authorization!r} is not permitted"
             )
-        verified: list[EmbeddingItem] = []
-        for entry in items:
-            if not isinstance(entry, CanonicalEmbeddingItem):
-                raise EmbeddingCachePermissionError(
-                    "shared-canonical requires CanonicalEmbeddingItem with verified provenance"
-                )
-            if not isinstance(entry.item, EmbeddingItem):
-                raise EmbeddingCachePermissionError(
-                    "shared-canonical item payload must be an EmbeddingItem"
-                )
-            if entry.item.field.startswith("record:card:"):
-                raise EmbeddingCachePermissionError(
-                    "private card fields are forbidden in shared-canonical"
-                )
-            verify_canonical_provenance(entry.provenance, core_root=self.core_root)
-            verified.append(entry.item)
-        return verified
+        return _verify_canonical_items(items, core_root=self.core_root, text_prefix=text_prefix)
+
+
+def _verify_canonical_items(
+    items: Sequence[CanonicalEmbeddingItem],
+    *,
+    core_root: Path,
+    text_prefix: str | None = None,
+) -> list[EmbeddingItem]:
+    """Fail-closed verification binding canonical files -> SHA-256 -> derived section/text."""
+    resolved_core = Path(os.path.realpath(core_root))
+    admissible_by_prov: dict[CanonicalInputProvenance, set[tuple[str, str, str, str]]] = {}
+    verified: list[EmbeddingItem] = []
+    for entry in items:
+        if not isinstance(entry, CanonicalEmbeddingItem):
+            raise EmbeddingCachePermissionError(
+                "shared-canonical requires CanonicalEmbeddingItem with verified provenance"
+            )
+        if not isinstance(entry.item, EmbeddingItem):
+            raise EmbeddingCachePermissionError(
+                "shared-canonical item payload must be an EmbeddingItem"
+            )
+        if entry.item.field.startswith("record:card:"):
+            raise EmbeddingCachePermissionError(
+                "private card fields are forbidden in shared-canonical"
+            )
+        prov = entry.provenance
+        if not isinstance(prov, CanonicalInputProvenance):
+            raise EmbeddingCachePermissionError(
+                "missing CanonicalInputProvenance for shared-canonical"
+            )
+        admissible = admissible_by_prov.get(prov)
+        if admissible is None:
+            admissible = _derive_admissible_canonical_items(
+                prov, core_root=resolved_core, text_prefix=text_prefix
+            )
+            admissible_by_prov[prov] = admissible
+        candidate_tuple = (
+            entry.item.field,
+            entry.item.record_digest,
+            entry.item.chunk,
+            entry.item.text,
+        )
+        if candidate_tuple not in admissible:
+            raise EmbeddingCachePermissionError(
+                f"canonical embedding item for {prov.record_id!r} does not match "
+                "verified derivation from canonical source files"
+            )
+        verified.append(entry.item)
+    return verified
 
 
 def open_canonical_vector_cache(
@@ -1756,12 +2199,13 @@ def embed_canonical_items(
     batch_bytes: int = CLIENT_BATCH_BYTES,
     split: bool = True,
     diagnostic: str | None = None,
+    text_prefix: str | None = None,
 ) -> EmbeddingOutcome:
     """Embed provenance-verified canonical record texts through shared-canonical.
 
-    Always verifies both authorization scope and complete ``CanonicalInputProvenance``
-    for every item before any read or write, raising ``EmbeddingCachePermissionError``
-    fail-closed on any violation.
+    Always verifies authorization scope, actual on-disk SHA-256 digests, and exact
+    derivation from verified canonical source files for every item before any read
+    or write, raising ``EmbeddingCachePermissionError`` fail-closed on any violation.
     """
     auth = authorization_scope() if authorization is None else authorization
     if not is_authorized_canonical_scope(auth):
@@ -1770,25 +2214,16 @@ def embed_canonical_items(
         )
     resolved_core = Path(core_root).resolve()
     if persistent_cache is not None:
-        verified_items = persistent_cache.verify_items(items)
+        if not isinstance(persistent_cache, SharedCanonicalCache):
+            raise EmbeddingCachePermissionError(
+                "embed_canonical_items requires SharedCanonicalCache when persistent_cache is given"
+            )
+        verified_items = persistent_cache.verify_items(items, text_prefix=text_prefix)
     else:
-        verified_items = []
-        for entry in items:
-            if not isinstance(entry, CanonicalEmbeddingItem):
-                raise EmbeddingCachePermissionError(
-                    "canonical embedding requires CanonicalEmbeddingItem with verified provenance"
-                )
-            if not isinstance(entry.item, EmbeddingItem):
-                raise EmbeddingCachePermissionError(
-                    "canonical embedding item payload must be an EmbeddingItem"
-                )
-            if entry.item.field.startswith("record:card:"):
-                raise EmbeddingCachePermissionError(
-                    "private card fields are forbidden in canonical embedding"
-                )
-            verify_canonical_provenance(entry.provenance, core_root=resolved_core)
-            verified_items.append(entry.item)
-    return embed_items(
+        verified_items = _verify_canonical_items(
+            items, core_root=resolved_core, text_prefix=text_prefix
+        )
+    return _embed_items_core(
         embedder,
         verified_items,
         identity=identity,
@@ -1800,6 +2235,7 @@ def embed_canonical_items(
         batch_bytes=batch_bytes,
         split=split,
         diagnostic=diagnostic,
+        allow_canonical_write=True,
     )
 
 
@@ -1843,6 +2279,43 @@ def embed_items(
     diagnostic: str | None = None,
 ) -> EmbeddingOutcome:
     """Embed private record texts with memory+persistent content-addressed reuse."""
+    if isinstance(persistent_cache, SharedCanonicalCache):
+        raise EmbeddingCachePermissionError(
+            "SharedCanonicalCache cannot be passed directly to embed_items(); "
+            "use embed_canonical_items()"
+        )
+    return _embed_items_core(
+        embedder,
+        items,
+        identity=identity,
+        memory_cache=memory_cache,
+        persistent_cache=persistent_cache,
+        persist=persist,
+        no_cache=no_cache,
+        batch_rows=batch_rows,
+        batch_bytes=batch_bytes,
+        split=split,
+        diagnostic=diagnostic,
+        allow_canonical_write=False,
+    )
+
+
+def _embed_items_core(
+    embedder: Embedder,
+    items: Sequence[EmbeddingItem],
+    *,
+    identity: EmbeddingIdentity | None = None,
+    memory_cache: VectorLRU | None = None,
+    persistent_cache: PersistentEmbeddingCache | None = None,
+    persist: bool = True,
+    no_cache: bool | None = None,
+    batch_rows: int = CLIENT_BATCH_ROWS,
+    batch_bytes: int = CLIENT_BATCH_BYTES,
+    split: bool = True,
+    diagnostic: str | None = None,
+    allow_canonical_write: bool = False,
+) -> EmbeddingOutcome:
+    """Internal implementation shared by private and provenance-verified canonical paths."""
     import numpy as np
 
     from learning_os.store.materials.retrieval_contract import timed_phase
@@ -1925,12 +2398,24 @@ def embed_items(
         memory_cache.commit(keys, new_to_memory)
     if persistent_cache is not None and persist and fresh and not bypass:
         try:
-            persistent_cache.put_many(
-                fresh,
-                access_order=keys,
-                policy=policy,
-                dimension=current.dimension,
-            )
+            if isinstance(persistent_cache, SharedCanonicalCache):
+                if not allow_canonical_write:
+                    raise EmbeddingCachePermissionError(
+                        "unverified write to SharedCanonicalCache refused"
+                    )
+                persistent_cache._put_verified_many(
+                    fresh,
+                    access_order=keys,
+                    policy=policy,
+                    dimension=current.dimension,
+                )
+            else:
+                persistent_cache.put_many(
+                    fresh,
+                    access_order=keys,
+                    policy=policy,
+                    dimension=current.dimension,
+                )
         except (OSError, EmbeddingCacheError) as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
     row_hits = sum(

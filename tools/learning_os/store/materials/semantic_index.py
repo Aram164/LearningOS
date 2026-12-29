@@ -46,6 +46,7 @@ MMAP_VERIFY_ENV = "LOS_SEMANTIC_MMAP_VERIFY"
 NO_CACHE_ENV = "LOS_NO_CACHE"
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _GENERATION = re.compile(re.escape(GENERATION_PREFIX) + r"[a-f0-9]{16}\.sqlite3\Z")
+_BUNDLE_TAG = re.compile(r"^[a-f0-9]{8,16}\Z")
 CacheStats = dict[str, tuple[int, int]]
 
 
@@ -57,8 +58,36 @@ class MmapBundleError(ValueError):
         self.reason = reason
 
 
+def _is_valid_bundle_name_for_generation(db_path: Path, bundle_name: str) -> bool:
+    if "/" in bundle_name or "\\" in bundle_name or ".." in bundle_name:
+        return False
+    stem = db_path.stem
+    if bundle_name == f"{stem}.bundle":
+        return True
+    prefix = f"{stem}."
+    suffix = ".bundle"
+    if not (bundle_name.startswith(prefix) and bundle_name.endswith(suffix)):
+        return False
+    tag = bundle_name[len(prefix) : -len(suffix)]
+    return _BUNDLE_TAG.fullmatch(tag) is not None
+
+
 def bundle_dir_path(generation: Path) -> Path:
     """Sibling read-only mmap bundle directory bound to a SQLite semantic generation."""
+    if generation.is_file() and not generation.is_symlink():
+        try:
+            with read_generation(generation) as con:
+                row = con.execute(
+                    "SELECT value FROM meta WHERE key = 'mmap_bundle_name'"
+                ).fetchone()
+            if (
+                row is not None
+                and isinstance(row[0], str)
+                and _is_valid_bundle_name_for_generation(generation, row[0])
+            ):
+                return generation.parent / row[0]
+        except (OSError, sqlite3.Error):
+            pass
     return generation.with_suffix(".bundle")
 
 
@@ -510,12 +539,11 @@ def _open_verified_mmap_bundle(
     bundle_name = meta.get("mmap_bundle_name")
     if version != MMAP_BUNDLE_VERSION or not isinstance(bundle_name, str) or not bundle_name:
         raise MmapBundleError("meta_missing", "SQLite meta declares no compatible mmap bundle")
-    expected_name = f"{db_path.stem}.bundle"
     if (
         "/" in bundle_name
         or "\\" in bundle_name
         or ".." in bundle_name
-        or (bundle_dir is None and bundle_name != expected_name)
+        or (bundle_dir is None and not _is_valid_bundle_name_for_generation(db_path, bundle_name))
     ):
         raise MmapBundleError("meta_missing", f"invalid mmap_bundle_name {bundle_name!r}")
     required_keys = (

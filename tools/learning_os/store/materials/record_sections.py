@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from learning_os.domain import note_form
 from learning_os.store.private_journal import canonical_json_bytes
 
 RECORD_REPRESENTATION_VERSION = 1
@@ -55,6 +56,64 @@ _CATALOG_FILE_RE = re.compile(
 )
 _INDEX_LINE_RE = re.compile(r"(?:,\s*\d+(?:[–-]\d+)?){2,}|\.{4,}\s*\d+")
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
+_PIECE_CHARS = 1800
+_SHORT_PIECE = 200
+_PIECE_HEADING_RE = re.compile(r"^(#{1,4})[ \t]+(.*)$", re.M)
+_FENCE_RE = re.compile(r"```.*?```", re.S)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+_LIST_HEADINGS = ("contents", "inhalt", "sources", "quellen")
+
+
+def extract_note_beliefs(body: str) -> tuple[str, str, str]:
+    """Extract a note's ``Shows`` / ``Needs`` / ``Leaves out`` summary lines."""
+    shows = needs = leaves_out = ""
+    for line in (body or "").splitlines():
+        if line.startswith("- **Shows:**"):
+            shows = line.split(":**", 1)[1].strip()
+        elif line.startswith("- **Needs:**"):
+            needs = line.split(":**", 1)[1].strip()
+        elif line.startswith("- **Leaves out:**"):
+            leaves_out = line.split(":**", 1)[1].strip()
+    if not shows:
+        shows = note_form.lead(body) or ""
+    return shows, needs, leaves_out
+
+
+def extract_note_pieces(body: str) -> list[tuple[str, str]]:
+    """Cut one note body at its headings into ``(heading, text)`` pieces (<= 1,800 chars)."""
+    cleaned = _COMMENT_RE.sub("", body or "")
+    fences = [match.span() for match in _FENCE_RE.finditer(cleaned)]
+    heads = [
+        (match.start(), match.end(), len(match.group(1)), match.group(2).strip())
+        for match in _PIECE_HEADING_RE.finditer(cleaned)
+        if not any(start <= match.start() < end for start, end in fences)
+    ]
+    if not heads or heads[0][0] > 0:
+        heads.insert(0, (0, 0, 0, ""))
+    out: list[list[str]] = []
+    path: list[tuple[int, str]] = []
+    for index, (_start, text_from, level, title) in enumerate(heads):
+        text_to = heads[index + 1][0] if index + 1 < len(heads) else len(cleaned)
+        path = [(depth, name) for depth, name in path if depth < level]
+        if level:
+            path.append((level, title))
+        if title.casefold().startswith(_LIST_HEADINGS):
+            continue
+        text = cleaned[text_from:text_to].strip()
+        for at in range(0, len(text), _PIECE_CHARS):
+            part = text[at:at + _PIECE_CHARS]
+            if len(part) >= _SHORT_PIECE or not out or len(out[-1][1]) + len(part) > _PIECE_CHARS:
+                out.append([" > ".join(name for _d, name in path), part])
+            else:
+                out[-1][1] += part if at else f"\n\n{title}: {part}"
+    if not out and cleaned.strip():
+        text = (
+            _PIECE_HEADING_RE.sub("", cleaned, count=1).strip()
+            if heads[0][2]
+            else cleaned.strip()
+        )
+        out.append([heads[0][3], (text or cleaned.strip())[:_PIECE_CHARS]])
+    return [(heading, text) for heading, text in out]
 
 
 def normalize_record_text(text: str) -> str:
@@ -593,6 +652,8 @@ __all__ = [
     "content_digest_bytes",
     "content_digest_value",
     "enhanced_card_sections",
+    "extract_note_beliefs",
+    "extract_note_pieces",
     "hit_hygiene_reasons",
     "is_index_or_catalog_page",
     "markdown_sections",

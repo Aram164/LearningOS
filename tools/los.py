@@ -34,13 +34,20 @@ from pathlib import Path
 EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
 
 
-def _verify_learning_os_origin_pre_import() -> Path | None:
+def _verify_learning_os_origin_pre_import() -> Path:
     """Fail closed before importing learning_os if sys.path resolves another checkout."""
     script_pkg = (Path(__file__).resolve().parent / "learning_os").resolve()
     env_core = os.environ.get(EXPECTED_CORE_ROOT_ENV)
     if env_core:
         env_pkg = (Path(env_core).resolve() / "tools" / "learning_os").resolve()
-        if env_pkg.is_dir() and script_pkg.is_dir() and script_pkg != env_pkg:
+        if not env_pkg.is_dir():
+            sys.stderr.write(
+                f"los: execution identity check failed before import: "
+                f"{EXPECTED_CORE_ROOT_ENV} package directory missing ({env_pkg}); "
+                "refusing to execute\n"
+            )
+            raise SystemExit(2)
+        if script_pkg.is_dir() and script_pkg != env_pkg:
             sys.stderr.write(
                 f"los: execution identity mismatch before import: script package "
                 f"{script_pkg} differs from {EXPECTED_CORE_ROOT_ENV} {env_pkg}; "
@@ -50,7 +57,11 @@ def _verify_learning_os_origin_pre_import() -> Path | None:
         if not script_pkg.is_dir():
             script_pkg = env_pkg
     if not script_pkg.is_dir():
-        return None
+        sys.stderr.write(
+            f"los: execution identity check failed before import: expected package "
+            f"directory missing ({script_pkg}); refusing to execute\n"
+        )
+        raise SystemExit(2)
     spec = importlib.util.find_spec("learning_os")
     origin = Path(spec.origin).resolve() if (spec is not None and spec.origin) else None
     if origin is None or origin.parent != script_pkg:
@@ -62,10 +73,8 @@ def _verify_learning_os_origin_pre_import() -> Path | None:
     return script_pkg
 
 
-def _audit_loaded_learning_os_modules(expected_pkg: Path | None) -> None:
+def _audit_loaded_learning_os_modules(expected_pkg: Path) -> None:
     """Verify every loaded learning_os module resolves strictly inside expected_pkg."""
-    if expected_pkg is None:
-        return
     pkg = sys.modules.get("learning_os")
     pkg_file = getattr(pkg, "__file__", None) if pkg is not None else None
     if not isinstance(pkg_file, str) or Path(pkg_file).resolve().parent != expected_pkg:
