@@ -2289,6 +2289,8 @@ def _verify_canonical_items(
     ] = {}
     verified: list[EmbeddingItem] = []
 
+    previous: CanonicalInputProvenance | None = None
+    renew_root = False
     for entry in items:
         if not isinstance(entry, CanonicalEmbeddingItem):
             raise EmbeddingCachePermissionError(
@@ -2302,9 +2304,20 @@ def _verify_canonical_items(
             raise EmbeddingCachePermissionError(
                 "private card fields are forbidden in shared-canonical"
             )
-        prov = _validate_canonical_provenance_structure(
-            entry.provenance, resolved_core=resolved_core
-        )
+        # A document repeats the same frozen provenance object for all
+        # its sections. Share only this structural check within that run.
+        # Aliases and distinct objects still undergo independent resolution.
+        if previous is not None and entry.provenance is previous:
+            prov = previous
+            renew_root = True
+        else:
+            prov = _validate_canonical_provenance_structure(
+                entry.provenance, resolved_core=resolved_core
+            )
+            previous = (
+                prov if type(prov) is CanonicalInputProvenance and prov.core_root == str(resolved_core)
+                else None
+            )
         state = admissible_by_prov.get(prov)
         if state is None:
             # Always verify real on-disk bytes & SHA-256 via O_NOFOLLOW once per unique file.
@@ -2406,6 +2419,8 @@ def _verify_canonical_items(
                     "verified derivation from canonical source files"
                 )
         verified.append(entry.item)
+    if renew_root and Path(os.path.realpath(resolved_core)) != resolved_core:
+        raise EmbeddingCachePermissionError("canonical provenance core_root mismatch")
     return verified
 
 

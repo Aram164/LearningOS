@@ -16,6 +16,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
@@ -176,7 +177,7 @@ class RecordSection:
     trigger: str | None = None
     page: int | None = None
 
-    @property
+    @cached_property
     def section_digest(self) -> str:
         """Content-addressed digest of one section, independent of position or parent record."""
         return content_digest_value({

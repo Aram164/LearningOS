@@ -17,7 +17,6 @@ identical per-record BLAS arithmetic with 0.0 ULP drift.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import threading
 from collections import Counter, OrderedDict
@@ -84,7 +83,7 @@ _NOTE_TEMPLATE_CACHE: OrderedDict[tuple[str, str, str, str, str, str], Canonical
 _RECORD_LEXICAL_CACHE: OrderedDict[tuple[str, str], RecordLexicalFeatures] = OrderedDict()
 _SECTION_TOKENS_CACHE: OrderedDict[tuple[str, str], Mapping[str, int]] = OrderedDict()
 _POPULATION_CACHE: OrderedDict[tuple[object, ...], PreparedLexicalPopulation] = OrderedDict()
-_RECORD_DOC_CACHE: OrderedDict[tuple[str, str], RecordDocument] = OrderedDict()
+_RECORD_DOC_CACHE: OrderedDict[tuple[object, ...], RecordDocument] = OrderedDict()
 
 _STATS: dict[str, int] = {
     "note_template_hits": 0,
@@ -182,12 +181,14 @@ def _record_lexical_content_key(
     headings: str,
     body: str,
 ) -> str:
-    payload = json.dumps(
-        [title, concept_text, shows, headings, body],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    return _sha256_str(payload)
+    # In-memory key only. Frame each UTF-8 field so boundaries, embedded
+    # nulls and arbitrary punctuation cannot collapse distinct projections.
+    digest = hashlib.sha256()
+    for value in (title, concept_text, shows, headings, body):
+        raw = value.encode("utf-8")
+        digest.update(len(raw).to_bytes(8, "big"))
+        digest.update(raw)
+    return digest.hexdigest()
 
 
 def get_or_build_record_lexical(
@@ -365,24 +366,15 @@ def get_or_build_record_document(
     source_digest: str | None,
 ) -> RecordDocument:
     """Return an immutable ``RecordDocument`` keyed by exact content."""
-    key_payload = json.dumps(
-        [
-            record_kind,
-            record_id,
-            version,
-            title,
-            list(concepts),
-            [[h, t] for h, t in sections],
-            list(fields),
-            material,
-            source_digest,
-        ],
-        ensure_ascii=False,
-        separators=(",", ":"),
+    # Snapshot the complete projection once. The existing bounded LRU
+    # already owns these immutable strings. Only its process-local lookup
+    # uses tuple equality. Durable content and embedding digests stay intact.
+    section_rows = tuple(sections)
+    cache_key = (
+        authority_domain, record_kind, record_id, version, title, concepts,
+        section_rows, fields, material, source_digest,
     )
-    doc_hash = _sha256_str(key_payload)
     no_cache = _no_cache()
-    cache_key = (authority_domain, doc_hash)
     if not no_cache:
         with _LOCK:
             cached = _RECORD_DOC_CACHE.get(cache_key)
@@ -394,13 +386,13 @@ def get_or_build_record_document(
 
     rec_sections = tuple(
         RecordSection(section_id=f"s{index}", heading=heading, text=text)
-        for index, (heading, text) in enumerate(sections)
+        for index, (heading, text) in enumerate(section_rows)
     )
     digest = content_digest_value({
         "id": record_id,
         "title": title,
         "concepts": list(concepts),
-        "sections": [[heading, text] for heading, text in sections],
+        "sections": [[heading, text] for heading, text in section_rows],
     })
     doc = RecordDocument(
         record_kind=record_kind,

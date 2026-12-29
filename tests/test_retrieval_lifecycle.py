@@ -2636,3 +2636,110 @@ def test_shared_canonical_substituted_vector_reverified_before_repair(tmp_path):
     repaired = read()
     assert repaired.embedded_rows == 1 and np.array_equal(repaired.vectors, cold.vectors)
     assert read().embedded_rows == 0
+
+
+def test_repeated_sections_verify_each_owner_and_recheck_root(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from learning_os.store.materials import embedding_cache as ec
+
+    root = tmp_path.resolve()
+    file = root / "knowledge" / "notes" / "note-example.md"
+    file.parent.mkdir(parents=True)
+    file.write_text("# Example\nOriginal text\n", encoding="utf-8")
+    prov = ec.CanonicalInputProvenance(
+        str(root), "note", "note-example", None,
+        (ec.ProvenanceFile(str(file), hashlib.sha256(file.read_bytes()).hexdigest()),),
+    )
+    section = record_sections.note_record(
+        "note-example", title="note-example", body=file.read_text(),
+    ).sections[0]
+    item = ec.EmbeddingItem("passage: " + section.text, f"record:note:{section.kind}",
+                            section.section_digest, "part:0")
+    entry = ec.CanonicalEmbeddingItem(item, prov)
+    cache = ec.SharedCanonicalCache(root)
+    checks = []
+    validate = ec._validate_canonical_provenance_structure
+
+    def counted(value, **kwargs):
+        checks.append(value)
+        return validate(value, **kwargs)
+
+    monkeypatch.setattr(ec, "_validate_canonical_provenance_structure", counted)
+    assert cache.verify_items([entry] * 5) == [item] * 5
+    assert len(checks) == 1
+    assert cache.verify_items([entry, replace(entry, provenance=replace(prov))]) == [item, item]
+    assert len(checks) == 3
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="core_root"):
+        cache.verify_items([entry, replace(entry, provenance=replace(prov, core_root=str(root.parent)))])
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="verified derivation"):
+        cache.verify_items([entry, replace(entry, item=replace(item, text="unverified"))])
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="private card"):
+        cache.verify_items([entry, replace(entry, item=replace(item, field="record:card:body"))])
+
+    # Keep the changed binding visible through the final admission guard.
+    with monkeypatch.context() as scoped:
+        original = os.path.realpath
+        switched = False
+
+        def rebound(path, *args, **kwargs):
+            if switched and str(path) == str(root):
+                return str(root.parent)
+            return original(path, *args, **kwargs)
+
+        def changed_items():
+            nonlocal switched
+            yield entry
+            switched = True
+            yield entry
+
+        scoped.setattr(os.path, "realpath", rebound)
+        with pytest.raises(ec.EmbeddingCachePermissionError, match="core_root"):
+            cache.verify_items(changed_items())
+    file.write_text("changed", encoding="utf-8")
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="SHA-256 mismatch"):
+        cache.verify_items([entry] * 5)
+
+
+def test_section_digest_and_projection_keys_are_content_exact(monkeypatch):
+    from dataclasses import replace
+
+    from learning_os.derive.search import incremental_store as inc
+
+    original = record_sections.content_digest_value
+    calls = []
+
+    def counted(value):
+        calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(record_sections, "content_digest_value", counted)
+    row = record_sections.RecordSection("s0", "Heading", "Original")
+    before = row.to_dict()
+    assert row.section_digest == row.section_digest
+    assert len(calls) == 1 and row.to_dict() == before
+    assert replace(row, section_id="s9").section_digest == row.section_digest
+    for changes in (dict(text="New"), dict(heading="New"), dict(kind="trigger")):
+        assert replace(row, **changes).section_digest != row.section_digest
+
+    key = inc._record_lexical_content_key
+    assert key("a", "bc", "", "", "") != key("ab", "c", "", "", "")
+    assert key("a", "\0b", "", "", "") != key("a\0", "b", "", "", "")
+    args = dict(authority_domain="public:test", record_kind="note", record_id="n", version=None,
+                title="Title", concepts=("c1",), fields=(), material=None, source_digest=None,
+                sections=[("heading", "body")])
+    inc.clear_incremental_search_caches()
+    try:
+        doc = inc.get_or_build_record_document(**args)
+        assert inc.get_or_build_record_document(**args) is doc
+        for changes in (
+            dict(authority_domain="private:test"), dict(record_kind="card"),
+            dict(record_id="other"), dict(version=1), dict(title="New"),
+            dict(concepts=("c2",)), dict(fields=("body",)), dict(material="m"),
+            dict(source_digest="d" * 64), dict(sections=[("other", "body")]),
+            dict(sections=[("heading", "body2")]),
+        ):
+            assert inc.get_or_build_record_document(**(args | changes)) is not doc
+        assert doc.sections[0].text == "body"
+    finally:
+        inc.clear_incremental_search_caches()
