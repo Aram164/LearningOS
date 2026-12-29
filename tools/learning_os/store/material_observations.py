@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
@@ -67,6 +69,39 @@ class FileObservation:
     instance: FileInstance
     strength: ProofStrength
     sha256: str
+
+
+#: Bounded worker concurrency for coordinator-owned batch route BYTE_DIGEST hashing.
+MAX_PROOF_HASH_WORKERS = 2
+#: Minimum unique byte volume before spawning worker threads for route proofs.
+MIN_PARALLEL_HASH_BYTES = 2 * 1024 * 1024
+
+
+def _hash_file_detached(
+    root: Path,
+    relative: str,
+    physical: Path,
+    instance: FileInstance,
+    pdf_only: bool,
+) -> str:
+    """Hash one pinned material file without reading or mutating observation state."""
+    opened, descriptor = open_material_relpath(root, relative, pdf_only=pdf_only)
+    with os.fdopen(descriptor, "rb") as stream:
+        if opened != physical or FileInstance.from_stat(os.fstat(stream.fileno())) != instance:
+            raise MaterialPathError("changed", f"material changed during open: {relative}")
+        hasher = hashlib.sha256()
+        remaining = instance.size
+        while remaining and (chunk := stream.read(min(remaining, 1 << 20))):
+            hasher.update(chunk)
+            remaining -= len(chunk)
+        if (
+            remaining
+            or stream.read(1)
+            or FileInstance.from_stat(os.fstat(stream.fileno())) != instance
+            or LiveMaterialObservations._instance(physical) != instance
+        ):
+            raise MaterialPathError("changed", f"material changed while hashing: {relative}")
+    return hasher.hexdigest()
 
 
 class LiveMaterialObservations:
@@ -275,20 +310,7 @@ class LiveMaterialObservations:
     def _hash_file(
         self, root: Path, relative: str, physical: Path, instance: FileInstance, pdf_only: bool,
     ) -> str:
-        opened, descriptor = open_material_relpath(root, relative, pdf_only=pdf_only)
-        with os.fdopen(descriptor, "rb") as stream:
-            if opened != physical or FileInstance.from_stat(os.fstat(stream.fileno())) != instance:
-                raise MaterialPathError("changed", f"material changed during open: {relative}")
-            hasher = hashlib.sha256()
-            remaining = instance.size
-            while remaining and (chunk := stream.read(min(remaining, 1 << 20))):
-                hasher.update(chunk)
-                remaining -= len(chunk)
-            if (remaining or stream.read(1)
-                    or FileInstance.from_stat(os.fstat(stream.fileno())) != instance
-                    or self._instance(physical) != instance):
-                raise MaterialPathError("changed", f"material changed while hashing: {relative}")
-        return hasher.hexdigest()
+        return _hash_file_detached(root, relative, physical, instance, pdf_only)
 
     def validate(self) -> bool:
         """Renew consumed filesystem facts once, without rehashing their bytes."""
@@ -330,18 +352,175 @@ class LiveMaterialObservations:
             "material": material, "live_digest": proof.sha256, "path": relative,
         }
 
-    def route_files(self, repo, route: dict) -> dict[str, FileObservation]:
-        root = repo.learningos_root / "materials"
-        self.observe_directory(root)
-        self.observe_directory(root / ".flat")
-        output = {}
-        for file in resolve_route_material_files(repo, route, observe_link=self.observe_directory):
-            relative = file.path.relative_to(root).as_posix()
+    def _observe_route_batch(
+        self,
+        repo,
+        routes: Sequence[dict],
+        *,
+        max_workers: int = MAX_PROOF_HASH_WORKERS,
+        min_parallel_bytes: int | None = None,
+    ) -> list[tuple[dict, dict[str, FileObservation]]]:
+        """Resolve and BYTE_DIGEST-prove a batch of routes under one coordinator.
+
+        All directory observations, path boundary validation, deduplication by
+        ``(resolved_root, FileInstance)``, observation map updates, contradiction
+        checks, negative observations, and error precedence stay strictly on the
+        coordinator thread.  At most ``max_workers`` (default 2) worker threads
+        run stateless ``_hash_file_detached`` over deduplicated pinned reads.
+        """
+        logical_root = repo.learningos_root / "materials"
+        self.observe_directory(logical_root)
+        self.observe_directory(logical_root / ".flat")
+        resolved_root = logical_root.resolve()
+        self.observe_directory(resolved_root)
+
+        planned: list[tuple[dict, list[tuple[str, str, Path, FileInstance]]]] = []
+        unique_jobs: dict[tuple[Path, FileInstance], tuple[Path, str, Path, FileInstance]] = {}
+        pre_error: tuple[str, tuple[Path, str] | None, Path | None, Exception] | None = None
+
+        # Phase 1 (coordinator): resolve routes, validate boundaries, stat & deduplicate.
+        for route in routes:
             try:
-                output[file.material_uri] = self.observe_file(relative, materials_root=root, pdf_only=False)
-            except MaterialPathError as exc:
-                raise OSError(exc.message) from exc
-        return output
+                resolved_files = resolve_route_material_files(
+                    repo, route, observe_link=self.observe_directory
+                )
+            except Exception as exc:
+                pre_error = ("resolve", None, None, exc)
+                break
+            entries: list[tuple[str, str, Path, FileInstance]] = []
+            route_failed = False
+            for file in resolved_files:
+                relative = file.path.relative_to(logical_root).as_posix()
+                try:
+                    pure = parse_material_relpath(relative, pdf_only=False)
+                except MaterialPathError as exc:
+                    pre_error = ("parse", None, None, OSError(exc.message))
+                    route_failed = True
+                    break
+                self.observe_directory(logical_root)
+                self.observe_directory(resolved_root)
+                physical = resolved_root.joinpath(*pure.parts)
+                try:
+                    instance = self._checked_instance(resolved_root, physical)
+                except MaterialPathError as exc:
+                    pre_error = (
+                        "checked",
+                        (resolved_root, relative),
+                        physical,
+                        OSError(exc.message),
+                    )
+                    route_failed = True
+                    break
+                entries.append((file.material_uri, relative, physical, instance))
+                digest_key = (resolved_root, instance)
+                if digest_key not in self._byte_digests and digest_key not in unique_jobs:
+                    unique_jobs[digest_key] = (logical_root, relative, physical, instance)
+            if route_failed:
+                break
+            planned.append((route, entries))
+
+        # Execute unique BYTE_DIGEST reads (largest-first to minimize straggler tail).
+        hashed: dict[tuple[Path, FileInstance], tuple[str | None, Exception | None]] = {}
+        job_items = sorted(unique_jobs.items(), key=lambda kv: kv[0][1].size, reverse=True)
+        total_bytes = sum(dk[1].size for dk, _ in job_items)
+        unpatched_hasher = (
+            getattr(self._hash_file, "__func__", None) is LiveMaterialObservations._hash_file
+        )
+        threshold_bytes = (
+            MIN_PARALLEL_HASH_BYTES if min_parallel_bytes is None else min_parallel_bytes
+        )
+        use_parallel = (
+            unpatched_hasher
+            and max_workers > 1
+            and len(job_items) >= 2
+            and total_bytes >= threshold_bytes
+        )
+        if not use_parallel:
+            for dk, (lroot, rel, phys, inst) in job_items:
+                try:
+                    hashed[dk] = (self._hash_file(lroot, rel, phys, inst, False), None)
+                except Exception as exc:
+                    hashed[dk] = (None, exc)
+        else:
+            def _run_detached(
+                item: tuple[tuple[Path, FileInstance], tuple[Path, str, Path, FileInstance]],
+            ) -> tuple[tuple[Path, FileInstance], str | None, Exception | None]:
+                dk, (lroot, rel, phys, inst) = item
+                try:
+                    return dk, _hash_file_detached(lroot, rel, phys, inst, False), None
+                except Exception as exc:
+                    return dk, None, exc
+
+            with ThreadPoolExecutor(
+                max_workers=min(max_workers, len(job_items)),
+                thread_name_prefix="los-proof-sha256",
+            ) as pool:
+                for dk, dig, err in pool.map(_run_detached, job_items):
+                    hashed[dk] = (dig, err)
+
+        # Phase 2 (coordinator): deterministic merge & error replay in exact route order.
+        results: list[tuple[dict, dict[str, FileObservation]]] = []
+        for route, entries in planned:
+            route_obs: dict[str, FileObservation] = {}
+            for uri, relative, physical, instance in entries:
+                key = (resolved_root, relative)
+                prior = self._paths.get(key)
+                if key in self._paths and (prior is None or prior.instance != instance):
+                    self._changed = True
+                digest_key = (resolved_root, instance)
+                digest = self._byte_digests.get(digest_key)
+                if digest is None:
+                    dig, err = hashed[digest_key]
+                    if err is not None:
+                        if isinstance(err, MaterialPathError):
+                            self._changed |= err.reason == "changed" or prior is not None
+                            raise OSError(err.message) from err
+                        self._changed |= prior is not None
+                        raise OSError(f"could not hash {relative}: {err}") from err
+                    assert dig is not None
+                    digest = dig
+                    self._byte_digests[digest_key] = digest
+                    self.byte_hashes += 1
+                    self.bytes_hashed += instance.size
+                if prior is not None and prior.sha256 != digest:
+                    self._changed = True
+                observation = FileObservation(
+                    resolved_root, relative, physical, instance, ProofStrength.BYTE_DIGEST, digest
+                )
+                self._paths[key] = observation
+                route_obs[uri] = observation
+            results.append((route, route_obs))
+
+        if pre_error is not None:
+            pre_kind, pre_key, pre_phys, pre_exc = pre_error
+            if pre_kind == "checked" and pre_key is not None:
+                prior_fail = self._paths.get(pre_key)
+                self._changed |= prior_fail is not None
+                self._paths[pre_key] = None
+                self._negative[pre_key] = (
+                    self._instance(pre_phys) if pre_phys is not None else None
+                )
+            raise pre_exc
+        return results
+
+    def route_files(self, repo, route: dict) -> dict[str, FileObservation]:
+        _, obs_map = self._observe_route_batch(repo, (route,))[0]
+        return obs_map
+
+    def route_checksums(
+        self,
+        repo,
+        routes: Sequence[dict],
+        *,
+        max_workers: int = MAX_PROOF_HASH_WORKERS,
+    ) -> dict[str, str]:
+        return {
+            str(route["id"]): route_checksum_from_files(
+                route,
+                {uri: f"sha256:{proof.sha256}" for uri, proof in obs_map.items()},
+            )
+            for route, obs_map in self._observe_route_batch(repo, routes, max_workers=max_workers)
+        }
 
     def route_checksum(self, repo, route: dict, cache: dict | None = None) -> str:
         return route_checksum_from_files(

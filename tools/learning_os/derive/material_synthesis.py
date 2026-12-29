@@ -221,10 +221,14 @@ def current_unit_material_basis(
         "route_set_checksum": stable_checksum(
             [evidential_route_projection(route) for route in route_rows]
         ),
-        "material_checksums": {
-            str(route["id"]): obs.route_checksum(repo, route, cache)
-            for route in route_rows
-        },
+        "material_checksums": (
+            obs.route_checksums(repo, route_rows)
+            if isinstance(obs, LiveMaterialObservations)
+            else {
+                str(route["id"]): obs.route_checksum(repo, route, cache)
+                for route in route_rows
+            }
+        ),
         "policy": "tiered-v2",
     }
 

@@ -651,3 +651,173 @@ def test_metadata_mismatch_proof_not_saved_when_observations_changed(port_world)
     path.write_bytes(path.read_bytes() + b"changed")
     assert not observations.validate()
     assert not (root.parent / "reading-memory/derived/material-proofs/proofs-v1.json").exists()
+
+
+def _parallel_routes_world(tmp_path: Path):
+    """Create a multi-route fixture with shared instances, symlink alias, and non-deep routes."""
+    from conftest import build_mini_repo
+    from repo_builders import _sliced_route, _sliced_unit, write_minimal_pdf
+
+    root = build_mini_repo(tmp_path)
+    mat = root.parent / "materials" / "source-demo-book"
+    mat.mkdir(parents=True, exist_ok=True)
+    routes = [
+        _sliced_route("route-a-shared", "lecture-01.pdf", scope="current"),
+        _sliced_route("route-b-alias", "reviewed/lecture-01.pdf", scope="current"),
+        _sliced_route("route-c-other", "lecture-02.pdf", scope="supplementary"),
+        _sliced_route("route-d-nondeep", "textbook-nondeep.pdf", scope="supplementary"),
+    ]
+    _sliced_unit(root, routes)
+    alias_dir = mat / "reviewed"
+    alias_dir.mkdir(exist_ok=True)
+    (alias_dir / "lecture-01.pdf").symlink_to("../lecture-01.pdf")
+    write_minimal_pdf(mat / "lecture-02.pdf", ["Lecture two body."])
+    write_minimal_pdf(mat / "textbook-nondeep.pdf", ["Non-deep textbook body."])
+    repo = load_repo(root)
+    from learning_os.derive.material_synthesis import _rich_routes
+
+    rich_routes = sorted(_rich_routes(repo, "unit-demo-l01"), key=lambda row: str(row["id"]))
+    return root, repo, mat, rich_routes
+
+
+def test_parallel_route_proofs_dedup_shared_instances_aliases_and_nondeep_i3b(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from learning_os.store import material_observations as mo
+
+    root, repo, mat, routes = _parallel_routes_world(tmp_path)
+    # 1. Exact parity between sequential (max_workers=1) and parallel (max_workers=2)
+    monkeypatch.setattr(mo, "MIN_PARALLEL_HASH_BYTES", 1)
+    seen_threads: set[int] = set()
+    real_detached = mo._hash_file_detached
+
+    def traced_detached(r, rel, phys, inst, pdf_only):
+        seen_threads.add(threading.get_ident())
+        time.sleep(0.01)
+        return real_detached(r, rel, phys, inst, pdf_only)
+
+    monkeypatch.setattr(mo, "_hash_file_detached", traced_detached)
+
+    obs_seq = LiveMaterialObservations(root)
+    seq_checks = obs_seq.route_checksums(repo, routes, max_workers=1)
+
+    seen_threads.clear()
+    obs_par = LiveMaterialObservations(root)
+    par_checks = obs_par.route_checksums(repo, routes, max_workers=2)
+
+    assert par_checks == seq_checks
+    # 4 routes reference 3 unique physical files (route-a and route-b alias the same inode).
+    assert obs_par.byte_hashes == obs_seq.byte_hashes == 3
+    assert obs_par.bytes_hashed == obs_seq.bytes_hashed
+    assert len(seen_threads) == 2
+    assert obs_par.validate() is True
+
+    # I3b renewal catches post-hash mutation of a non-deep route file.
+    (mat / "textbook-nondeep.pdf").write_bytes((mat / "textbook-nondeep.pdf").read_bytes() + b"mut")
+    assert obs_par.validate() is False
+
+
+def test_parallel_route_proofs_preserve_error_order_and_contradiction_detection(tmp_path, monkeypatch):
+    import time
+
+    from learning_os.store import material_observations as mo
+    from learning_os.store.material_observations import ProofStrength
+
+    root, repo, mat, routes = _parallel_routes_world(tmp_path)
+    monkeypatch.setattr(mo, "MIN_PARALLEL_HASH_BYTES", 1)
+    real_detached = mo._hash_file_detached
+
+    # Case 1a: Two invalid/unreadable files where later route fails sooner ->
+    # earlier route's error MUST win deterministically.
+    def fail_both_out_of_order(r, rel, phys, inst, pdf_only):
+        if rel.endswith("lecture-02.pdf"):
+            time.sleep(0.03)
+            raise mo.MaterialPathError("unreadable", "route-c-unreadable")
+        if rel.endswith("textbook-nondeep.pdf"):
+            raise mo.MaterialPathError("unreadable", "route-d-unreadable")
+        return real_detached(r, rel, phys, inst, pdf_only)
+
+    monkeypatch.setattr(mo, "_hash_file_detached", fail_both_out_of_order)
+    obs_two = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="route-c-unreadable"):
+        obs_two.route_checksums(repo, routes, max_workers=2)
+    assert any(rel.endswith("lecture-01.pdf") for _, rel in obs_two._paths)
+    assert not any(rel.endswith("textbook-nondeep.pdf") for _, rel in obs_two._paths)
+
+    # Case 1b: Earlier route fails during open/hash AND later route disappears after resolve
+    # (_checked_instance failure) -> earlier hash error wins; then when earlier route succeeds,
+    # later route records negative observation and raises OSError.
+    real_resolve = mo.resolve_route_material_files
+    saved_bytes = (mat / "textbook-nondeep.pdf").read_bytes()
+
+    def unlink_nondeep_after_resolve(rp, route, **kw):
+        res = real_resolve(rp, route, **kw)
+        if route["id"] == "route-d-nondeep" and (mat / "textbook-nondeep.pdf").exists():
+            (mat / "textbook-nondeep.pdf").unlink()
+        return res
+
+    monkeypatch.setattr(mo, "resolve_route_material_files", unlink_nondeep_after_resolve)
+    obs_err = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="route-c-unreadable"):
+        obs_err.route_checksums(repo, routes, max_workers=2)
+    assert not any(rel.endswith("textbook-nondeep.pdf") for _, rel in obs_err._paths)
+
+    (mat / "textbook-nondeep.pdf").write_bytes(saved_bytes)
+    monkeypatch.setattr(mo, "_hash_file_detached", real_detached)
+    obs_neg = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="unavailable"):
+        obs_neg.route_checksums(repo, routes, max_workers=2)
+    assert obs_neg.byte_hashes == 2
+    assert any(rel.endswith("textbook-nondeep.pdf") and val is None for (_, rel), val in obs_neg._paths.items())
+
+    # Case 2: Missing non-deep file before resolve matches scalar & I3b detects later creation.
+    monkeypatch.setattr(mo, "resolve_route_material_files", real_resolve)
+    assert not (mat / "textbook-nondeep.pdf").exists()
+    obs_miss_seq = LiveMaterialObservations(root)
+    seq_miss = obs_miss_seq.route_checksums(repo, routes, max_workers=1)
+    obs_miss_par = LiveMaterialObservations(root)
+    par_miss = obs_miss_par.route_checksums(repo, routes, max_workers=2)
+    assert par_miss == seq_miss
+    assert obs_miss_par.validate() is True
+    (mat / "textbook-nondeep.pdf").write_bytes(saved_bytes)
+    assert obs_miss_par.validate() is False
+
+    # Case 3: Concurrent replacement during parallel hashing.
+
+    def replace_mid_hash(r, rel, phys, inst, pdf_only):
+        if rel.endswith("textbook-nondeep.pdf"):
+            replacement = mat / "replacement.tmp"
+            replacement.write_bytes(b"replaced-bytes-different-length")
+            os.replace(replacement, phys)
+        return real_detached(r, rel, phys, inst, pdf_only)
+
+    monkeypatch.setattr(mo, "_hash_file_detached", replace_mid_hash)
+    obs_race = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="changed"):
+        obs_race.route_checksums(repo, routes, max_workers=2)
+    assert obs_race._changed is True
+    assert obs_race.validate() is False
+
+    # Case 4: Contradiction with prior INDEX_MATCH observation is detected on parallel escalation.
+    monkeypatch.setattr(mo, "_hash_file_detached", real_detached)
+    obs_contra = LiveMaterialObservations(root)
+    target = mat / "lecture-02.pdf"
+    st = target.stat()
+
+    class _FakeIndexed:
+        size = st.st_size
+        mtime_ns = st.st_mtime_ns
+        ctime_ns = st.st_ctime_ns
+        sha256 = "f" * 64  # intentionally wrong recorded digest!
+
+    prior = obs_contra.observe_file(
+        "source-demo-book/lecture-02.pdf",
+        minimum=ProofStrength.INDEX_MATCH,
+        indexed=_FakeIndexed(),
+    )
+    assert prior.strength == ProofStrength.INDEX_MATCH
+    assert obs_contra.validate() is True
+    obs_contra.route_checksums(repo, routes, max_workers=2)
+    assert obs_contra._changed is True
+    assert obs_contra.validate() is False
