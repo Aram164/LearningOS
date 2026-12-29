@@ -292,8 +292,50 @@ def verify_dense_pages(
 
 @dataclass(frozen=True)
 class _DocumentMatrix:
-    positions: list[tuple[int, int, int]]
+    page_nos: NDArray[np.int32]
+    page_starts: NDArray[np.int32]
+    page_ends: NDArray[np.int32]
+    char_starts: NDArray[np.int32]
+    char_ends: NDArray[np.int32]
     vectors: NDArray[np.float32]
+
+
+def _build_document_matrix(
+    positions: NDArray[np.int32],
+    vectors: NDArray[np.float32],
+) -> _DocumentMatrix:
+    import numpy as np
+
+    count = int(positions.shape[0])
+    if count == 0:
+        empty_i32 = np.empty(0, dtype=np.int32)
+        return _DocumentMatrix(
+            page_nos=empty_i32,
+            page_starts=empty_i32,
+            page_ends=empty_i32,
+            char_starts=empty_i32,
+            char_ends=empty_i32,
+            vectors=vectors,
+        )
+    pages = positions[:, 0]
+    if count == 1:
+        starts = np.zeros(1, dtype=np.int32)
+    else:
+        changes = np.flatnonzero(pages[1:] != pages[:-1]) + 1
+        starts = np.empty(int(changes.size) + 1, dtype=np.int32)
+        starts[0] = 0
+        starts[1:] = changes
+    ends = np.empty_like(starts)
+    ends[:-1] = starts[1:]
+    ends[-1] = count
+    return _DocumentMatrix(
+        page_nos=np.ascontiguousarray(pages[starts], dtype=np.int32),
+        page_starts=starts,
+        page_ends=ends,
+        char_starts=np.ascontiguousarray(positions[:, 1], dtype=np.int32),
+        char_ends=np.ascontiguousarray(positions[:, 2], dtype=np.int32),
+        vectors=vectors,
+    )
 
 
 @dataclass
@@ -336,13 +378,14 @@ class SemanticIndex:
                         (json.dumps(sorted(missing)), json.dumps(sorted(dead))),
                     )
                     for sha, group in groupby(rows, key=lambda row: str(row[0])):
-                        positions = []
-                        vectors = []
+                        positions: list[tuple[int, int, int]] = []
+                        vectors: list[bytes] = []
                         for _, page, start, end, vector in group:
                             positions.append((int(page), int(start), int(end)))
                             vectors.append(bytes(vector))
+                        pos_arr = np.asarray(positions, dtype=np.int32).reshape(-1, 3)
                         matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(-1, model.DIM)
-                        cache.scope_by_sha[sha] = _DocumentMatrix(positions, matrix)
+                        cache.scope_by_sha[sha] = _build_document_matrix(pos_arr, matrix)
                 cache.loaded.update(missing)
             return [(sha, cache.scope_by_sha[sha]) for sha in sorted(eligible)
                     if sha in cache.scope_by_sha]
@@ -351,15 +394,71 @@ class SemanticIndex:
         self, allowed: set[str], dead: set[str], query: NDArray[np.float32], k: int = 50,
     ) -> list[DensePage]:
         """Return the best chunk per page from the eligible scope, ranked by cosine."""
-        ranked: list[DensePage] = []
-        for sha, document in self._matrices(allowed, dead):
-            scores = document.vectors @ query
-            for page_no, chunks in groupby(
-                zip(document.positions, scores, strict=True), key=lambda row: row[0][0]
-            ):
-                (_, start, end), score = max(chunks, key=lambda row: row[1])
-                ranked.append(DensePage(sha, page_no, start, end, float(score)))
-        return heapq.nsmallest(k, ranked, key=lambda row: (-row.score, row.sha256, row.page_no))
+        import numpy as np
+
+        if k <= 0:
+            return []
+        q = np.asarray(query, dtype=np.float32)
+        # Min-heap of up to k winners keyed by (score, -doc_idx, -page_no) so the
+        # root is always the worst current winner; tie-breaking matches
+        # (-score, sha256, page_no) and first-max chunk per page bit-for-bit.
+        top_heap: list[tuple[float, int, int, str, int, int, int]] = []
+        for doc_idx, (sha, document) in enumerate(self._matrices(allowed, dead)):
+            page_count = int(document.page_starts.size)
+            if page_count == 0:
+                continue
+            scores = document.vectors @ q
+            page_scores = np.maximum.reduceat(scores, document.page_starts)
+            if len(top_heap) >= k:
+                min_score = np.float32(top_heap[0][0])
+                cand_indices = np.flatnonzero(page_scores >= min_score)
+            elif page_count > k:
+                kth = page_scores[np.argpartition(page_scores, page_count - k)[page_count - k]]
+                cand_indices = np.flatnonzero(page_scores >= kth)
+            else:
+                cand_indices = np.arange(page_count, dtype=np.intp)
+            for p_idx_raw in cand_indices:
+                p_idx = int(p_idx_raw)
+                score_f = float(page_scores[p_idx])
+                page_no = int(document.page_nos[p_idx])
+                rank_key = (score_f, -doc_idx, -page_no)
+                if len(top_heap) < k:
+                    c_start = int(document.page_starts[p_idx])
+                    c_end = int(document.page_ends[p_idx])
+                    best_c = c_start + int(np.argmax(scores[c_start:c_end]))
+                    heapq.heappush(
+                        top_heap,
+                        (
+                            score_f,
+                            -doc_idx,
+                            -page_no,
+                            sha,
+                            page_no,
+                            int(document.char_starts[best_c]),
+                            int(document.char_ends[best_c]),
+                        ),
+                    )
+                elif rank_key > top_heap[0][:3]:
+                    c_start = int(document.page_starts[p_idx])
+                    c_end = int(document.page_ends[p_idx])
+                    best_c = c_start + int(np.argmax(scores[c_start:c_end]))
+                    heapq.heapreplace(
+                        top_heap,
+                        (
+                            score_f,
+                            -doc_idx,
+                            -page_no,
+                            sha,
+                            page_no,
+                            int(document.char_starts[best_c]),
+                            int(document.char_ends[best_c]),
+                        ),
+                    )
+        top_heap.sort(key=lambda row: (-row[0], row[3], row[4]))
+        return [
+            DensePage(sha, page_no, char_start, char_end, score_f)
+            for score_f, _neg_doc, _neg_page, sha, page_no, char_start, char_end in top_heap
+        ]
 
 
 @lru_cache(maxsize=1)

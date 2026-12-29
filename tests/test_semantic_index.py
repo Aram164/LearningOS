@@ -1027,3 +1027,80 @@ def test_model_verification_rejects_change_during_digest(tmp_path, monkeypatch):
     monkeypatch.setattr(model, "_digest", change_after_read)
     with pytest.raises(model.ModelUnavailable, match="changed"):
         model.verify_model_dir(directory)
+
+
+def test_stage1g1_vectorized_dense_pages_exact_tie_breaking_and_parity(tmp_path):
+    """Bit-identical ranking, (-score, sha256, page_no) tie-break, and first-max chunk per page."""
+    import heapq
+    from itertools import groupby
+
+    dim = model.DIM
+    rng = np.random.default_rng(20261229)
+    # Build synthetic multi-doc index with intentional equal-score ties across docs, pages, and chunks.
+    shas = [f"{i:064x}" for i in range(1, 6)]
+    query = np.zeros(dim, dtype=np.float32)
+    query[0] = 1.0
+    query[1] = 0.5
+    query /= np.linalg.norm(query)
+
+    # Identical unit vector giving exact equal cosine across multiple chunks/pages/docs.
+    tied_vec = query.copy()
+    lower_vec = np.zeros(dim, dtype=np.float32)
+    lower_vec[2] = 1.0
+
+    # Seed SQLite semantic index directly.
+    base = tmp_path / "repository" / "generated" / "material-semantic"
+    base.mkdir(parents=True)
+    db_path = base / f"{semantic.GENERATION_PREFIX}{'a' * 16}.sqlite3"
+    with sqlite3.connect(db_path) as con:
+        con.executescript(builder._TABLES)
+        for sha in shas:
+            con.execute("INSERT INTO docs VALUES (?, ?)", (sha, "0" * 64))
+        rows = []
+        for s_idx, sha in enumerate(shas):
+            for page in range(1, 15):
+                # 3 chunks per page; on even pages chunks 1 and 2 tie exactly with tied_vec
+                # so first-max chunk (char_start=100, char_end=200) MUST win over (200, 300).
+                if page % 2 == 0 and s_idx < 3:
+                    vecs = [lower_vec, tied_vec, tied_vec]
+                else:
+                    vecs = [
+                        (v := rng.standard_normal(dim).astype(np.float32)) / np.linalg.norm(v)
+                        for _ in range(3)
+                    ]
+                for c_idx, vec in enumerate(vecs):
+                    rows.append((sha, page, c_idx * 100, (c_idx + 1) * 100, vec.astype("<f4").tobytes()))
+        con.executemany(builder._INSERT_CHUNK, rows)
+        con.execute(builder._CHUNKS_INDEX)
+        con.commit()
+
+    idx = semantic.SemanticIndex(
+        db_path, semantic.GenerationStat.read(db_path), "a" * 64, {s: "0" * 64 for s in shas}
+    )
+    # Reference exact legacy Python implementation.
+    def legacy_dense_pages(k: int) -> list[DensePage]:
+        ranked: list[DensePage] = []
+        with semantic.read_generation(db_path) as con:
+            qrows = con.execute(
+                "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
+                "ORDER BY sha256, page_no, chunk_id"
+            ).fetchall()
+        for sha, group in groupby(qrows, key=lambda r: str(r[0])):
+            items = list(group)
+            positions = [(int(p), int(s), int(e)) for _, p, s, e, _ in items]
+            mat = np.frombuffer(b"".join(bytes(v) for _, _, _, _, v in items), dtype="<f4").reshape(-1, dim)
+            scores = mat @ query
+            for page_no, pchunks in groupby(zip(positions, scores, strict=True), key=lambda r: r[0][0]):
+                (_, cs, ce), sc = max(pchunks, key=lambda r: r[1])
+                ranked.append(DensePage(sha, page_no, cs, ce, float(sc)))
+        return heapq.nsmallest(k, ranked, key=lambda r: (-r.score, r.sha256, r.page_no))
+
+    for k in (1, 5, 10, 25, 50, 100):
+        actual = idx.dense_pages(set(shas), set(), query, k=k)
+        expected = legacy_dense_pages(k)
+        assert actual == expected, f"mismatch for k={k}"
+        # Verify tied pages picked first max chunk (char_start=100, char_end=200), never (200, 300).
+        for row in actual:
+            if row.score > 0.999:
+                assert (row.char_start, row.char_end) == (100, 200)
+    assert idx.dense_pages(set(shas), set(), query, k=0) == []
