@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 import seal_envelope
 import study_hooks
-from repo_builders import add_curriculum, write_minimal_pdf
+from repo_builders import add_curriculum, link_hermetic_venv, write_minimal_pdf
 
 from learning_os.adapters.study_broker import GATE_SOCK_ENV, BrokerServer, StudyBroker
 from learning_os.store.materials.reading_cards import ReadingStore
@@ -56,7 +56,7 @@ def code_copy(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def world(mini_repo: Path, code_copy: Path) -> Path:
     add_curriculum(mini_repo)
     shutil.copytree(code_copy, mini_repo / "tools", dirs_exist_ok=True)
-    (mini_repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
     write_minimal_pdf(
         mini_repo.parent / "materials" / BOOK,
         [f"page {n} on evidence" for n in range(1, 6)],

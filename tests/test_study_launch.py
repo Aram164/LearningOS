@@ -22,6 +22,7 @@ from repo_builders import (
     _compact_revision,
     _compact_setup,
     add_curriculum,
+    link_hermetic_venv,
     write_minimal_pdf,
     write_yaml,
 )
@@ -52,7 +53,7 @@ def _make_study_world(core: Path) -> Path:
     )
     shutil.copy2(ROOT / ".gitignore", core / ".gitignore")
     shutil.copy2(ROOT / ".rgignore", core / ".rgignore")
-    (core / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(core, ROOT / ".venv")
     write_minimal_pdf(
         learningos / "materials" / BOOK,
         [f"Evidence paragraph on page {n}." for n in range(1, 6)],

@@ -26,11 +26,75 @@ conflict.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
+from pathlib import Path
 
-from learning_os.adapters.cli_parser import agent_help, invocation_parser
+EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
+
+
+def _verify_learning_os_origin_pre_import() -> Path | None:
+    """Fail closed before importing learning_os if sys.path resolves another checkout."""
+    script_pkg = (Path(__file__).resolve().parent / "learning_os").resolve()
+    env_core = os.environ.get(EXPECTED_CORE_ROOT_ENV)
+    if env_core:
+        env_pkg = (Path(env_core).resolve() / "tools" / "learning_os").resolve()
+        if env_pkg.is_dir() and script_pkg.is_dir() and script_pkg != env_pkg:
+            sys.stderr.write(
+                f"los: execution identity mismatch before import: script package "
+                f"{script_pkg} differs from {EXPECTED_CORE_ROOT_ENV} {env_pkg}; "
+                "refusing to execute\n"
+            )
+            raise SystemExit(2)
+        if not script_pkg.is_dir():
+            script_pkg = env_pkg
+    if not script_pkg.is_dir():
+        return None
+    spec = importlib.util.find_spec("learning_os")
+    origin = Path(spec.origin).resolve() if (spec is not None and spec.origin) else None
+    if origin is None or origin.parent != script_pkg:
+        sys.stderr.write(
+            f"los: execution identity mismatch before import: expected {script_pkg}, "
+            f"resolved {origin}; refusing to execute\n"
+        )
+        raise SystemExit(2)
+    return script_pkg
+
+
+def _audit_loaded_learning_os_modules(expected_pkg: Path | None) -> None:
+    """Verify every loaded learning_os module resolves strictly inside expected_pkg."""
+    if expected_pkg is None:
+        return
+    pkg = sys.modules.get("learning_os")
+    pkg_file = getattr(pkg, "__file__", None) if pkg is not None else None
+    if not isinstance(pkg_file, str) or Path(pkg_file).resolve().parent != expected_pkg:
+        sys.stderr.write(
+            f"los: execution identity mismatch after import: expected {expected_pkg}, "
+            f"loaded {pkg_file!r}; refusing to execute\n"
+        )
+        raise SystemExit(2)
+    for name, module in list(sys.modules.items()):
+        if name != "learning_os" and not name.startswith("learning_os."):
+            continue
+        mod_file = getattr(module, "__file__", None)
+        if mod_file is None:
+            continue
+        resolved = Path(mod_file).resolve()
+        if resolved != expected_pkg and expected_pkg not in resolved.parents:
+            sys.stderr.write(
+                f"los: split-module execution identity mismatch: {name} loaded from "
+                f"{resolved}, expected inside {expected_pkg}; refusing to execute\n"
+            )
+            raise SystemExit(2)
+
+
+_EXPECTED_LEARNING_OS_PKG = _verify_learning_os_origin_pre_import()
+
+from learning_os.adapters.cli_parser import agent_help, invocation_parser  # noqa: E402
 from learning_os.adapters.cli_parser import build_parser as build_parser  # noqa: E402
+
+_audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
 
 _ROOT_VALUE_OPTIONS = ("--root", "--lock-timeout", "--as-of")
 _ROOT_EQUALS_PREFIXES = tuple(f"{name}=" for name in _ROOT_VALUE_OPTIONS)
@@ -86,21 +150,30 @@ def _help_invocation(args_list: list[str]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    expected_pkg = _verify_learning_os_origin_pre_import()
     gate_sock = os.environ.get("LOS_GATE_SOCK")
     if gate_sock:
         from learning_os.adapters.study_broker import dispatch_los_via_socket
 
+        _audit_loaded_learning_os_modules(expected_pkg)
         args_list = list(sys.argv[1:] if argv is None else argv)
         return dispatch_los_via_socket(gate_sock, args_list)
 
     args_list = list(sys.argv[1:] if argv is None else argv)
     if _help_invocation(args_list):
+        _audit_loaded_learning_os_modules(expected_pkg)
         sys.stdout.write(agent_help())
         return 0
     parser = invocation_parser(args_list)
     args = parser.parse_args() if argv is None else parser.parse_args(argv)
+    operation = getattr(args, "_operation", None)
+    if isinstance(operation, str):
+        from learning_os.app.handlers import ensure_registered
+
+        ensure_registered(operation)
     from learning_os.adapters.cli_entry import run
 
+    _audit_loaded_learning_os_modules(expected_pkg)
     return run(args)
 
 

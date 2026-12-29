@@ -23,6 +23,7 @@ from repo_builders import (
     _compact_revision,
     _compact_setup,
     add_curriculum,
+    link_hermetic_venv,
     write_minimal_pdf,
     write_yaml,
 )
@@ -771,7 +772,7 @@ def test_live_unix_socket_end_to_end_round_trip_and_fail_closed(
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
-    (mini_repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
     write_minimal_pdf(
         mini_repo.parent / "materials" / BOOK,
         [f"Evidence paragraph on page {n}." for n in range(1, 5)],
@@ -1374,7 +1375,7 @@ def test_path_race_concurrent_symlink_swap_blocks_secret_disclosure(
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
-    (mini_repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
 
     outside_secret = tmp_path / "outside-secret.txt"
     outside_secret.write_text("TOP_SECRET_CANARY_999\n", encoding="utf-8")
@@ -1488,7 +1489,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
-    (mini_repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
 
     scratch = Path(os.path.realpath(tmp_path / "scratch"))
     scratch.mkdir(parents=True, exist_ok=True)
@@ -2353,3 +2354,142 @@ def test_help_as_data_still_dispatches(tmp_path):
     ), 1):
         reply = broker.handle_request({"tool": "los", "cwd": str(core), "argv": argv})
         assert reply.exit_code == 0 and len(runner.calls) == index
+
+
+def _make_poisoned_venv(
+    tmp_path: Path,
+    source_venv: Path,
+    *,
+    poison_tools: Path,
+) -> Path:
+    """Create a temp .venv whose .pth resolves `learning_os` from `poison_tools`."""
+    dst_venv = tmp_path / "poison-venv"
+    (dst_venv / "bin").mkdir(parents=True, exist_ok=True)
+    pyvenv_cfg = source_venv / "pyvenv.cfg"
+    if pyvenv_cfg.is_file():
+        shutil.copy2(pyvenv_cfg, dst_venv / "pyvenv.cfg")
+    (dst_venv / "bin" / "python").symlink_to((source_venv / "bin" / "python").resolve())
+    src_sp = next((source_venv / "lib").glob("python*/site-packages"))
+    dst_sp = dst_venv / "lib" / src_sp.parent.name / "site-packages"
+    dst_sp.mkdir(parents=True, exist_ok=True)
+    site_paths = [str(poison_tools.resolve())]
+    for candidate in (
+        src_sp.resolve(),
+        *(Path(p).resolve() for p in sys.path if p and "site-packages" in p),
+    ):
+        c_str = str(candidate)
+        if candidate.is_dir() and c_str not in site_paths:
+            site_paths.append(c_str)
+    (dst_sp / "00_poison.pth").write_text("\n".join(site_paths) + "\n", encoding="utf-8")
+    return dst_venv
+
+
+def test_stage0_pre_import_and_broker_identity_guards_fail_closed_without_executing_wrong_package(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """Negative & positive controls for F-01 pre-import origin checks and post-import audit."""
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    sentinel = tmp_path / "WRONG_PACKAGE_IMPORTED_SENTINEL"
+    poison_tools = tmp_path / "sibling-tools"
+    poison_pkg = poison_tools / "learning_os"
+    poison_pkg.mkdir(parents=True)
+    (poison_pkg / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(sentinel)!r}).write_text('EXECUTED', encoding='utf-8')\n"
+        "raise RuntimeError('poison package executed')\n",
+        encoding="utf-8",
+    )
+
+    poison_venv = _make_poisoned_venv(tmp_path, ROOT / ".venv", poison_tools=poison_tools)
+    poison_py = poison_venv / "bin" / "python"
+
+    # Negative control 1: python -I tools/los.py fails closed BEFORE importing poison package.
+    los_proc = subprocess.run(
+        [str(poison_py), "-I", str(mini_repo / "tools" / "los.py"), "capabilities", "--json"],
+        cwd=str(mini_repo),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert los_proc.returncode == 2
+    assert "execution identity mismatch before import" in los_proc.stderr
+    assert not sentinel.exists(), "wrong learning_os/__init__.py executed before pre-import guard!"
+
+    # Negative control 2: python -I tools/seal_envelope.py fails closed BEFORE importing poison package.
+    seal_proc = subprocess.run(
+        [str(poison_py), "-I", str(mini_repo / "tools" / "seal_envelope.py"), "--help"],
+        cwd=str(mini_repo),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert seal_proc.returncode == 2
+    assert "execution identity mismatch before import" in seal_proc.stderr
+    assert not sentinel.exists(), "wrong learning_os/__init__.py executed before seal_envelope guard!"
+
+    # Negative control 3: StudyBroker.__init__ fails closed with RuntimeError BEFORE importing poison package.
+    scratch = Path(os.path.realpath(tmp_path / "scratch"))
+    scratch.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(RuntimeError, match="execution identity mismatch"):
+        StudyBroker(mini_repo, SESSION, scratch_dir=scratch, python_executable=poison_py)
+    assert not sentinel.exists(), "StudyBroker probe executed wrong learning_os/__init__.py!"
+
+    # Positive control: hermetic venv passes python -I pre-import, post-import audit, and StudyBroker init.
+    hermetic_venv = link_hermetic_venv(mini_repo, ROOT / ".venv")
+    hermetic_py = hermetic_venv / "bin" / "python"
+    ok_proc = subprocess.run(
+        [
+            str(hermetic_py),
+            "-I",
+            str(mini_repo / "tools" / "los.py"),
+            "--root",
+            str(mini_repo),
+            "capabilities",
+            "--compact",
+            "--json",
+        ],
+        cwd=str(mini_repo),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert ok_proc.returncode == 0, ok_proc.stderr
+    ok_broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+    assert ok_broker.python_executable == hermetic_py
+    assert not sentinel.exists()
+
+
+def test_stage0_post_import_split_module_audit_fails_closed(mini_repo: Path, tmp_path: Path) -> None:
+    """Post-import audit catches a split learning_os.* submodule loaded from outside expected_pkg."""
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    hermetic_venv = link_hermetic_venv(mini_repo, ROOT / ".venv")
+    hermetic_py = hermetic_venv / "bin" / "python"
+    rogue_file = tmp_path / "rogue_submodule.py"
+    rogue_file.write_text("X = 1\n", encoding="utf-8")
+    code = (
+        "import importlib.util, pathlib, sys, types; "
+        f"sys.path.insert(0, {str((mini_repo / 'tools').resolve())!r}); "
+        "import los; "
+        "m = types.ModuleType('learning_os.rogue'); "
+        f"m.__file__ = {str(rogue_file.resolve())!r}; "
+        "sys.modules['learning_os.rogue'] = m; "
+        "los._audit_loaded_learning_os_modules(los._EXPECTED_LEARNING_OS_PKG)"
+    )
+    proc = subprocess.run(
+        [str(hermetic_py), "-I", "-c", code],
+        cwd=str(mini_repo),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 2
+    assert "split-module execution identity mismatch" in proc.stderr

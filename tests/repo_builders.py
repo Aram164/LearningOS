@@ -59,6 +59,33 @@ def run_los(root: Path, *args: str, stdin: str | None = None):
                           capture_output=True, text=True, input=stdin, timeout=120)
 
 
+def link_hermetic_venv(repo: Path, source_venv: Path) -> Path:
+    """Create a hermetic ``.venv`` shim inside ``repo`` so ``python -I`` resolves ``repo/tools``."""
+    dst_venv = repo / ".venv"
+    (dst_venv / "bin").mkdir(parents=True, exist_ok=True)
+    pyvenv_cfg = source_venv / "pyvenv.cfg"
+    if pyvenv_cfg.is_file():
+        shutil.copy2(pyvenv_cfg, dst_venv / "pyvenv.cfg")
+    base_py = (source_venv / "bin" / "python").resolve()
+    py_link = dst_venv / "bin" / "python"
+    if not py_link.exists() and not py_link.is_symlink():
+        py_link.symlink_to(base_py)
+    src_sp = next((source_venv / "lib").glob("python*/site-packages"))
+    dst_sp = dst_venv / "lib" / src_sp.parent.name / "site-packages"
+    dst_sp.mkdir(parents=True, exist_ok=True)
+    site_paths: list[str] = []
+    for candidate in (
+        src_sp.resolve(),
+        *(Path(p).resolve() for p in sys.path if p and "site-packages" in p),
+    ):
+        c_str = str(candidate)
+        if candidate.is_dir() and c_str not in site_paths:
+            site_paths.append(c_str)
+    lines = [str((repo / "tools").resolve()), *site_paths]
+    (dst_sp / "00_test_learningos.pth").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return dst_venv
+
+
 def write_yaml(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")

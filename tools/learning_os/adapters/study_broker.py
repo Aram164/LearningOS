@@ -73,6 +73,7 @@ from learning_os.store.study_fence import (
 )
 
 GATE_SOCK_ENV = "LOS_GATE_SOCK"
+EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
 
 DEFAULT_READ_TIMEOUT_S = 5.0
 DEFAULT_WRITE_TIMEOUT_S = 5.0
@@ -469,6 +470,61 @@ def run_study_chat_tool(
     return subprocess.CompletedProcess(cmd, code, out, err)
 
 
+def _verify_python_learning_os_origin(
+    python_executable: Path,
+    core_root: Path,
+) -> Path | None:
+    """Verify ``python_executable -I`` resolves ``learning_os`` inside ``core_root/tools/learning_os``.
+
+    Uses stdlib-only ``importlib.util.find_spec("learning_os")`` so zero code
+    from a wrong package can execute during the probe. Raises ``RuntimeError``
+    fail-closed on mismatch.
+    """
+    expected_pkg = (core_root / "tools" / "learning_os").resolve()
+    if not expected_pkg.is_dir():
+        return None
+    probe_code = (
+        "import importlib.util, json, pathlib, sys; "
+        "spec = importlib.util.find_spec('learning_os'); "
+        "origin = str(pathlib.Path(spec.origin).resolve()) if (spec and spec.origin) else None; "
+        "sys.stdout.write(json.dumps({'origin': origin}))"
+    )
+    try:
+        proc = subprocess.run(
+            [str(python_executable), "-I", "-c", probe_code],
+            cwd=str(core_root),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(
+            f"study broker: execution identity probe failed to run "
+            f"{python_executable} -I: {exc}"
+        ) from exc
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"study broker: execution identity probe failed (rc={proc.returncode}): "
+            f"{proc.stderr.strip()}"
+        )
+    try:
+        parsed = loads_strict(proc.stdout)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"study broker: execution identity probe returned invalid output: {proc.stdout!r}"
+        ) from exc
+    raw_origin = parsed.get("origin") if isinstance(parsed, dict) else None
+    resolved_origin = (
+        Path(raw_origin).resolve() if isinstance(raw_origin, str) and raw_origin else None
+    )
+    if resolved_origin is None or resolved_origin.parent != expected_pkg:
+        raise RuntimeError(
+            f"study broker: execution identity mismatch under {python_executable} -I: "
+            f"expected {expected_pkg}, resolved {resolved_origin}; refusing to start"
+        )
+    return resolved_origin
+
+
 class StudyBroker:
     """Authorizing host gateway mediating study requests over LOS_GATE_SOCK."""
 
@@ -547,6 +603,8 @@ class StudyBroker:
         self._proc_lock = threading.Lock()
         self._active_procs: set[subprocess.Popen[bytes]] = set()
         self._cancelled_event = threading.Event()
+        if self._custom_runner is None:
+            _verify_python_learning_os_origin(self.python_executable, self.core_root)
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
 
@@ -612,6 +670,7 @@ class StudyBroker:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id
         env["LOS_BROKER_PROFILE"] = self.profile
+        env[EXPECTED_CORE_ROOT_ENV] = str(self.core_root)
         env[STUDY_FENCE_CORE_ENV] = str(self.core_root)
         if self.scratch_dir is not None:
             env[STUDY_FENCE_SCRATCH_ENV] = str(self.scratch_dir)

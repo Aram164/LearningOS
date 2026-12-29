@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -27,24 +28,84 @@ import secrets
 import sys
 from pathlib import Path
 
-from learning_os.adapters.seal_parser import (
+EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
+
+
+def _verify_learning_os_origin_pre_import() -> Path | None:
+    """Fail closed before importing learning_os if sys.path resolves another checkout."""
+    script_pkg = (Path(__file__).resolve().parent / "learning_os").resolve()
+    env_core = os.environ.get(EXPECTED_CORE_ROOT_ENV)
+    if env_core:
+        env_pkg = (Path(env_core).resolve() / "tools" / "learning_os").resolve()
+        if env_pkg.is_dir() and script_pkg.is_dir() and script_pkg != env_pkg:
+            sys.stderr.write(
+                f"seal_envelope: execution identity mismatch before import: script package "
+                f"{script_pkg} differs from {EXPECTED_CORE_ROOT_ENV} {env_pkg}; "
+                "refusing to execute\n"
+            )
+            raise SystemExit(2)
+        if not script_pkg.is_dir():
+            script_pkg = env_pkg
+    if not script_pkg.is_dir():
+        return None
+    spec = importlib.util.find_spec("learning_os")
+    origin = Path(spec.origin).resolve() if (spec is not None and spec.origin) else None
+    if origin is None or origin.parent != script_pkg:
+        sys.stderr.write(
+            f"seal_envelope: execution identity mismatch before import: expected {script_pkg}, "
+            f"resolved {origin}; refusing to execute\n"
+        )
+        raise SystemExit(2)
+    return script_pkg
+
+
+def _audit_loaded_learning_os_modules(expected_pkg: Path | None) -> None:
+    """Verify every loaded learning_os module resolves strictly inside expected_pkg."""
+    if expected_pkg is None:
+        return
+    pkg = sys.modules.get("learning_os")
+    pkg_file = getattr(pkg, "__file__", None) if pkg is not None else None
+    if not isinstance(pkg_file, str) or Path(pkg_file).resolve().parent != expected_pkg:
+        sys.stderr.write(
+            f"seal_envelope: execution identity mismatch after import: expected {expected_pkg}, "
+            f"loaded {pkg_file!r}; refusing to execute\n"
+        )
+        raise SystemExit(2)
+    for name, module in list(sys.modules.items()):
+        if name != "learning_os" and not name.startswith("learning_os."):
+            continue
+        mod_file = getattr(module, "__file__", None)
+        if mod_file is None:
+            continue
+        resolved = Path(mod_file).resolve()
+        if resolved != expected_pkg and expected_pkg not in resolved.parents:
+            sys.stderr.write(
+                f"seal_envelope: split-module execution identity mismatch: {name} loaded from "
+                f"{resolved}, expected inside {expected_pkg}; refusing to execute\n"
+            )
+            raise SystemExit(2)
+
+
+_EXPECTED_LEARNING_OS_PKG = _verify_learning_os_origin_pre_import()
+
+from learning_os.adapters.seal_parser import (  # noqa: E402
     SEAL_GUARDS_STDIN_ENV,
     build_seal_parser,
     normalize_check_record,
 )
-from learning_os.adapters.study_broker import (
+from learning_os.adapters.study_broker import (  # noqa: E402
     GATE_SOCK_ENV,
     send_broker_request,
 )
-from learning_os.adapters.study_policies import (
+from learning_os.adapters.study_policies import (  # noqa: E402
     REVIEWED_SEALING_CAPABILITIES,
     requires_reviewed_seal,
 )
-from learning_os.app.admission import ingress_refusal
-from learning_os.app.handlers import load_all as _load_handlers
-from learning_os.app.registry import REGISTRY
-from learning_os.domain.failures import WriteRefused
-from learning_os.store.contracts.gateway import (
+from learning_os.app.admission import ingress_refusal  # noqa: E402
+from learning_os.app.handlers import load_all as _load_handlers  # noqa: E402
+from learning_os.app.registry import REGISTRY  # noqa: E402
+from learning_os.domain.failures import WriteRefused  # noqa: E402
+from learning_os.store.contracts.gateway import (  # noqa: E402
     APPROVAL_KINDS,
     GATEWAY_CHANNELS,
     GATEWAY_SCHEMA_VERSION,
@@ -54,10 +115,10 @@ from learning_os.store.contracts.gateway import (
     KEEPER_CAPABILITY,
     intent_sha256,
 )
-from learning_os.store.contracts.write_scopes import guard_tool_output_path
-from learning_os.store.fingerprint import canonical_fingerprint
-from learning_os.store.fs import atomic_write_text_exclusive, write_file_create_only
-from learning_os.store.study_fence import (
+from learning_os.store.contracts.write_scopes import guard_tool_output_path  # noqa: E402
+from learning_os.store.fingerprint import canonical_fingerprint  # noqa: E402
+from learning_os.store.fs import atomic_write_text_exclusive, write_file_create_only  # noqa: E402
+from learning_os.store.study_fence import (  # noqa: E402
     MAX_STUDY_JSON_BYTES,
     STUDY_FENCE_CORE_ENV,
     STUDY_FENCE_SCRATCH_ENV,
@@ -66,6 +127,7 @@ from learning_os.store.study_fence import (
 )
 
 _load_handlers()
+_audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
 
 # capability-envelope.schema.json bounds request_id at 128 characters.
 REQUEST_ID_MAX = 128

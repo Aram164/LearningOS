@@ -25,6 +25,7 @@ import yaml
 from repo_builders import (
     LOS,
     add_curriculum,
+    link_hermetic_venv,
     write_minimal_pdf,
     write_yaml,
 )
@@ -1081,7 +1082,7 @@ def test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e(
     """Full end-to-end macOS Seatbelt --profile research execution via LOS_GATE_SOCK."""
     core = _setup_world(mini_repo)
     shutil.copytree(ROOT / "tools", core / "tools", dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    (core / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+    link_hermetic_venv(core, ROOT / ".venv")
     obs_file = tmp_path / "obs-seatbelt.json"
     obs_file.write_text(json.dumps({"now": NOW}), encoding="utf-8")
     monkeypatch.setenv("HOME", str(core.parent))
