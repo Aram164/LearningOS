@@ -115,14 +115,15 @@ class Staging:
         self.pending.clear()
 
 
-def commit_staging(root: Path, staging: Staging) -> None:
+def commit_staging(root: Path, staging: Staging, *, sweep: bool = True) -> None:
     """Publish every staged value to the store, then empty the staging.
 
     Blobs-first/state-last with one shared index publication, exactly as
     `evaluate_many` without a staging; committing twice publishes once
     (the second commit finds nothing). After the state is durable,
     unreferenced blobs are collected: a crash mid-sweep only leaves
-    extra orphans.
+    extra orphans. Callers with a shared operator lock must pass sweep=False
+    to avoid collecting another concurrent publisher's unpublished blobs.
     """
     staged: dict[str, NodeState] = {}
     for node_id in sorted(staging.pending):
@@ -130,6 +131,8 @@ def commit_staging(root: Path, staging: Staging) -> None:
         staged[node_id] = stage_node_blob(root, node_id, node_key=key, value=value)
     publish_staged_states(root, staged)
     staging.pending.clear()
+    if not sweep:
+        return
     try:
         sweep_unreferenced_blobs(root)
     except OSError:

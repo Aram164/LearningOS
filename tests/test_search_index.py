@@ -41,7 +41,7 @@ from learning_os.derive.search.model import (
 )
 from learning_os.derive.search.normalize import is_ascii, note_grams, term_grams
 from learning_os.derive.search.query import candidates
-from learning_os.store.derived import DerivedError, Evaluation, NodeSpec
+from learning_os.store.derived import DerivedError, Evaluation, NodeSpec, Staging, commit_staging
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -384,7 +384,10 @@ def _assert_agree(root: Path, query: str):
     ordered = _ordered_notes(root)
     terms = _compiled(query)
     expected = _exhaustive_content_search(root, ordered, terms)
-    got = _indexed_content_search(root, ordered, terms, query.split())
+    staging = Staging()
+    got = _indexed_content_search(root, ordered, terms, query.split(), staging=staging)
+    if staging.pending:
+        commit_staging(root, staging, sweep=False)
     assert got == expected
     return expected
 
@@ -557,7 +560,7 @@ def test_verification_reads_no_note_bytes(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(notes_module, "_note_bytes", counting_bytes)
     monkeypatch.setattr(notes_module, "candidates", gated)
     terms = _compiled("gradient")
-    got = _indexed_content_search(tmp_path, ordered, terms, ["gradient"])
+    got = _indexed_content_search(tmp_path, ordered, terms, ["gradient"], staging=Staging())
     assert [match["id"] for match in got] == ["n1"]
     assert reads == []
     assert got == _exhaustive_content_search(tmp_path, ordered, terms)
@@ -636,7 +639,7 @@ def test_wrongly_shaped_postings_self_heals(tmp_path: Path):
     ordered = _ordered_notes(tmp_path)
     terms = _compiled("gradient")
     with pytest.raises(DerivedError, match="invalid shape"):
-        _indexed_content_search(tmp_path, ordered, terms, ["gradient"])
+        _indexed_content_search(tmp_path, ordered, terms, ["gradient"], staging=Staging())
     assert POSTINGS_NODE_ID not in read_state(tmp_path)
     for query in QUERIES:
         _assert_agree(tmp_path, query)
@@ -664,7 +667,7 @@ def test_wrongly_shaped_segment_self_heals(tmp_path: Path):
     ordered = _ordered_notes(tmp_path)
     terms = _compiled("gradient")
     with pytest.raises(DerivedError, match="invalid shape"):
-        _indexed_content_search(tmp_path, ordered, terms, ["gradient"])
+        _indexed_content_search(tmp_path, ordered, terms, ["gradient"], staging=Staging())
     assert victim not in read_state(tmp_path)
     for query in QUERIES:
         _assert_agree(tmp_path, query)
@@ -736,6 +739,7 @@ def test_cli_falls_back_on_derived_error(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(notes_module, "candidates", broken)
     code, out, err = _run_search(tmp_path, "gradient")
     assert code == 0, err
+    assert not _derived_state_dir(tmp_path).exists()
     ordered = _ordered_notes(tmp_path)
     expected = _exhaustive_content_search(tmp_path, ordered, _compiled("gradient"))
     assert json.loads(out)["items"] == expected
@@ -871,3 +875,117 @@ def test_medium_content_queries_keep_exact_hits_and_surface_comparisons(tmp_path
             assert "closest" not in payload
         else:
             assert payload["closest"][0]["id"] == "note-steps"
+
+
+def test_content_search_publication_counts_and_reuse(tmp_path, monkeypatch):
+    from learning_os.store.derived import engine, store
+
+    notes = _write_corpus(tmp_path)
+    _stage_producers(tmp_path)
+    writes = []
+    sweeps = []
+    write = store._atomic_write
+
+    def counted(path, content):
+        if path == store.state_path(tmp_path):
+            writes.append(len(content))
+        write(path, content)
+
+    monkeypatch.setattr(store, "_atomic_write", counted)
+    monkeypatch.setattr(engine, "sweep_unreferenced_blobs", sweeps.append)
+
+    def verify(expected_writes):
+        writes.clear()
+        actual = _run_search(tmp_path, "gradient", limit=1)
+        assert actual[0] == 0
+        assert len(writes) == expected_writes
+        assert sweeps == []  # Query lock is shared, another writer may have unpublished blobs.
+        assert all(store.lookup(tmp_path, key) is not None for key in store.read_state(tmp_path))
+        with monkeypatch.context() as off:
+            off.setenv("LOS_NO_CACHE", "1")
+            assert _run_search(tmp_path, "gradient", limit=1) == actual
+        assert len(writes) == expected_writes
+
+    verify(1)
+    verify(0)
+    _write_note(notes, "n1.md", "n1", "Changed", "End of section.")
+    verify(1)
+    verify(0)
+    (notes / "n1.md").unlink()
+    verify(1)
+    verify(0)
+
+
+def test_content_search_conflict_drops_staged_postings(tmp_path, monkeypatch):
+    from learning_os.store.derived import state_path
+
+    notes = _write_corpus(tmp_path)
+    _stage_producers(tmp_path)
+    original = notes_module.candidates
+
+    def mutate(*args):
+        found = original(*args)
+        _write_note(notes, "n1.md", "n1", "Edited", "New contents")
+        return found
+
+    monkeypatch.setattr(notes_module, "candidates", mutate)
+    assert _run_search(tmp_path, "gradient")[0] == 3
+    assert not state_path(tmp_path).exists()
+    assert not (_derived_state_dir(tmp_path) / "blobs").exists()
+
+
+@pytest.mark.parametrize("query", ["gradient", "missing-term"])
+def test_content_search_interrupted_publication_reuses_admitted_bytes(tmp_path, monkeypatch, query):
+    from learning_os.store.derived import store
+
+    _write_corpus(tmp_path)
+    _stage_producers(tmp_path)
+    with monkeypatch.context() as off:
+        off.setenv("LOS_NO_CACHE", "1")
+        expected = _run_search(tmp_path, query)
+    reads = []
+    original_read = notes_module._note_bytes
+    original_write = store._atomic_write
+    failed = []
+
+    def counted(root, note):
+        reads.append(note.id)
+        return original_read(root, note)
+
+    def interrupted(path, content):
+        if path == store.state_path(tmp_path):
+            failed.append(path)
+            raise OSError("injected index publication failure")
+        original_write(path, content)
+
+    monkeypatch.setattr(notes_module, "_note_bytes", counted)
+    monkeypatch.setattr(store, "_atomic_write", interrupted)
+    assert _run_search(tmp_path, query) == expected
+    assert len(failed) == 1
+    assert len(reads) == len(set(reads)) == len(FIXED_NOTES)
+    assert not store.state_path(tmp_path).exists()
+
+
+def test_content_search_stages_same_output_segment_without_rebuilding_parent(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from learning_os.store.derived import read_state
+
+    _write_corpus(tmp_path)
+    _stage_producers(tmp_path)
+    expected = _run_search(tmp_path, "gradient")
+    before = read_state(tmp_path)
+    original = search_index_module.segment_spec
+
+    def change_one_version(note_id):
+        spec = original(note_id)
+        return replace(spec, version=spec.version + 1) if note_id == "n1" else spec
+
+    monkeypatch.setattr(search_index_module, "segment_spec", change_one_version)
+    counts = _counting_builds(monkeypatch)
+    assert _run_search(tmp_path, "gradient") == expected
+    assert _run_search(tmp_path, "gradient") == expected
+    after = read_state(tmp_path)
+    assert counts == {"segments": 1, "postings": 0}
+    assert [key for key in after if after[key] != before[key]] == [segment_node_id("n1")]
+    assert after[segment_node_id("n1")].output_sha256 == before[segment_node_id("n1")].output_sha256

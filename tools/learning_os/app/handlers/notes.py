@@ -35,7 +35,13 @@ from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
 from learning_os.domain import note_form as _note_form
-from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
+from learning_os.domain.failures import (
+    NotFound,
+    StaleSnapshot,
+    TransactionFailure,
+    WriteRefused,
+    unreadable_refusal,
+)
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.suggest import expansion, not_found, suggest
@@ -43,7 +49,7 @@ from learning_os.domain.vocabulary import EVIDENCE_SCHEMES, FRONTMATTER_RE
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note as _render_exact_note
 from learning_os.store.contracts.json_schema import load_standalone_validator
-from learning_os.store.derived import DerivedError, evaluate
+from learning_os.store.derived import DerivedError, Staging, commit_staging, evaluate
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import bytes_inside_owner as _bytes_inside_owner
 from learning_os.store.fs import note_bytes as _note_bytes
@@ -1142,7 +1148,7 @@ def _exhaustive_content_search(root, ordered, terms, *, actual_bytes=None):
     return matches
 
 
-def _indexed_content_search(root, ordered, terms, raw_terms, *, actual_bytes=None):
+def _indexed_content_search(root, ordered, terms, raw_terms, *, staging: Staging, actual_bytes=None):
     """Indexed path: derived postings narrow candidates, regex verifies.
 
     Reads every note once with the same admitted reader (identical
@@ -1163,7 +1169,9 @@ def _indexed_content_search(root, ordered, terms, raw_terms, *, actual_bytes=Non
             raw=raw,
             haystack=_note_match_text(note.meta, raw.decode("utf-8")))
     registry, inputs = build_registry(list(blobs.values()))
-    postings = evaluate(root, POSTINGS_NODE_ID, registry=registry, inputs=inputs).value
+    postings = evaluate(
+        root, POSTINGS_NODE_ID, registry=registry, inputs=inputs, staging=staging,
+    ).value
     shortlist = candidates(root, postings, raw_terms)
     if shortlist is None:
         selected = ordered
@@ -1229,39 +1237,52 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
             key=lambda row: row.id,
         )
         actual_bytes = {}
-        try:
-            if os.environ.get("LOS_NO_CACHE") == "1":
-                matches = _exhaustive_content_search(root, ordered, terms, actual_bytes=actual_bytes)
-            else:
-                matches = _indexed_content_search(root, ordered, terms, raw_terms, actual_bytes=actual_bytes)
-        except DerivedError:
-            # The index is a pure accelerator: any cache failure
-            # (tampering already self-healed before raising) falls
-            # back to the exhaustive implementation, never to a
-            # partial answer. Bytes/symlink refusals are not
-            # DerivedError and still propagate unchanged.
-            matches = _exhaustive_content_search(root, ordered, terms, actual_bytes=actual_bytes)
-        notices = []
-        payload = {
-            "schema_version": 1, "snapshot_id": snapshot,
-            "contract": "note-content-search",
-            "items": matches[offset:offset + limit],
-            "total": len(matches),
-            "next_offset": offset + limit if offset + limit < len(matches) else None,
-        }
-        if not matches:
-            hint_hits = _content_term_hits(root, ordered, terms, actual_bytes=actual_bytes)
-            if hint_hits is not None:
-                notices.append(
-                    f"los: {empty_search_hint('note', raw_terms, hint_hits)}")
-        if not matches or len(terms) > _SENTENCE_WORDS:
-            payload["closest"] = closest_passages(comparable_notes(repo), req["query"])
-        _snapshot(root, snapshot)
-        return Result(
-            payload,
-            human_view=Presentation(notices=tuple(notices)),
 
-        )
+        def finish(matches) -> Result:
+            notices = []
+            payload = {
+                "schema_version": 1, "snapshot_id": snapshot,
+                "contract": "note-content-search",
+                "items": matches[offset:offset + limit],
+                "total": len(matches),
+                "next_offset": offset + limit if offset + limit < len(matches) else None,
+            }
+            if not matches:
+                hint_hits = _content_term_hits(root, ordered, terms, actual_bytes=actual_bytes)
+                if hint_hits is not None:
+                    notices.append(
+                        f"los: {empty_search_hint('note', raw_terms, hint_hits)}")
+            if not matches or len(terms) > _SENTENCE_WORDS:
+                payload["closest"] = closest_passages(comparable_notes(repo), req["query"])
+            _snapshot(root, snapshot)
+            return Result(
+                payload,
+                human_view=Presentation(notices=tuple(notices)),
+            )
+
+        if os.environ.get("LOS_NO_CACHE") != "1":
+            staging = Staging()
+            try:
+                matches = _indexed_content_search(
+                    root, ordered, terms, raw_terms, staging=staging, actual_bytes=actual_bytes,
+                )
+            except DerivedError:
+                staging.discard()
+            else:
+                result = finish(matches)  # Includes the final snapshot guard.
+                if not staging.pending:
+                    return result
+                try:
+                    # Query locks can be shared. Only exclusive maintenance may sweep.
+                    commit_staging(root, staging, sweep=False)
+                except (DerivedError, TransactionFailure, OSError):
+                    staging.discard()
+                else:
+                    return result
+
+        # Cache failures never mask source refusals. Reuse the same admitted
+        # bytes for exhaustive verification, hints and the final snapshot guard.
+        return finish(_exhaustive_content_search(root, ordered, terms, actual_bytes=actual_bytes))
     except StaleSnapshot as exc:
         raise StaleSnapshot(
             str(exc),
