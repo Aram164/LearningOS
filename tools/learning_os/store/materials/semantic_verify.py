@@ -16,11 +16,13 @@ from learning_os.store.materials.semantic_index import (
     GENERATION_PREFIX,
     VECTOR_BYTES,
     CacheDocument,
+    MmapBundleError,
     bound_page_hashes,
     cache_documents,
     cache_stats,
     index_identity,
     read_generation,
+    verify_mmap_bundle,
 )
 
 NORM_TOLERANCE = 1e-3
@@ -97,7 +99,12 @@ def reusable_rows(
 
 
 def verify_generation(
-    generation: Path, cache_dir: Path, counter: TokenCounter, *, published_name: str | None = None,
+    generation: Path,
+    cache_dir: Path,
+    counter: TokenCounter,
+    *,
+    published_name: str | None = None,
+    bundle_dir: Path | None = None,
 ) -> VerificationReport:
     """Read a completed database, including a temporary file awaiting publication."""
     started = time.perf_counter()
@@ -157,6 +164,12 @@ def verify_generation(
             check("vector_finite", vectors.nonfinite == 0, nonfinite_rows=vectors.nonfinite)
             check("vector_normalized", vectors.max_norm_deviation < NORM_TOLERANCE,
                   max_abs_norm_deviation=vectors.max_norm_deviation, tolerance=NORM_TOLERANCE)
+            if "mmap_bundle_name" in meta:
+                try:
+                    bundle_info = verify_mmap_bundle(generation, bundle_dir=bundle_dir)
+                    check("mmap_bundle_integrity", True, **bundle_info)
+                except MmapBundleError as exc:
+                    check("mmap_bundle_integrity", False, reason=exc.reason, error=str(exc))
             check("cache_stable", cache_stats(cache_dir) == stats)
     except (OSError, sqlite3.Error, ValueError) as exc:
         check("read_generation_and_cache", False, error=str(exc))

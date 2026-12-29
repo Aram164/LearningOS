@@ -6,10 +6,12 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import random
 import resource
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -17,7 +19,7 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, closing
 from dataclasses import asdict, replace
-from itertools import batched
+from itertools import batched, groupby
 from pathlib import Path
 
 from learning_os.store.contracts.write_scopes import path_segment, scoped_write_target
@@ -32,12 +34,14 @@ from learning_os.store.materials import semantic_model as model
 from learning_os.store.materials.resolution import sha256_file
 from learning_os.store.materials.semantic_chunks import Chunk, TokenCounter
 from learning_os.store.materials.semantic_index import (
+    MMAP_BUNDLE_VERSION,
     VECTOR_BYTES,
     VERIFIER_POLICY_VERSION,
     CacheDocument,
     Embedder,
     GenerationStat,
     IndexIdentity,
+    bundle_dir_path,
     cache_documents,
     cache_stats,
     generation_files,
@@ -201,6 +205,127 @@ def _previous_generation(
     return None, {}
 
 
+def _remove_readonly_tree(path: Path) -> None:
+    if not path.exists() and not path.is_symlink():
+        return
+    if path.is_symlink() or path.is_file():
+        path.unlink(missing_ok=True)
+        return
+    for root, dirs, files in os.walk(path, topdown=True):
+        try:
+            os.chmod(root, 0o700)
+        except OSError:
+            pass
+        for d in dirs:
+            dp = Path(root) / d
+            if not dp.is_symlink():
+                try:
+                    os.chmod(dp, 0o700)
+                except OSError:
+                    pass
+        for f in files:
+            fp = Path(root) / f
+            if not fp.is_symlink():
+                try:
+                    os.chmod(fp, 0o600)
+                except OSError:
+                    pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _file_sha256_and_size(path: Path) -> tuple[str, int]:
+    hasher = hashlib.sha256()
+    size = 0
+    with path.open("rb") as fh:
+        while True:
+            block = fh.read(65536)
+            if not block:
+                break
+            hasher.update(block)
+            size += len(block)
+        sync_fd(fh.fileno())
+    return hasher.hexdigest(), size
+
+
+def _write_mmap_bundle(
+    con: sqlite3.Connection,
+    temp_bundle_dir: Path,
+    identity: IndexIdentity,
+    chunk_count: int,
+) -> dict[str, str]:
+    """Write read-only vectors.npy, positions.npy, and slices.json bound to SQLite meta."""
+    import numpy as np
+
+    _remove_readonly_tree(temp_bundle_dir)
+    temp_bundle_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+
+    vectors = np.empty((chunk_count, model.DIM), dtype="<f4")
+    positions = np.empty((chunk_count, 3), dtype="<i4")
+    doc_slices: list[list[object]] = []
+    offset = 0
+    rows = con.execute(
+        "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
+        "ORDER BY sha256, page_no, chunk_id"
+    )
+    for sha, group in groupby(rows, key=lambda row: str(row[0])):
+        start = offset
+        pos_list: list[tuple[int, int, int]] = []
+        vec_blobs: list[bytes] = []
+        for _, page_no, char_start, char_end, blob in group:
+            pos_list.append((int(page_no), int(char_start), int(char_end)))
+            vec_blobs.append(bytes(blob))
+        count = len(pos_list)
+        if count:
+            end = start + count
+            positions[start:end] = np.asarray(pos_list, dtype="<i4")
+            vectors[start:end] = np.frombuffer(b"".join(vec_blobs), dtype="<f4").reshape(
+                count, model.DIM
+            )
+            doc_slices.append([sha, start, end])
+            offset = end
+    if offset != chunk_count:
+        raise ValueError(f"mmap bundle chunk count mismatch: {offset} != {chunk_count}")
+
+    vec_path = temp_bundle_dir / "vectors.npy"
+    pos_path = temp_bundle_dir / "positions.npy"
+    slices_path = temp_bundle_dir / "slices.json"
+    np.save(vec_path, vectors, allow_pickle=False)
+    np.save(pos_path, positions, allow_pickle=False)
+    slices_payload = {
+        "_generated": _GENERATED_HEADER,
+        "schema_version": 1,
+        "identity": identity.sha256,
+        "chunk_count": chunk_count,
+        "dim": model.DIM,
+        "docs": doc_slices,
+    }
+    slices_path.write_text(
+        json.dumps(slices_payload, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+
+    vec_sha, vec_size = _file_sha256_and_size(vec_path)
+    pos_sha, pos_size = _file_sha256_and_size(pos_path)
+    slices_sha, slices_size = _file_sha256_and_size(slices_path)
+
+    for fp in (vec_path, pos_path, slices_path):
+        os.chmod(fp, 0o444)
+    os.chmod(temp_bundle_dir, 0o555)
+    sync_directory(temp_bundle_dir)
+
+    bundle_name = f"{identity.filename.removesuffix('.sqlite3')}.bundle"
+    return {
+        "mmap_bundle_version": MMAP_BUNDLE_VERSION,
+        "mmap_bundle_name": bundle_name,
+        "mmap_vectors_sha256": vec_sha,
+        "mmap_vectors_bytes": str(vec_size),
+        "mmap_positions_sha256": pos_sha,
+        "mmap_positions_bytes": str(pos_size),
+        "mmap_slices_sha256": slices_sha,
+        "mmap_slices_bytes": str(slices_size),
+    }
+
+
 def _create_database(
     temp_path: Path,
     cache_dir: Path,
@@ -211,6 +336,8 @@ def _create_database(
     batch_size: int,
     previous: sqlite3.Connection | None,
     previous_docs: dict[str, str],
+    *,
+    temp_bundle_dir: Path,
 ) -> dict[str, int]:
     chunks = reused_docs = reused_chunks = reuse_rejected_docs = 0
     with closing(sqlite3.connect(temp_path)) as con:
@@ -235,11 +362,17 @@ def _create_database(
                 con.executemany(_INSERT_CHUNK, _embed_batch(batch, embedder))
                 chunks += len(batch)
         con.execute(_CHUNKS_INDEX)
+        bundle_meta = _write_mmap_bundle(con, temp_bundle_dir, identity, chunks)
         metrics = {
             "chunks": chunks, "documents": len(docs), "reused_docs": reused_docs,
             "reused_chunks": reused_chunks, "reuse_rejected_docs": reuse_rejected_docs,
         }
-        meta = {**metrics, "identity": identity.sha256, "model_chunk_identity": identity.model_chunk_sha256}
+        meta = {
+            **metrics,
+            **bundle_meta,
+            "identity": identity.sha256,
+            "model_chunk_identity": identity.model_chunk_sha256,
+        }
         con.executemany("INSERT INTO meta VALUES (?,?)", [(key, str(value)) for key, value in meta.items()])
         con.commit()
     return metrics
@@ -263,10 +396,17 @@ def _acquire_generation_lock(repo_root: Path, base_dir: Path) -> int:
 
 
 def _verify_database(
-    path: Path, cache_dir: Path, counter: TokenCounter, *, published_name: str | None = None,
+    path: Path,
+    cache_dir: Path,
+    counter: TokenCounter,
+    *,
+    published_name: str | None = None,
+    bundle_dir: Path | None = None,
 ) -> tuple[VerificationReport, GenerationStat, str]:
     before = GenerationStat.read(path)
-    report = verify_generation(path, cache_dir, counter, published_name=published_name)
+    report = verify_generation(
+        path, cache_dir, counter, published_name=published_name, bundle_dir=bundle_dir
+    )
     digest = sha256_file(path).removeprefix("sha256:")
     if GenerationStat.read(path) != before:
         raise ValueError("semantic generation changed during verification; retry")
@@ -394,15 +534,33 @@ def build_index(
 
         fd, temp_path = exclusive_temp_path(base_dir / f"build-{os.getpid()}.sqlite3")
         os.close(fd)
+        temp_bundle_dir = base_dir / f".bundle-build-{os.getpid()}"
+        bundle_target = base_dir / path_segment(bundle_dir_path(target).name)
+        old_bundle_backup = base_dir / f".bundle-old-{os.getpid()}"
         try:
             with ExitStack() as previous_files:
                 previous, previous_docs = (None, {}) if clean else _previous_generation(
                     base_dir, identity, previous_files,
                 )
                 metrics = _create_database(
-                    temp_path, cache_dir, stats, docs, identity, embedder, batch_size, previous, previous_docs,
+                    temp_path,
+                    cache_dir,
+                    stats,
+                    docs,
+                    identity,
+                    embedder,
+                    batch_size,
+                    previous,
+                    previous_docs,
+                    temp_bundle_dir=temp_bundle_dir,
                 )
-            report, stat, digest = _verify_database(temp_path, cache_dir, embedder, published_name=target.name)
+            report, stat, digest = _verify_database(
+                temp_path,
+                cache_dir,
+                embedder,
+                published_name=target.name,
+                bundle_dir=temp_bundle_dir,
+            )
             if not report["all_ok"]:
                 raise ValueError(f"new semantic index failed verification: {', '.join(_failed_checks(report))}")
             if cache_stats(cache_dir) != stats:
@@ -411,8 +569,15 @@ def build_index(
                 sync_fd(stream.fileno())
             if GenerationStat.read(temp_path) != stat:
                 raise ValueError("temporary generation changed before publication")
+            # Atomically publish the read-only mmap bundle before publishing SQLite.
+            _remove_readonly_tree(old_bundle_backup)
+            if bundle_target.exists() or bundle_target.is_symlink():
+                os.rename(bundle_target, old_bundle_backup)
+            os.rename(temp_bundle_dir, bundle_target)
+            sync_directory(base_dir)
             os.replace(temp_path, target)
             sync_directory(base_dir)
+            _remove_readonly_tree(old_bundle_backup)
             published = GenerationStat.read(target)
             # Rename may update ctime. The verified inode and other stat fields must survive publication.
             if replace(published, generation_ctime_ns=stat.generation_ctime_ns) != stat:
@@ -420,11 +585,14 @@ def build_index(
             _record_verification(repo_root, target, published, report, digest)
         finally:
             temp_path.unlink(missing_ok=True)
+            _remove_readonly_tree(temp_bundle_dir)
+            _remove_readonly_tree(old_bundle_backup)
 
         for older in generation_files(base_dir):
             if older != target:
                 (base_dir / path_segment(older.name)).unlink(missing_ok=True)
                 (base_dir / path_segment(verification_path(older).name)).unlink(missing_ok=True)
+                _remove_readonly_tree(base_dir / path_segment(bundle_dir_path(older).name))
         return target, {
             **metrics, "identity": identity.sha256,
             "seconds": round(time.perf_counter() - started, 2),

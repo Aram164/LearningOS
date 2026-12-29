@@ -525,6 +525,7 @@ def _writer_on_read(monkeypatch, action, *, call):
 
 def test_replace_between_stat_check_and_matrix_load_is_stale(indexed_world, monkeypatch):
     root = indexed_world
+    monkeypatch.setenv(semantic.DISABLE_MMAP_ENV, "1")
     embedder = HashEmbedder()
     builder.build_index(root, embedder)
     monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
@@ -546,6 +547,7 @@ def test_replace_between_stat_check_and_matrix_load_is_stale(indexed_world, monk
 
 def test_replace_between_matrix_load_and_embedded_pages_is_stale(indexed_world, monkeypatch):
     root = indexed_world
+    monkeypatch.setenv(semantic.DISABLE_MMAP_ENV, "1")
     embedder = HashEmbedder()
     builder.build_index(root, embedder)
     monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
@@ -558,6 +560,31 @@ def test_replace_between_matrix_load_and_embedded_pages_is_stale(indexed_world, 
     assert stale.retrieval_mode == "lexical-fallback"
     assert stale.semantic == {"requested_mode": "hybrid"}
     assert all(hit["channels"] == ["lexical"] for hit in stale.hits)
+
+
+def test_stage1g2_replace_between_open_and_mmap_load_is_stale(indexed_world, monkeypatch):
+    root = indexed_world
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    real_open_bundle = semantic._open_verified_mmap_bundle
+    replaced = False
+
+    def racing_open_bundle(*args, **kwargs):
+        nonlocal replaced
+        if not replaced:
+            replaced = True
+            builder.build_index(root, embedder, force=True)
+        return real_open_bundle(*args, **kwargs)
+
+    monkeypatch.setattr(semantic, "_open_verified_mmap_bundle", racing_open_bundle)
+    semantic._matrix_cache.cache_clear()
+    stale = search.execute_search(root, "expected value", mode="hybrid")
+    assert replaced is True
+    assert stale.semantic_index_status == "stale"
+    assert stale.retrieval_mode == "lexical-fallback"
+    fresh = search.execute_search(root, "expected value", mode="hybrid")
+    assert fresh.semantic_index_status == "current" and fresh.retrieval_mode == "hybrid"
 
 
 def test_prune_while_a_reader_holds_the_opened_generation_is_stale(indexed_world, monkeypatch):
@@ -692,7 +719,12 @@ def test_failed_build_verification_preserves_the_old_generation(cache, monkeypat
     monkeypatch.setattr(builder, "_embed_batch", unnormalized)
     with pytest.raises(ValueError, match="vector_normalized"):
         builder.build_index(cache, HashEmbedder())
-    assert set(first.parent.iterdir()) == {first, sidecar, first.parent / ".build.lock"}
+    assert set(first.parent.iterdir()) == {
+        first,
+        sidecar,
+        semantic.bundle_dir_path(first),
+        first.parent / ".build.lock",
+    }
     assert (first.read_bytes(), sidecar.read_bytes()) == original
 
 
@@ -1104,3 +1136,142 @@ def test_stage1g1_vectorized_dense_pages_exact_tie_breaking_and_parity(tmp_path)
             if row.score > 0.999:
                 assert (row.char_start, row.char_end) == (100, 200)
     assert idx.dense_pages(set(shas), set(), query, k=0) == []
+
+
+def test_stage1g2_atomic_mmap_bundle_integrity_bitflip_symlink_mode_nan_and_rollback(
+    cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full Stage 1G-2 contract: atomic read-only bundle, bit-flip, symlink, mode, NaN, rollback."""
+    import stat as stat_mod
+
+    embedder = HashEmbedder()
+    db_path, _metrics = builder.build_index(cache, embedder)
+    bundle = semantic.bundle_dir_path(db_path)
+    assert bundle.is_dir()
+    assert stat_mod.S_IMODE(bundle.stat().st_mode) == 0o555
+    for fname in ("vectors.npy", "positions.npy", "slices.json"):
+        fp = bundle / fname
+        assert fp.is_file() and not fp.is_symlink()
+        assert stat_mod.S_IMODE(fp.stat().st_mode) == 0o444
+    # slices.json satisfies generated_file_findings (has _generated header).
+    assert generated_file_findings(bundle / "slices.json") == []
+
+    # 1. Full verification passes cleanly and produces bit-identical dense_pages vs SQLite rollback.
+    verified = semantic.verify_mmap_bundle(db_path)
+    assert verified["full_sha256_verified"] is True
+    assert verified["chunks"] == 2
+
+    status, idx = semantic.open_semantic_index(cache)
+    assert status == "current" and idx is not None
+    [query] = embedder.embed(["spaceship competition contestants predict labels"])
+
+    semantic._matrix_cache.cache_clear()
+    mmap_hits = idx.dense_pages({SHA_A, SHA_B}, set(), query)
+    mcache = semantic._matrix_cache(idx.path, idx.generation_stat)
+    assert mcache.using_mmap is True
+
+    monkeypatch.setenv(semantic.DISABLE_MMAP_ENV, "1")
+    semantic._matrix_cache.cache_clear()
+    sqlite_hits = idx.dense_pages({SHA_A, SHA_B}, set(), query)
+    assert semantic._matrix_cache(idx.path, idx.generation_stat).using_mmap is False
+    assert mmap_hits == sqlite_hits
+    monkeypatch.delenv(semantic.DISABLE_MMAP_ENV)
+
+    # 2. ensure_verified_mmap (used by Stage 3 ml_worker) runs full SHA-256 once and pins fds.
+    semantic._matrix_cache.cache_clear()
+    assert idx.ensure_verified_mmap() is True
+    handle = semantic._matrix_cache(idx.path, idx.generation_stat).mmap_handle
+    assert handle is not None and handle.full_sha256_verified is True
+    assert handle.verify_open_fds() is True
+    assert idx.dense_pages({SHA_A, SHA_B}, set(), query) == sqlite_hits
+    handle.close()
+
+    # 3. Bit-flip inside vectors.npy -> caught immediately under full verification & verify_generation.
+    vec_file = bundle / "vectors.npy"
+    orig_vec_bytes = vec_file.read_bytes()
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o600)
+    flipped = bytearray(orig_vec_bytes)
+    flipped[-1] ^= 0x01
+    vec_file.write_bytes(bytes(flipped))
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+
+    with pytest.raises(semantic.MmapBundleError) as flip_exc:
+        semantic.verify_mmap_bundle(db_path)
+    assert flip_exc.value.reason == "sha256_mismatch"
+
+    report = builder.verify_generation(db_path, semantic.text_cache_dir(cache), embedder)
+    assert report["all_ok"] is False
+    assert report["checks"]["mmap_bundle_integrity"]["ok"] is False
+    assert report["checks"]["mmap_bundle_integrity"]["reason"] == "sha256_mismatch"
+
+    # Under LOS_SEMANTIC_MMAP_VERIFY=full, bit-flipped mmap is rejected and falls back cleanly to SQLite.
+    monkeypatch.setenv(semantic.MMAP_VERIFY_ENV, "full")
+    semantic._matrix_cache.cache_clear()
+    fallback_hits = idx.dense_pages({SHA_A, SHA_B}, set(), query)
+    mcache_flip = semantic._matrix_cache(idx.path, idx.generation_stat)
+    assert mcache_flip.using_mmap is False
+    assert mcache_flip.mmap_rejected == "sha256_mismatch"
+    assert fallback_hits == sqlite_hits
+    monkeypatch.delenv(semantic.MMAP_VERIFY_ENV)
+
+    # Restore exact original bytes.
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o600)
+    vec_file.write_bytes(orig_vec_bytes)
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+
+    # 4. Writable mode (0666) rejected immediately.
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o666)
+    os.chmod(bundle, 0o555)
+    semantic._matrix_cache.cache_clear()
+    assert idx.dense_pages({SHA_A, SHA_B}, set(), query) == sqlite_hits
+    assert semantic._matrix_cache(idx.path, idx.generation_stat).mmap_rejected == "writable_mode"
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+
+    # 5. Symlinked vectors.npy rejected immediately.
+    outside_vec = tmp_path / "outside-vectors.npy"
+    outside_vec.write_bytes(orig_vec_bytes)
+    os.chmod(outside_vec, 0o444)
+    os.chmod(bundle, 0o700)
+    vec_file.unlink()
+    vec_file.symlink_to(outside_vec)
+    os.chmod(bundle, 0o555)
+    semantic._matrix_cache.cache_clear()
+    assert idx.dense_pages({SHA_A, SHA_B}, set(), query) == sqlite_hits
+    assert semantic._matrix_cache(idx.path, idx.generation_stat).mmap_rejected == "symlink"
+    os.chmod(bundle, 0o700)
+    vec_file.unlink()
+    vec_file.write_bytes(orig_vec_bytes)
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+
+    # 6. Truncated vectors.npy rejected cleanly and falls back to SQLite.
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o600)
+    vec_file.write_bytes(orig_vec_bytes[:-16])
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+    semantic._matrix_cache.cache_clear()
+    assert idx.dense_pages({SHA_A, SHA_B}, set(), query) == sqlite_hits
+    assert semantic._matrix_cache(idx.path, idx.generation_stat).mmap_rejected == "size_mismatch"
+
+    # 7. NaN injection into vectors.npy (matching byte size) triggers clean fallback even in stat mode.
+    os.chmod(bundle, 0o700)
+    os.chmod(vec_file, 0o600)
+    nan_arr = np.full((2, model.DIM), np.nan, dtype="<f4")
+    np.save(vec_file, nan_arr, allow_pickle=False)
+    os.chmod(vec_file, 0o444)
+    os.chmod(bundle, 0o555)
+    semantic._matrix_cache.cache_clear()
+    nan_fallback = idx.dense_pages({SHA_A, SHA_B}, set(), query)
+    assert nan_fallback == sqlite_hits
+    assert semantic._matrix_cache(idx.path, idx.generation_stat).mmap_rejected == "nonfinite"
+
+    # Cleanup writable perms so pytest tmp_path teardown succeeds smoothly.
+    builder._remove_readonly_tree(bundle)
