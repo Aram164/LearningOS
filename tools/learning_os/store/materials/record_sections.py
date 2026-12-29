@@ -117,6 +117,15 @@ class RecordSection:
     trigger: str | None = None
     page: int | None = None
 
+    @property
+    def section_digest(self) -> str:
+        """Content-addressed digest of one section, independent of position or parent record."""
+        return content_digest_value({
+            "kind": self.kind,
+            "heading": self.heading,
+            "text": self.text,
+        })
+
     def to_dict(self) -> dict[str, object]:
         return {
             "section_id": self.section_id,

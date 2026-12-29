@@ -3401,10 +3401,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     module_filter = req.get("module")
     source_filter = req.get("source")
     material_filter = req.get("material")
-    prepared_eligible = (
-        source_filter is None
-        and not req.get("lecture")
-    )
+    prepared_eligible = not req.get("lecture")
     from learning_os.app.read_session import current_session
     from learning_os.store.material_observations import LiveMaterialObservations
     from learning_os.store.materials.retrieval_state import repo_fingerprint
@@ -3496,14 +3493,18 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
-    if repo is not None and source_filter and source_filter not in repo.sources:
+    sources_known = (
+        tuple(repo.sources) if repo is not None
+        else (prepared_context.sources if prepared_context is not None else None)
+    )
+    if sources_known is not None and source_filter and source_filter not in sources_known:
         complaint = with_suggestions(
-            f"unknown source: {source_filter!r}", source_filter, repo.sources
+            f"unknown source: {source_filter!r}", source_filter, sources_known
         )
         raise NotFound(
             "source",
             source_filter,
-            repo.sources,
+            sources_known,
             message=complaint,
             site=f"{ctx.operation}.unknown-source",
             gateway_message=f"los: {complaint}",

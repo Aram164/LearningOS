@@ -154,9 +154,11 @@ def test_prepared_search_context_parity_spy_and_cache_disabled(
     world: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first = _search(world)
-    # A configured model also creates a distinct vector preparation partition.
-    state_files = [PreparedStateStore(world).state_path]
+    # Per-section prepared files replace monolithic state.json.
+    store = PreparedStateStore(world)
+    state_files = [store.section_path("search_context")]
     assert state_files[0].is_file()
+    assert not store.state_path.exists()
     assert oct(state_files[0].stat().st_mode & 0o777) == "0o600"
     assert state_files[0].parent.stat().st_mode & 0o077 == 0
     # Warm prepared request does not reload the repo, recompute claims/bindings,
@@ -249,14 +251,12 @@ def test_material_only_scope_uses_prepared_context_with_parity(
 def test_prepared_search_invalidation_matrix(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _search(world)
     assert lookup_prepared_search_context(world).context is not None
-    # Note content change invalidates repository snapshot.
+    # Note content change does NOT invalidate PreparedSearchContext (algebraic narrowing).
     note = next((world / "knowledge" / "notes").rglob("*.md"))
     original_note = note.read_bytes()
     note.write_bytes(original_note + b"\nchanged\n")
-    assert lookup_prepared_search_context(world).context is None
-    note.write_bytes(original_note)
-    _search(world)
     assert lookup_prepared_search_context(world).context is not None
+    note.write_bytes(original_note)
     # Source registry edit invalidates the fingerprint.
     sources_file = world / "sources" / "sources.yaml"
     original_sources = sources_file.read_bytes()
@@ -264,37 +264,48 @@ def test_prepared_search_invalidation_matrix(world: Path, monkeypatch: pytest.Mo
     assert lookup_prepared_search_context(world).context is None
     sources_file.write_bytes(original_sources)
     _search(world)
+    # Concept registry edit invalidates the fingerprint.
+    concepts_file = world / "knowledge" / "concepts.yaml"
+    original_concepts = concepts_file.read_bytes()
+    concepts_file.write_bytes(original_concepts + b"\n# changed\n")
+    assert lookup_prepared_search_context(world).context is None
+    concepts_file.write_bytes(original_concepts)
+    _search(world)
     # Model/encoder policy change.
     original_policy = retrieval_state.model_policy_fingerprint()
     monkeypatch.setattr(retrieval_state, "model_policy_fingerprint", lambda: "changed-policy")
     assert lookup_prepared_search_context(world).context is None
     monkeypatch.setattr(retrieval_state, "model_policy_fingerprint", lambda: original_policy)
     _search(world)
-    # Schema/record-representation version change.
+    # Schema/record-representation/builder version changes.
     original_rep = retrieval_state.RECORD_REPRESENTATION_VERSION
     monkeypatch.setattr(retrieval_state, "RECORD_REPRESENTATION_VERSION", original_rep + 1)
     assert lookup_prepared_search_context(world).context is None
     monkeypatch.setattr(retrieval_state, "RECORD_REPRESENTATION_VERSION", original_rep)
     _search(world)
+    original_builder = retrieval_state.SEARCH_CONTEXT_BUILDER_VERSION
+    monkeypatch.setattr(retrieval_state, "SEARCH_CONTEXT_BUILDER_VERSION", original_builder + 1)
+    assert lookup_prepared_search_context(world).context is None
+    monkeypatch.setattr(retrieval_state, "SEARCH_CONTEXT_BUILDER_VERSION", original_builder)
+    _search(world)
     # Profile/authorization isolation.
     other_profile = lookup_prepared_search_context(world, profile="research")
     assert other_profile.context is None
-    # Semantic generation stat change.
+    # Semantic generation stat change does NOT invalidate search_context.
     gen_dir = world / "generated" / "material-semantic"
     gen_dir.mkdir(parents=True, exist_ok=True)
     gen_file = gen_dir / "vec-e5small-614241f6-fixture.sqlite3"
     gen_file.write_bytes(b"generation")
-    assert lookup_prepared_search_context(world).context is None
+    assert lookup_prepared_search_context(world).context is not None
     gen_file.unlink()
-    _search(world)
-    # T4 link-index build change.
+    # T4 link-index build change does NOT invalidate search_context.
     ref_path = world / "generated" / "material-search" / "references.sqlite3"
     con = sqlite3.connect(str(ref_path))
     con.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', '1')")
     con.commit()
     con.close()
-    assert lookup_prepared_search_context(world).context is None
+    assert lookup_prepared_search_context(world).context is not None
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
@@ -333,11 +344,14 @@ def test_prepared_card_read_and_batch_parity_spy(
     assert fresh_single == first_single
     assert fresh_batch == first_batch
     monkeypatch.delenv("LOS_NO_PREPARED_STATE")
-    # Prepared state is owner-only and the prose-free reading index carries no paraphrase.
-    prepared_files = list((store_root(world) / "derived" / "prepared").rglob("state.json"))
+    # Prepared state is owner-only per-section and carries no paraphrase.
+    prepared_files = list(
+        (store_root(world) / "derived" / "prepared").rglob("section-reading_index.json")
+    )
     assert prepared_files
+    assert not list((store_root(world) / "derived" / "prepared").rglob("state.json"))
     payload = json.loads(prepared_files[0].read_text(encoding="utf-8"))
-    reading_section = payload["sections"]["reading_index"]["data"]
+    reading_section = payload["envelope"]["data"]
     assert "Restates the result" not in json.dumps(reading_section)
     assert "first claim" not in json.dumps(reading_section)
 
@@ -526,21 +540,31 @@ def test_prepared_reading_index_corrupt_payload_never_causes_false_absence(
     handles = _save_cards(world)
     card_a = handles[0]
     authoritative = _card_read(world, card_a)
-    state_file = next(
-        (store_root(world) / "derived" / "prepared").rglob("state.json")
+    reading_file = next(
+        (store_root(world) / "derived" / "prepared").rglob("section-reading_index.json")
     )
-    original = json.loads(state_file.read_text(encoding="utf-8"))
+    concepts_file = next(
+        (store_root(world) / "derived" / "prepared").rglob("section-concepts.json")
+    )
+    original_reading = json.loads(reading_file.read_text(encoding="utf-8"))
+    original_concepts = json.loads(concepts_file.read_text(encoding="utf-8"))
 
-    def write_state(mutator) -> None:
-        payload = json.loads(json.dumps(original))
+    def write_reading(mutator) -> None:
+        payload = json.loads(json.dumps(original_reading))
         mutator(payload)
-        state_file.write_text(json.dumps(payload), encoding="utf-8")
-        os.chmod(state_file, 0o600)
+        reading_file.write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(reading_file, 0o600)
+
+    def write_concepts(mutator) -> None:
+        payload = json.loads(json.dumps(original_concepts))
+        mutator(payload)
+        concepts_file.write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(concepts_file, 0o600)
 
     # Replacing the prepared card list with [] (valid JSON) must not cause a
     # false absence: the integrity binding rejects it and the handler rebuilds.
-    write_state(
-        lambda p: p["sections"]["reading_index"]["data"].__setitem__("cards", [])
+    write_reading(
+        lambda p: p["envelope"]["data"].__setitem__("cards", [])
     )
     assert ReadingStore(world).card(card_a) is not None
     monkeypatch.setattr("learning_os.store.loading.load_repo",
@@ -549,19 +573,19 @@ def test_prepared_reading_index_corrupt_payload_never_causes_false_absence(
     monkeypatch.undo()
 
     # Missing/non-list concept ids are rebuilt, never treated as empty knowledge.
-    write_state(
-        lambda p: p["sections"]["concepts"]["data"].__setitem__("ids", "bad")
+    write_concepts(
+        lambda p: p["envelope"]["data"].__setitem__("ids", "bad")
     )
     assert _card_read(world, card_a) == authoritative
 
     # Wrong envelope schema version / digest / unexpected keys are cache misses.
     for mutation in (
-        lambda p: p["sections"]["reading_index"].__setitem__("schema_version", 99),
-        lambda p: p["sections"]["reading_index"].__setitem__("data_digest", "0" * 64),
-        lambda p: p["sections"]["reading_index"].__setitem__("extra", 1),
-        lambda p: p["sections"]["reading_index"]["data"].__setitem__("schema", 2),
+        lambda p: p["envelope"].__setitem__("schema_version", 99),
+        lambda p: p["envelope"].__setitem__("data_digest", "0" * 64),
+        lambda p: p["envelope"].__setitem__("extra", 1),
+        lambda p: p["envelope"]["data"].__setitem__("schema", 2),
     ):
-        write_state(mutation)
+        write_reading(mutation)
         assert _card_read(world, card_a) == authoritative
 
     # A *validly enveloped* but stale/empty prepared payload (e.g. crafted via
@@ -605,13 +629,13 @@ def test_prepared_batch_read_corruption_and_ambiguity_parity(
         for path in cards.rglob("v*.json") if path.parent.name.startswith("p")
     })
     first_batch = _cards_read(world, all_handles)
-    state_file = next(
-        (store_root(world) / "derived" / "prepared").rglob("state.json")
+    reading_file = next(
+        (store_root(world) / "derived" / "prepared").rglob("section-reading_index.json")
     )
-    payload = json.loads(state_file.read_text(encoding="utf-8"))
-    payload["sections"]["reading_index"]["data"]["cards"] = []
-    state_file.write_text(json.dumps(payload), encoding="utf-8")
-    os.chmod(state_file, 0o600)
+    payload = json.loads(reading_file.read_text(encoding="utf-8"))
+    payload["envelope"]["data"]["cards"] = []
+    reading_file.write_text(json.dumps(payload), encoding="utf-8")
+    os.chmod(reading_file, 0o600)
     assert _cards_read(world, all_handles) == first_batch
     monkeypatch.undo()
     assert _cards_read(world, all_handles) == first_batch
@@ -960,8 +984,9 @@ def test_prepared_state_store_bounds_short_writes_and_partial_files(
     huge = {"ids": ["concept-" + "x" * 2000]}
     with pytest.raises(rs.PreparedStateError):
         store.put_section("concepts", "fp", huge)
-    store.state_path.write_bytes(b"{" + b" " * 4096 + b"}")
-    os.chmod(store.state_path, 0o600)
+    concepts_file = store.section_path("concepts")
+    concepts_file.write_bytes(b"{" + b" " * 4096 + b"}")
+    os.chmod(concepts_file, 0o600)
     assert store.load() is None
     monkeypatch.setattr(rs, "MAX_PREPARED_STATE_BYTES", 8 * 1024 * 1024)
     # Prose-bearing or malformed record payloads violate the contract.
@@ -986,15 +1011,16 @@ def test_prepared_state_store_bounds_short_writes_and_partial_files(
             "vector_keys": {"card:x": ["not-a-key"]},
             "reused_records": [],
         })
-    # Lock/state symlink or wrong mode is refused (never served).
+    # Lock/section symlink or wrong mode is refused (never served).
     os.chmod(store.lock_path, 0o644)
     with pytest.raises(rs.PreparedStatePermissionError):
         with store.lock():
             pass
     os.chmod(store.lock_path, 0o600)
-    os.chmod(store.state_path, 0o644)
+    store.put_section("concepts", "fp", concepts)
+    os.chmod(concepts_file, 0o644)
     assert store.load() is None
-    os.chmod(store.state_path, 0o600)
+    os.chmod(concepts_file, 0o600)
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
@@ -1314,3 +1340,660 @@ def test_prepared_binding_entries_do_not_follow_cached_links(tmp_path, monkeypat
     for path in ("../other", "alias/book.pdf", "/absolute", "sub/../book.pdf"):
         assert not pins.renew_bindings({**entries, path: None})
     assert not pins.renew_bindings(None)
+
+
+# ------------------------------------------------------- Stage 2 tests (2A/2B/2C)
+
+
+def _deterministic_embedder():
+    import numpy as np
+
+    class DeterministicEmbedder:
+        def __init__(self) -> None:
+            self.rows = 0
+            self.texts: list[str] = []
+
+        def embed(self, texts, *, max_len=None):
+            self.rows += len(texts)
+            self.texts.extend(texts)
+            out = []
+            for text in texts:
+                digest = hashlib.sha256(f"{max_len}:{text}".encode()).digest()
+                data = (digest * (384 // len(digest) + 1))[:384]
+                vec = np.frombuffer(data, dtype=np.uint8).astype(np.float32) / 255.0
+                norm = float(np.linalg.norm(vec))
+                out.append(vec / max(norm, 1e-12))
+            return np.stack(out)
+
+    return DeterministicEmbedder()
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage2a_shared_canonical_canary_non_interference_and_cross_partition_reuse(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Private canary non-interference + public->study cross-partition canonical reuse."""
+    from learning_os.derive.search.t1_ranking import rank_records
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials import semantic_runtime
+    from learning_os.store.materials.embedding_cache import (
+        SharedCanonicalCache,
+        embedding_key,
+    )
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(world)
+    docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    sha = next(iter(reader.docs))
+    material = reader.docs[sha].material
+    reader.close()
+
+    # 1. Public search embeds canonical records into shared-canonical and NEVER creates private DB.
+    fake_pub = _deterministic_embedder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _d: fake_pub)
+    semantic_runtime.clear_embedding_cache()
+    repo = load_repo(world)
+    pub_outcome = rank_records(repo, docs, "Chebyshev", study=False, hybrid=True, limit=4)
+    assert fake_pub.rows > 0
+
+    emb_root = store_root(world) / "derived" / "embeddings"
+    shared_cache = SharedCanonicalCache(world)
+    assert shared_cache.db_path.is_file()
+    # Public search must NOT have created any non-shared private partition.
+    non_shared_dbs = [
+        p for p in emb_root.rglob("vectors.sqlite3")
+        if p != shared_cache.db_path
+    ]
+    assert non_shared_dbs == []
+
+    def _dump_shared_rows() -> list[tuple[str, str, int, str, bytes]]:
+        con = sqlite3.connect(f"file:{shared_cache.db_path}?mode=ro", uri=True)
+        try:
+            return list(
+                con.execute(
+                    "SELECT key, policy, dim, dtype, vector FROM vectors ORDER BY key"
+                ).fetchall()
+            )
+        finally:
+            con.close()
+
+    rows_without_cards = _dump_shared_rows()
+    assert len(rows_without_cards) > 0
+
+    # 2. Plant private cards with unique canary prose AND session log, run confined study search.
+    canary = "PRIVATE_CANARY_9f3c7e2b_NON_INTERFERENCE"
+    session_id = "aaaaaaaa-1111-4111-8111-111111111111"
+    store = ReadingStore(world)
+    with store.locked():
+        opened = store.admit(session_id, [Read(sha, material, 1, 1, "c" * 64)]).opened
+        store.save(session_id, str(opened[0]["entry"]), {
+            "paraphrase": f"{canary} paraphrase body text.",
+            "kinds": ["statement"],
+            "pointers": [{"page": 1, "kind": "statement", "label": f"{canary} pointer"}],
+            "concepts": [],
+            "when_useful": f"{canary} trigger field.",
+        })
+    sessions_dir = store_root(world) / "sessions"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    (sessions_dir / f"{session_id}.json").write_text(
+        json.dumps({"session": session_id, "note": canary}), encoding="utf-8",
+    )
+
+    monkeypatch.setenv("LOS_SESSION_ID", session_id)
+    fake_study = _deterministic_embedder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _d: fake_study)
+    semantic_runtime.clear_embedding_cache()
+    study_outcome = rank_records(repo, docs, "Chebyshev", study=True, hybrid=True, limit=4)
+    assert study_outcome.dense_used
+
+    # Only private card sections + 1 query were embedded (100% canonical reuse!).
+    passage_texts = [t for t in fake_study.texts if t.startswith("passage: ")]
+    assert len(passage_texts) == 3  # paraphrase + pointers + when_useful
+    assert all(canary in t for t in passage_texts)
+
+    # Exact bit-for-bit non-interference on shared-canonical!
+    rows_with_cards = _dump_shared_rows()
+    assert rows_with_cards == rows_without_cards
+    shared_keys = {row[0] for row in rows_with_cards}
+    assert canary.encode("utf-8") not in shared_cache.db_path.read_bytes()
+
+    # Zero keys in shared-canonical match any private card text digest.
+    from dataclasses import replace as _replace
+
+    from learning_os.store.materials.embedding_cache import default_identity
+
+    doc_id = _replace(default_identity(), max_tokens=320)
+    for t in passage_texts:
+        for fake_kind in ("card", "note"):
+            k = embedding_key(
+                doc_id, field=f"record:{fake_kind}:body",
+                record_digest=hashlib.sha256(t.encode()).hexdigest(),
+                chunk="part:0", text=t,
+            )
+            assert k not in shared_keys
+
+    # Also verify exact parity with LOS_NO_CACHE=1.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    semantic_runtime.clear_embedding_cache()
+    cold_pub = rank_records(repo, docs, "Chebyshev", study=False, hybrid=True, limit=4)
+    cold_study = rank_records(repo, docs, "Chebyshev", study=True, hybrid=True, limit=4)
+    assert cold_pub.leads == pub_outcome.leads
+    assert cold_study.leads == study_outcome.leads
+    semantic_runtime.clear_embedding_cache()
+
+
+def test_stage2a_forged_provenance_rejected_fail_closed(tmp_path: Path) -> None:
+    """SharedCanonicalCache refuses missing, private, symlink, card, or unauthorized inputs."""
+    from learning_os.store.materials.embedding_cache import (
+        CanonicalEmbeddingItem,
+        CanonicalInputProvenance,
+        EmbeddingCachePermissionError,
+        EmbeddingItem,
+        ProvenanceFile,
+        SharedCanonicalCache,
+        embed_canonical_items,
+    )
+
+    core = tmp_path / "LearningOS" / "repository"
+    notes_dir = core / "knowledge" / "notes"
+    notes_dir.mkdir(parents=True)
+    note_file = notes_dir / "note-ok.md"
+    note_file.write_text("# OK\nBody\n", encoding="utf-8")
+    note_sha = hashlib.sha256(note_file.read_bytes()).hexdigest()
+
+    rm = tmp_path / "LearningOS" / "reading-memory"
+    rm.mkdir(mode=0o700)
+    private_card = rm / "cards" / ("a" * 64) / "p1-1" / "v1.json"
+    private_card.parent.mkdir(parents=True)
+    private_card.write_text('{"card":"secret"}', encoding="utf-8")
+    priv_sha = hashlib.sha256(private_card.read_bytes()).hexdigest()
+
+    symlink_escape = notes_dir / "evil-link.md"
+    symlink_escape.symlink_to(private_card)
+
+    outside_file = tmp_path / "outside.txt"
+    outside_file.write_text("outside", encoding="utf-8")
+    outside_sha = hashlib.sha256(outside_file.read_bytes()).hexdigest()
+
+    cache = SharedCanonicalCache(core)
+    embedder = _deterministic_embedder()
+    valid_item = EmbeddingItem(
+        text="passage: ok", field="record:note:body",
+        record_digest="a" * 64, chunk="part:0",
+    )
+
+    # Unauthorized scope rejected immediately.
+    with pytest.raises(EmbeddingCachePermissionError):
+        SharedCanonicalCache(core, authorization="untrusted-scope")
+
+    bad_provenances: list[object] = [
+        None,
+        # Points inside reading-memory
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=None, files=(ProvenanceFile(str(private_card.resolve()), priv_sha),),
+        ),
+        # Symlink inside core_root pointing to reading-memory
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=None, files=(ProvenanceFile(str(symlink_escape), priv_sha),),
+        ),
+        # File outside canonical roots
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=None, files=(ProvenanceFile(str(outside_file.resolve()), outside_sha),),
+        ),
+        # Private card handle forged as record_kind="note"
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note",
+            record_id=f"card-{'a' * 16}-p1-1",
+            version=None, files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+        ),
+        # record_kind="card"
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="card", record_id="note-ok",
+            version=None, files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+        ),
+        # Non-None version
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=1, files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+        ),
+        # Empty files
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=None, files=(),
+        ),
+        # Concept provenance outside knowledge/concepts*
+        CanonicalInputProvenance(
+            core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+            version=None,
+            files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+            concept_files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+        ),
+    ]
+    for bad in bad_provenances:
+        with pytest.raises(EmbeddingCachePermissionError):
+            embed_canonical_items(
+                embedder,
+                [CanonicalEmbeddingItem(item=valid_item, provenance=bad)],  # type: ignore[arg-type]
+                core_root=core,
+                persistent_cache=cache,
+            )
+
+    # Card field name rejected even with valid file provenance.
+    good_prov = CanonicalInputProvenance(
+        core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+        version=None, files=(ProvenanceFile(str(note_file.resolve()), note_sha),),
+    )
+    card_field_item = EmbeddingItem(
+        text="passage: ok", field="record:card:body",
+        record_digest="a" * 64, chunk="part:0",
+    )
+    with pytest.raises(EmbeddingCachePermissionError):
+        embed_canonical_items(
+            embedder,
+            [CanonicalEmbeddingItem(item=card_field_item, provenance=good_prov)],
+            core_root=core,
+            persistent_cache=cache,
+        )
+
+    # Positive control: valid provenance succeeds.
+    ok_outcome = embed_canonical_items(
+        embedder,
+        [CanonicalEmbeddingItem(item=valid_item, provenance=good_prov)],
+        core_root=core,
+        persistent_cache=cache,
+    )
+    assert ok_outcome.embedded_rows == 1
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage2b_section_granular_reembed_counts_and_cold_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Section-granular keys eliminate 3x-15x amplification with 100% cold parity."""
+    import numpy as np
+
+    from learning_os.derive.search.t1_ranking import (
+        _record_documents,
+        build_canonical_records,
+    )
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials.retrieval_state import (
+        prepare_canonical_records,
+        prepare_private_card_records,
+    )
+    from learning_os.store.materials.search_index import open_index
+
+    # Add a 14-heading (15-section with header) note referencing concept-variance.
+    notes_dir = world / "knowledge" / "notes"
+    filler = (
+        "Detailed mathematical exposition covering probability spaces, measurable "
+        "functions, finite second moments, tail probabilities, and Chebyshev bounds "
+        "with concrete numerical examples and explicit domain conditions. "
+    )
+    section_blocks = [
+        f"## Section {i}\n\nUnique paragraph content for section number {i}. {filler}\n"
+        for i in range(1, 15)
+    ]
+    big_note = notes_dir / "note-fifteen.md"
+    big_note.write_text(
+        "---\nid: note-fifteen\ntitle: Fifteen Section Note\nconcepts:\n  - concept-variance\n---\n\n"
+        + "\n".join(section_blocks),
+        encoding="utf-8",
+    )
+
+    reader = open_index(world)
+    docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    reader.close()
+
+    def _run_canonical(embedder, *, no_cache: bool = False):
+        repo = load_repo(world)
+        recs = build_canonical_records(repo, docs)
+        doc_map = _record_documents(recs)
+        provs = {r.id: r.provenance for r in recs}
+        assert all(p is not None for p in provs.values())
+        return prepare_canonical_records(
+            world, embedder, records=doc_map, provenances=provs,  # type: ignore[arg-type]
+            text_prefix="passage: ", no_cache=no_cache,
+        )
+
+    # Cold populate.
+    clear_embedding_cache()
+    cold = _run_canonical(_deterministic_embedder())
+    assert cold.embedded_rows == cold.total_items > 15
+    assert len(cold.records["note-fifteen"].sections) == 15
+
+    # 1. Edit 1 body section of 15-section note -> ONLY 1 re-embed!
+    edited_blocks = list(section_blocks)
+    edited_blocks[6] = (
+        f"## Section 7\n\nEdited sentence inside section seven only. {filler}\n"
+    )
+    big_note.write_text(
+        "---\nid: note-fifteen\ntitle: Fifteen Section Note\nconcepts:\n  - concept-variance\n---\n\n"
+        + "\n".join(edited_blocks),
+        encoding="utf-8",
+    )
+    clear_embedding_cache()
+    after_edit = _run_canonical(_deterministic_embedder())
+    assert after_edit.embedded_rows == 1
+    cold_edit = _run_canonical(_deterministic_embedder(), no_cache=True)
+    assert np.array_equal(after_edit.vectors, cold_edit.vectors)
+
+    # 2. Prepend a new section to 15-section note -> ONLY 1 re-embed (no positional cascade!).
+    prepended_blocks = [
+        f"## Section 0\n\nBrand new prepended opening section. {filler}\n",
+        *edited_blocks,
+    ]
+    big_note.write_text(
+        "---\nid: note-fifteen\ntitle: Fifteen Section Note\nconcepts:\n  - concept-variance\n---\n\n"
+        + "\n".join(prepended_blocks),
+        encoding="utf-8",
+    )
+    clear_embedding_cache()
+    after_prepend = _run_canonical(_deterministic_embedder())
+    assert after_prepend.embedded_rows == 1
+    cold_prepend = _run_canonical(_deterministic_embedder(), no_cache=True)
+    assert np.array_equal(after_prepend.vectors, cold_prepend.vectors)
+
+    # 3. Concept alias edit -> 0 re-embeds; concept label edit -> ONLY header sections!
+    concepts_path = world / "knowledge" / "concepts.yaml"
+    concepts_doc = yaml.safe_load(concepts_path.read_text(encoding="utf-8"))
+    for c in concepts_doc.get("concepts", []):
+        if c.get("id") == "concept-variance":
+            c.setdefault("aliases", []).append("Varianz-Secondary-Alias")
+    concepts_path.write_text(yaml.safe_dump(concepts_doc, sort_keys=False), encoding="utf-8")
+    clear_embedding_cache()
+    after_alias = _run_canonical(_deterministic_embedder())
+    assert after_alias.embedded_rows == 0
+
+    for c in concepts_doc.get("concepts", []):
+        if c.get("id") == "concept-variance":
+            c["label"] = "Variance Renamed Label"
+    concepts_path.write_text(yaml.safe_dump(concepts_doc, sort_keys=False), encoding="utf-8")
+    clear_embedding_cache()
+    after_label = _run_canonical(_deterministic_embedder())
+    repo_now = load_repo(world)
+    referencing = [
+        r for r in build_canonical_records(repo_now, docs)
+        if "concept-variance" in r.concepts
+    ]
+    # Exactly 1 header section per referencing note, never all body sections!
+    assert after_label.embedded_rows == len(referencing)
+    assert after_label.embedded_rows < sum(len(r.sections) for r in referencing)
+    cold_label = _run_canonical(_deterministic_embedder(), no_cache=True)
+    assert np.array_equal(after_label.vectors, cold_label.vectors)
+
+    # 4. Private card revision editing ONLY paraphrase -> 1 re-embed (pointers & trigger cached!).
+    handles = _save_cards(world)
+    _card_a, entry_b, session_b = handles
+    store = ReadingStore(world)
+    v1_cards = {
+        f"card:{r['card']}": record_sections.card_record(r)
+        for r in store.all_cards()
+    }
+    clear_embedding_cache()
+    first_cards = prepare_private_card_records(
+        world, _deterministic_embedder(), records=v1_cards, text_prefix="passage: ",
+    )
+    assert first_cards.embedded_rows == first_cards.total_items
+    store.save(session_b, entry_b, {
+        "paraphrase": "Revised paraphrase ONLY while pointers and trigger stay identical.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 2, "kind": "statement", "label": "first claim"}],
+        "concepts": ["concept-variance"],
+        "when_useful": "Use when a tail bound is needed from variance.",
+    }, now=dt.datetime(2026, 11, 14, 10, 0, tzinfo=dt.UTC))
+    v2_cards = {
+        f"card:{r['card']}": record_sections.card_record(r)
+        for r in store.all_cards()
+    }
+    clear_embedding_cache()
+    revised_cards = prepare_private_card_records(
+        world, _deterministic_embedder(), records=v2_cards, text_prefix="passage: ",
+    )
+    assert revised_cards.embedded_rows == 1
+    cold_cards = prepare_private_card_records(
+        world, _deterministic_embedder(), records=v2_cards, text_prefix="passage: ", no_cache=True,
+    )
+    assert np.array_equal(revised_cards.vectors, cold_cards.vectors)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage2c_algebraic_search_context_mutations_and_file_open_audit(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every true dependency (including absent roots & .flat) invalidates; non-deps do not."""
+    import builtins
+
+    from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
+
+    from learning_os.derive.material_synthesis import synthesis_destination
+    from learning_os.store.loading import load_retrieval_pages
+    from learning_os.store.materials.retrieval_state import (
+        build_search_context_data,
+        search_context_inputs_fingerprint,
+    )
+    from learning_os.store.materials.search_index import open_index
+
+    _sliced_unit(world, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    dossier_path = synthesis_destination(world, "unit-demo-l01")
+    dossier_path.write_text(
+        yaml.safe_dump(_valid_dossier(world, "route-demo-book", "lecture-01.pdf")),
+        encoding="utf-8",
+    )
+    _refresh_world(world)
+    _search(world)
+    assert lookup_prepared_search_context(world).context is not None
+    fp_base = search_context_inputs_fingerprint(world)
+    assert fp_base is not None
+
+    # Non-dependency: editing approved dossier material-synthesis.yaml keeps sc_hit=True!
+    orig_dossier = dossier_path.read_bytes()
+    dossier_path.write_bytes(orig_dossier + b"\n# dossier comment\n")
+    assert search_context_inputs_fingerprint(world) == fp_base
+    assert lookup_prepared_search_context(world).context is not None
+    dossier_path.write_bytes(orig_dossier)
+
+    # Dependency 1: creating a previously absent partitioned concept dir & file invalidates!
+    concepts_dir = world / "knowledge" / "concepts"
+    assert not concepts_dir.exists()
+    concepts_dir.mkdir()
+    fp_empty_dir = search_context_inputs_fingerprint(world)
+    assert fp_empty_dir != fp_base
+    extra_concept = concepts_dir / "extra.yaml"
+    extra_concept.write_text("concepts: []\n", encoding="utf-8")
+    fp_with_file = search_context_inputs_fingerprint(world)
+    assert fp_with_file != fp_empty_dir
+    assert lookup_prepared_search_context(world).context is None
+    shutil.rmtree(concepts_dir)
+    assert search_context_inputs_fingerprint(world) == fp_base
+
+    # Dependency 2: creating a previously absent conditional curriculum root invalidates!
+    for cond_rel in ("curriculum/units", "curriculum/study-maps"):
+        cond_dir = world / cond_rel
+        assert not cond_dir.exists()
+        cond_dir.mkdir(parents=True)
+        assert search_context_inputs_fingerprint(world) != fp_base
+        assert lookup_prepared_search_context(world).context is None
+        cond_dir.rmdir()
+        assert search_context_inputs_fingerprint(world) == fp_base
+
+    # Dependency 3: editing curriculum module/source-map/unit/study-map invalidates!
+    study_map = dossier_path.parent / "study-map.yaml"
+    orig_study_map = study_map.read_bytes() if study_map.exists() else None
+    study_map.write_text("id: sm-temp\nstages: []\n", encoding="utf-8")
+    assert search_context_inputs_fingerprint(world) != fp_base
+    assert lookup_prepared_search_context(world).context is None
+    if orig_study_map is not None:
+        study_map.write_bytes(orig_study_map)
+    else:
+        study_map.unlink()
+    assert search_context_inputs_fingerprint(world) == fp_base
+
+    # Dependency 4: creating a previously absent sources/registry file invalidates!
+    reg_dir = world / "sources" / "registry"
+    reg_dir.mkdir(exist_ok=True)
+    extra_src = reg_dir / "extra.yaml"
+    extra_src.write_text("sources: []\n", encoding="utf-8")
+    assert search_context_inputs_fingerprint(world) != fp_base
+    extra_src.unlink()
+    reg_dir.rmdir()
+    assert search_context_inputs_fingerprint(world) == fp_base
+
+    # Dependency 5: runtime file-open audit during load_retrieval_pages + build_search_context_data.
+    opened_in_core: set[str] = set()
+    real_open = builtins.open
+    resolved_core = world.resolve()
+
+    def auditing_open(file, *args, **kwargs):
+        try:
+            p = Path(file).resolve()
+            if p.is_relative_to(resolved_core):
+                opened_in_core.add(p.relative_to(resolved_core).as_posix())
+        except (TypeError, OSError, ValueError):
+            pass
+        return real_open(file, *args, **kwargs)
+
+    from learning_os.store import digests
+
+    digests.clear()
+    reader = open_index(world)
+    try:
+        monkeypatch.setattr(builtins, "open", auditing_open)
+        repo_pages = load_retrieval_pages(world)
+        build_search_context_data(repo_pages, reader)
+    finally:
+        monkeypatch.undo()
+        reader.close()
+
+    allowed_prefixes = (
+        "knowledge/concepts.yaml",
+        "knowledge/concepts/",
+        "sources/",
+        "curriculum/modules/",
+        "curriculum/units/",
+        "curriculum/study-maps/",
+        "generated/",
+    )
+    unmodeled = [
+        rel for rel in sorted(opened_in_core)
+        if not any(rel == pref or rel.startswith(pref) for pref in allowed_prefixes)
+    ]
+    assert unmodeled == [], f"unmodeled core files opened during search_context build: {unmodeled}"
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage2c_source_filter_uses_prepared_context_with_exact_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--source uses PreparedSearchContext (0 load_repo) with byte-for-byte parity."""
+    from learning_os.store.loading import count_repo_loads
+
+    # Point source-demo-book at its folder so --source matches Chebyshev hits too,
+    # and verify exact parity for BOTH matching and non-matching --source queries.
+    sources_path = world / "sources" / "sources.yaml"
+    sources_doc = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    sources_doc["sources"][0]["material"] = "material://source-demo-book"
+    sources_path.write_text(yaml.safe_dump(sources_doc, sort_keys=False), encoding="utf-8")
+
+    target_source = "source-demo-book"
+    first = _search(world, source=target_source, pages_only=True)
+    assert first["status"] == "ok"
+    assert first["hits"]
+    assert first["scope"]["source_id"] == target_source
+    assert first["scope"]["state"] == "indexed"
+
+    # Warm --source hits prepared context without calling load_repo.
+    monkeypatch.setattr(
+        "learning_os.store.loading.load_repo",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")),
+    )
+    with count_repo_loads() as loads:
+        warm = _search(world, source=target_source, pages_only=True)
+    assert loads[0] == 0
+    assert warm == first
+
+    # Exact parity against LOS_NO_PREPARED_STATE=1 for both --json and --text.
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    uncached = _search(world, source=target_source, pages_only=True)
+    assert uncached == first
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_search
+
+    def _text_source(no_prepared: bool) -> dict[str, object]:
+        if no_prepared:
+            monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+        else:
+            monkeypatch.delenv("LOS_NO_PREPARED_STATE", raising=False)
+        ctx = OpContext(root=world, operation="material.search", channel="operator",
+                        invocation="query", gateway=None)
+        res = material_search(ctx, {
+            "query": "Chebyshev", "limit": 5, "source": target_source,
+            "reply": "text", "pages_only": True,
+        })
+        return dict(res.text_view or {})
+
+    assert _text_source(False) == _text_source(True)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage2c_discovery_and_memory_explore_split_zero_thrashing(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Alternating study discovery and --explore memory causes 0 section rewrites."""
+    from learning_os.derive.search.t1_ranking import rank_records
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials import semantic_runtime
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(world)
+    docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    sha = next(iter(reader.docs))
+    material = reader.docs[sha].material
+    reader.close()
+
+    session_id = "aaaaaaaa-1111-4111-8111-111111111111"
+    store = ReadingStore(world)
+    with store.locked():
+        opened = store.admit(session_id, [Read(sha, material, 1, 1, "c" * 64)]).opened
+        store.save(session_id, str(opened[0]["entry"]), {
+            "paraphrase": "Chebyshev variance bound card paraphrase.",
+            "kinds": ["statement"],
+            "pointers": [{"page": 1, "kind": "statement", "label": "bound"}],
+            "concepts": [],
+        })
+
+    fake = _deterministic_embedder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _d: fake)
+    semantic_runtime.clear_embedding_cache()
+    repo = load_repo(world)
+    rows = store.all_cards()
+
+    # Warm both discovery (canonical + private) and --explore memory (cards_only).
+    rank_records(repo, docs, "Chebyshev", study=True, card_rows=rows, hybrid=True)
+    rank_records(repo, docs, "Chebyshev", study=True, cards_only=True, card_rows=rows, hybrid=True)
+
+    prepared_root = store_root(world) / "derived" / "prepared"
+    assert not list(prepared_root.rglob("state.json"))
+    assert list(prepared_root.rglob("section-records_canonical.json"))
+    assert list(prepared_root.rglob("section-records.json"))
+    assert list(prepared_root.rglob("section-records_memory.json"))
+
+    # Now count put_section writes while alternating discovery <-> memory explore!
+    writes: list[str] = []
+    orig_put = PreparedStateStore.put_section
+
+    def counting_put(self, name, fingerprint, data):
+        writes.append(name)
+        return orig_put(self, name, fingerprint, data)
+
+    monkeypatch.setattr(PreparedStateStore, "put_section", counting_put)
+    for _ in range(3):
+        rank_records(repo, docs, "Chebyshev", study=True, card_rows=rows, hybrid=True)
+        rank_records(repo, docs, "Chebyshev", study=True, cards_only=True, card_rows=rows, hybrid=True)
+    assert writes == []
+    semantic_runtime.clear_embedding_cache()

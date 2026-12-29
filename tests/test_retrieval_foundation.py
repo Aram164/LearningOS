@@ -280,12 +280,15 @@ def test_prepared_state_store_is_owner_only_partitioned_and_atomic(
     assert store.get_section("reading_index", {"reading": "abc"}) == reading_payload
     assert store.get_section("reading_index", {"reading": "changed"}) is None
     assert oct(store.partition.stat().st_mode & 0o777) == "0o700"
-    assert oct(store.state_path.stat().st_mode & 0o777) == "0o600"
+    reading_file = store.section_path("reading_index")
+    assert oct(reading_file.stat().st_mode & 0o777) == "0o600"
+    assert not store.state_path.exists()
     assert oct(store.lock_path.stat().st_mode & 0o777) == "0o600"
-    # Wrong-mode state is never served.
-    store.state_path.chmod(0o644)
+    # Wrong-mode section file is never served.
+    reading_file.chmod(0o644)
     assert store.load() is None
-    store.state_path.chmod(0o600)
+    assert store.get_section("reading_index", {"reading": "abc"}) is None
+    reading_file.chmod(0o600)
     # Cross-profile partition isolation.
     other = PreparedStateStore(core, profile="other")
     assert other.get_section("reading_index", {"reading": "abc"}) is None
@@ -297,9 +300,10 @@ def test_prepared_state_store_is_owner_only_partitioned_and_atomic(
     redirected.put_section("concepts", "fp", {"ids": ["concept-demo"]})
     assert redirected.get_section("concepts", "fp") == {"ids": ["concept-demo"]}
     assert oct(redirected.base_root.stat().st_mode & 0o777) == "0o700"
-    assert oct(redirected.state_path.stat().st_mode & 0o777) == "0o600"
-    # Corrupt state is a cache miss, never an exception.
-    redirected.state_path.write_text("{not json", encoding="utf-8")
+    concepts_file = redirected.section_path("concepts")
+    assert oct(concepts_file.stat().st_mode & 0o777) == "0o600"
+    # Corrupt section file is a cache miss, never an exception.
+    concepts_file.write_text("{not json", encoding="utf-8")
     assert redirected.load() is None
     # Disable flag refuses writes.
     monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")

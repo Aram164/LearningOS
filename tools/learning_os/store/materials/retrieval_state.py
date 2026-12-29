@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from learning_os.store import digests
 from learning_os.store.contracts.write_scopes import (
     WriteScopeError,
     guard_tool_output_path,
@@ -43,11 +44,18 @@ from learning_os.store.fingerprint import (
     data_roots_fingerprint,
 )
 from learning_os.store.fs import iter_non_symlink_files, sync_directory
+from learning_os.store.layout import PathBoundaryError, read_bytes_inside
 from learning_os.store.materials import semantic_model as semantic_model
 from learning_os.store.materials.embedding_cache import (
     MAX_CHARS,
+    CanonicalEmbeddingItem,
+    CanonicalInputProvenance,
+    EmbeddingCachePermissionError,
+    EmbeddingIdentity,
+    EmbeddingItem,
     authorization_scope,
     default_identity,
+    validate_identity,
 )
 from learning_os.store.materials.record_sections import (
     RECORD_REPRESENTATION_VERSION,
@@ -77,7 +85,8 @@ if TYPE_CHECKING:
     from learning_os.store.materials.search_index import IndexReader
 
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
-SECTION_SCHEMA_VERSION = 2
+SECTION_SCHEMA_VERSION = 3
+SEARCH_CONTEXT_BUILDER_VERSION = 2
 MAX_PREPARED_STATE_BYTES = 8 * 1024 * 1024
 MAX_PREPARED_SECTIONS = 64
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -580,6 +589,8 @@ _SECTION_VALIDATORS: Mapping[str, Callable[[Mapping[str, object]], bool]] = {
     "search_context": _valid_search_context_payload,
     "reading_index": _valid_reading_index_payload,
     "records": _valid_records_payload,
+    "records_memory": _valid_records_payload,
+    "records_canonical": _valid_records_payload,
     "concepts": _valid_concepts_payload,
 }
 
@@ -659,6 +670,12 @@ class PreparedStateStore:
         self.lock_path = self.partition / "state.lock"
         self._locked = False
 
+    def section_path(self, name: str) -> Path:
+        """Atomic per-section file path (``section-<name>.json``)."""
+        if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
+            raise PreparedStateError(f"unknown prepared-state section: {name!r}")
+        return self.partition / f"section-{name}.json"
+
     @staticmethod
     def disabled() -> bool:
         return (os.environ.get(PREPARED_STATE_DISABLE_ENV) == "1"
@@ -706,16 +723,9 @@ class PreparedStateStore:
         finally:
             os.close(descriptor)
 
-    def load(self) -> dict[str, object] | None:
-        """Read bounded validated state; any corrupt/invalid file is a cache miss."""
-        if self.disabled():
-            return None
+    def _read_bounded_json(self, path: Path) -> dict[str, object] | None:
         try:
-            self._prepare()
-        except PreparedStatePermissionError:
-            return None
-        try:
-            status = os.lstat(self.state_path)
+            status = os.lstat(path)
         except (FileNotFoundError, OSError):
             return None
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
@@ -727,7 +737,7 @@ class PreparedStateStore:
         if status.st_size > MAX_PREPARED_STATE_BYTES:
             return None
         try:
-            descriptor = os.open(self.state_path, os.O_RDONLY | os.O_NOFOLLOW)
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError:
             return None
         chunks: list[bytes] = []
@@ -751,7 +761,22 @@ class PreparedStateStore:
             return None
         if not isinstance(parsed, dict):
             return None
-        if set(parsed) != {"schema_version", "profile", "store_root", "sections"}:
+        return cast("dict[str, object]", parsed)
+
+    def load_section_envelope(self, name: str) -> dict[str, object] | None:
+        """Read and validate one per-section file without touching sibling sections."""
+        if self.disabled():
+            return None
+        if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
+            return None
+        try:
+            self._prepare()
+        except PreparedStatePermissionError:
+            return None
+        parsed = self._read_bounded_json(self.section_path(name))
+        if parsed is None:
+            return None
+        if set(parsed) != {"schema_version", "profile", "store_root", "section", "envelope"}:
             return None
         if parsed.get("schema_version") != RETRIEVAL_STATE_SCHEMA_VERSION:
             return None
@@ -759,67 +784,48 @@ class PreparedStateStore:
             return None
         if parsed.get("store_root") != str(self.store_root):
             return None
-        sections = parsed.get("sections")
-        if not isinstance(sections, dict) or len(sections) > MAX_PREPARED_SECTIONS:
+        if parsed.get("section") != name:
             return None
-        for name, section in sections.items():
-            if not _valid_section_envelope(name, section):
-                return None
-        return parsed
+        envelope = parsed.get("envelope")
+        if not _valid_section_envelope(name, envelope):
+            return None
+        return cast("dict[str, object]", envelope)
 
-    def save(self, state: Mapping[str, object]) -> None:
-        """Atomic temp+replace write of one complete owner-only state file."""
-        if self.disabled():
-            return
-        raw_sections = state.get("sections")
-        sections = dict(cast("Mapping[str, object]", raw_sections)) if isinstance(
-            raw_sections, Mapping
-        ) else {}
-        if len(sections) > MAX_PREPARED_SECTIONS:
-            raise PreparedStateError("prepared state has too many sections")
+    def _write_section_locked(self, name: str, envelope: Mapping[str, object]) -> None:
         payload: dict[str, object] = {
             "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
             "profile": self.profile,
             "store_root": str(self.store_root),
-            "sections": sections,
+            "section": name,
+            "envelope": dict(envelope),
         }
         data = canonical_json_bytes(payload)
         if len(data) > MAX_PREPARED_STATE_BYTES:
             raise PreparedStateError(
-                f"prepared state is {len(data)} bytes (maximum is "
+                f"prepared state section {name!r} is {len(data)} bytes (maximum is "
                 f"{MAX_PREPARED_STATE_BYTES})"
             )
-        if self._locked:
-            self._write_locked(data)
-            return
-        with self.lock():
-            self._write_locked(data)
-
-    def _write_locked(self, data: bytes) -> None:
-        if len(data) > MAX_PREPARED_STATE_BYTES:
-            raise PreparedStateError(
-                f"prepared state is {len(data)} bytes (maximum is "
-                f"{MAX_PREPARED_STATE_BYTES})"
-            )
-        temp_name = f".state.{os.getpid()}.{threading.get_ident()}.tmp"
+        target = self.section_path(name)
+        temp_name = f".section-{name}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
             safe_temp = guard_tool_output_path(self.partition / temp_name)
-            safe_state = guard_tool_output_path(self.state_path)
+            safe_target = guard_tool_output_path(target)
         except WriteScopeError as exc:
             raise PreparedStatePermissionError(
                 f"prepared state target is outside the tool boundary: {exc}"
             ) from exc
         with contextlib.suppress(FileNotFoundError):
             safe_temp.unlink()
-        # Remove orphaned temp files from an interrupted earlier writer.
-        for stale in self.partition.glob(".state.*.tmp"):
-            if stale != safe_temp:
-                with contextlib.suppress(OSError):
-                    stale.unlink()
+        for pattern in (f".section-{name}.*.tmp", ".state.*.tmp"):
+            for stale in self.partition.glob(pattern):
+                if stale != safe_temp:
+                    with contextlib.suppress(OSError):
+                        stale.unlink()
         try:
             try:
                 descriptor = os.open(
-                    safe_temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                    safe_temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600
+                )
                 try:
                     view = memoryview(data)
                     while view:
@@ -830,7 +836,7 @@ class PreparedStateStore:
                     os.fsync(descriptor)
                 finally:
                     os.close(descriptor)
-                os.replace(safe_temp, safe_state)
+                os.replace(safe_temp, safe_target)
                 sync_directory(self.partition)
             except OSError as exc:
                 raise PreparedStateError(
@@ -840,17 +846,66 @@ class PreparedStateStore:
             with contextlib.suppress(FileNotFoundError):
                 safe_temp.unlink()
 
+    def load(self) -> dict[str, object] | None:
+        """Read all present per-section files; any corrupt/invalid section fails closed."""
+        if self.disabled():
+            return None
+        try:
+            self._prepare()
+        except PreparedStatePermissionError:
+            return None
+        sections: dict[str, object] = {}
+        for name in sorted(_SECTION_VALIDATORS):
+            path = self.section_path(name)
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            envelope = self.load_section_envelope(name)
+            if envelope is None:
+                return None
+            sections[name] = envelope
+        if not sections:
+            return None
+        return {
+            "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+            "profile": self.profile,
+            "store_root": str(self.store_root),
+            "sections": sections,
+        }
+
+    def save(self, state: Mapping[str, object]) -> None:
+        """Atomic per-section write for all sections supplied in *state*."""
+        if self.disabled():
+            return
+        raw_sections = state.get("sections")
+        sections = dict(cast("Mapping[str, object]", raw_sections)) if isinstance(
+            raw_sections, Mapping
+        ) else {}
+        if len(sections) > MAX_PREPARED_SECTIONS:
+            raise PreparedStateError("prepared state has too many sections")
+        for name, envelope in sections.items():
+            if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
+                raise PreparedStateError(f"unknown prepared-state section: {name!r}")
+            if not isinstance(envelope, Mapping) or not _valid_section_envelope(name, envelope):
+                raise PreparedStateError(f"invalid envelope for prepared-state section {name!r}")
+        if self._locked:
+            for name, envelope in sorted(sections.items()):
+                self._write_section_locked(name, cast("Mapping[str, object]", envelope))
+            return
+        with self.lock():
+            for name, envelope in sorted(sections.items()):
+                self._write_section_locked(name, cast("Mapping[str, object]", envelope))
+
     def get_section(
         self,
         name: str,
         fingerprint: Mapping[str, object] | str,
     ) -> dict[str, object] | None:
-        state = self.load()
-        if state is None:
-            return None
-        sections = cast("dict[str, object]", state["sections"])
-        section = sections.get(name)
-        if not isinstance(section, dict):
+        section = self.load_section_envelope(name)
+        if section is None:
             return None
         expected = (
             fingerprint
@@ -895,18 +950,7 @@ class PreparedStateStore:
             "data": payload,
         }
         with self.lock():
-            state = self.load() or {
-                "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-                "profile": self.profile,
-                "store_root": str(self.store_root),
-                "sections": {},
-            }
-            sections = state.get("sections")
-            if not isinstance(sections, dict):
-                sections = {}
-            sections = dict(cast("dict[str, object]", sections))
-            sections[name] = envelope
-            self.save({"sections": sections})
+            self._write_section_locked(name, envelope)
 
     def update_section(
         self,
@@ -916,7 +960,7 @@ class PreparedStateStore:
             [dict[str, object] | None], dict[str, object] | None
         ],
     ) -> None:
-        """Read-modify-write one section under the partition lock."""
+        """Read-modify-write one per-section file under the partition lock."""
         if self.disabled():
             return
         if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
@@ -927,17 +971,7 @@ class PreparedStateStore:
             else {"digest": fingerprint}
         )
         with self.lock():
-            state = self.load() or {
-                "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-                "profile": self.profile,
-                "store_root": str(self.store_root),
-                "sections": {},
-            }
-            sections = state.get("sections")
-            if not isinstance(sections, dict):
-                sections = {}
-            sections = dict(cast("dict[str, object]", sections))
-            current = sections.get(name)
+            current = self.load_section_envelope(name)
             prior_data: dict[str, object] | None = None
             if (
                 isinstance(current, dict)
@@ -955,13 +989,13 @@ class PreparedStateStore:
                 raise PreparedStateError(
                     f"prepared-state section {name!r} violates its payload contract"
                 )
-            sections[name] = {
+            envelope = {
                 "schema_version": SECTION_SCHEMA_VERSION,
                 "fingerprint": dict(expected),
                 "data_digest": _section_digest(name, expected, payload),
                 "data": payload,
             }
-            self.save({"sections": sections})
+            self._write_section_locked(name, envelope)
 
 
 def open_prepared_store(
@@ -1103,6 +1137,159 @@ def build_search_context_data(
             and isinstance(data.get("title"), str)
             and data.get("title")
         },
+        "source_materials": {
+            sid: (
+                str(raw_mat)
+                if isinstance(
+                    (raw_mat := (data.get("material") if isinstance(data, Mapping) else None)),
+                    str,
+                )
+                and raw_mat.strip()
+                else None
+            )
+            for sid, src in sorted(repo_obj.sources.items())
+            for data in (getattr(src, "data", src),)
+        },
+    }
+
+
+def _safe_readlink(path: Path) -> str:
+    try:
+        return os.readlink(path)
+    except OSError:
+        return "<unreadable>"
+
+
+def _algebraic_file_sha256(root: Path, path: Path) -> str:
+    try:
+        return digests.file_sha256(root, path, lambda: (read_bytes_inside(root, path),))
+    except (OSError, PathBoundaryError):
+        return "<unreadable>"
+
+
+def _walk_algebraic_dir(
+    root: Path,
+    directory: Path,
+    rel_prefix: str,
+    *,
+    exclude_basenames: frozenset[str],
+) -> list[list[object]]:
+    collected: list[list[object]] = []
+    try:
+        with os.scandir(directory) as it:
+            entries = sorted(it, key=lambda item: item.name)
+    except OSError:
+        return [[rel_prefix, "unreadable"]]
+    for entry in entries:
+        if entry.name in exclude_basenames:
+            continue
+        sub_rel = f"{rel_prefix}/{entry.name}"
+        sub_path = directory / entry.name
+        try:
+            if entry.is_symlink():
+                collected.append([sub_rel, "symlink", _safe_readlink(sub_path)])
+            elif entry.is_dir(follow_symlinks=False):
+                children = _walk_algebraic_dir(
+                    root, sub_path, sub_rel, exclude_basenames=exclude_basenames,
+                )
+                if children:
+                    collected.extend(children)
+                else:
+                    collected.append([sub_rel, "empty-dir"])
+            elif entry.is_file(follow_symlinks=False):
+                collected.append([sub_rel, "file", _algebraic_file_sha256(root, sub_path)])
+            else:
+                collected.append([sub_rel, "other"])
+        except OSError:
+            collected.append([sub_rel, "unreadable"])
+    return collected
+
+
+def _walk_algebraic_roots(
+    root: Path,
+    rel_paths: Sequence[str],
+    *,
+    exclude_basenames: frozenset[str] = frozenset(),
+) -> list[list[object]]:
+    """Explicit dependency-tree digest input with absent/empty-dir/symlink sentinels."""
+    rows: list[list[object]] = []
+    for rel in rel_paths:
+        target = root / rel
+        try:
+            st = os.lstat(target)
+        except FileNotFoundError:
+            rows.append([rel, "absent"])
+            continue
+        except OSError:
+            rows.append([rel, "unreadable"])
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            rows.append([rel, "symlink", _safe_readlink(target)])
+        elif stat.S_ISREG(st.st_mode):
+            rows.append([rel, "file", _algebraic_file_sha256(root, target)])
+        elif stat.S_ISDIR(st.st_mode):
+            children = _walk_algebraic_dir(
+                root, target, rel, exclude_basenames=exclude_basenames,
+            )
+            if children:
+                rows.extend(children)
+            else:
+                rows.append([rel, "empty-dir"])
+        else:
+            rows.append([rel, "other"])
+    return rows
+
+
+def search_context_inputs_fingerprint(
+    core_root: Path,
+    *,
+    profile: str = "default",
+    reader: IndexReader | None = None,
+) -> dict[str, object] | None:
+    """Algebraic dependency fingerprint for ``PreparedSearchContext``.
+
+    Explicitly models every input root and conditional root read by
+    ``build_search_context_data()`` with absent/empty-dir/symlink sentinels,
+    plus ``material_index_identity`` and builder/policy/schema versions.
+    Unrelated canonical files (notes, summaries, approved dossiers
+    ``material-synthesis.yaml``, workspaces, records), semantic-index files,
+    link-index files, and private reading-store churn are excluded so they
+    never trigger unnecessary ``load_repo()`` invalidations.
+    """
+    root = Path(core_root).resolve()
+    try:
+        index_identity = material_index_identity(root, reader=reader)
+    except Exception:
+        return None
+    concepts_inputs = _walk_algebraic_roots(
+        root, ("knowledge/concepts.yaml", "knowledge/concepts"),
+    )
+    sources_inputs = _walk_algebraic_roots(
+        root, ("sources/sources.yaml", "sources/registry", "sources"),
+    )
+    curriculum_inputs = _walk_algebraic_roots(
+        root,
+        ("curriculum/modules", "curriculum/units", "curriculum/study-maps"),
+        exclude_basenames=frozenset({"material-synthesis.yaml"}),
+    )
+    inputs_digest = hashlib.sha256(canonical_json_bytes({
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "section_schema_version": SECTION_SCHEMA_VERSION,
+        "representation_version": RECORD_REPRESENTATION_VERSION,
+        "builder_version": SEARCH_CONTEXT_BUILDER_VERSION,
+        "model_policy": model_policy_fingerprint(),
+        "profile": profile,
+        "concepts_inputs": concepts_inputs,
+        "sources_inputs": sources_inputs,
+        "curriculum_inputs": curriculum_inputs,
+    })).hexdigest()
+    return {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "section_schema_version": SECTION_SCHEMA_VERSION,
+        "builder_version": SEARCH_CONTEXT_BUILDER_VERSION,
+        "retrieval_fingerprint": inputs_digest,
+        "profile": profile,
+        **index_identity,
     }
 
 
@@ -1113,35 +1300,9 @@ def search_context_fingerprint(
     fingerprint: RetrievalFingerprint | None = None,
     reader: IndexReader | None = None,
 ) -> dict[str, object] | None:
-    """Authoritative invalidation key for the prepared search context.
-
-    Binds only public search facts (repository snapshot, concepts, sources,
-    model policy, profile, semantic generation, link index and the active
-    material index identity).  Private reading-store card/session/log churn
-    never invalidates this public context.
-    """
-    current = fingerprint or compute_fingerprint(core_root, profile=profile, include_reading=False)
-    try:
-        index_identity = material_index_identity(core_root, reader=reader)
-    except Exception:
-        return None
-    public_digest = hashlib.sha256(canonical_json_bytes({
-        "schema_version": current.schema_version,
-        "representation_version": current.representation_version,
-        "repo_snapshot": current.repo_snapshot,
-        "concepts": current.concepts,
-        "sources": current.sources,
-        "model_policy": current.model_policy,
-        "profile": current.profile,
-        "semantic_generation": current.semantic_generation,
-        "link_index": current.link_index,
-    })).hexdigest()
-    return {
-        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-        "retrieval_fingerprint": public_digest,
-        "profile": profile,
-        **index_identity,
-    }
+    """Authoritative invalidation key for the prepared search context."""
+    del fingerprint  # Superseded by algebraic search_context_inputs_fingerprint.
+    return search_context_inputs_fingerprint(core_root, profile=profile, reader=reader)
 
 
 @dataclass(frozen=True)
@@ -1161,22 +1322,13 @@ def lookup_prepared_search_context(
     observed_repo_snapshot: str | None = None,
     observations: LiveMaterialObservations | None = None,
 ) -> PreparedSearchLookup:
-    """Check the static key, then renew live source and route dependencies."""
+    """Check the algebraic static key, then renew live source and route dependencies."""
     from learning_os.store.material_observations import LiveMaterialObservations
 
     root = Path(core_root).resolve()
-    try:
-        fingerprint = compute_fingerprint(
-            root, profile=profile, include_reading=False, observed_repo_snapshot=observed_repo_snapshot,
-        )
-    except Exception:
-        fingerprint = None
-    snapshot_hex = fingerprint.repo_snapshot if fingerprint is not None else ""
-    expected = (
-        search_context_fingerprint(root, profile=profile, fingerprint=fingerprint, reader=reader)
-        if fingerprint is not None else None
-    )
-    if expected is None or fingerprint is None:
+    snapshot_hex = observed_repo_snapshot or ""
+    expected = search_context_inputs_fingerprint(root, profile=profile, reader=reader)
+    if expected is None:
         return PreparedSearchLookup(
             None, None, snapshot_hex, profile,
             "material index identity unavailable",
@@ -1301,67 +1453,12 @@ def current_private_records(core_root: Path) -> dict[str, RecordDocument]:
     return records
 
 
-def prepare_private_records(
-    core_root: Path,
-    embedder: object,
+def _build_section_embedding_items(
+    records_map: Mapping[str, RecordDocument],
     *,
-    profile: str = "default",
-    no_cache: bool | None = None,
-    records: Mapping[str, RecordDocument] | None = None,
-    text_prefix: str = "",
-    identity: object | None = None,
-) -> PreparedRecordOutcome:
-    """Incrementally prepare record sections and cached vectors.
-
-    Default records are the authoritative note/card record sections; callers
-    with an owned record projection (the T1 ranker) may pass their canonical
-    ``RecordDocument`` mapping and an encoder text prefix.  Only changed record
-    content digests miss the content-addressed persistent embedding cache.
-    ``LOS_NO_CACHE=1`` bypasses both caches with numerically equal vectors.
-    The persisted records section is prose-free membership/vector-key metadata.
-    """
-    from learning_os.store.materials.embedding_cache import EmbeddingItem
-    from learning_os.store.materials.semantic_index import Embedder
-    from learning_os.store.materials.semantic_runtime import embed_private_records
-
-    if not isinstance(text_prefix, str) or len(text_prefix) > 64:
-        raise ValueError("text_prefix must be at most 64 characters")
-    root = Path(core_root).resolve()
-    if records is None:
-        notes_records = _note_records(root)
-        card_records = _card_records(root)
-        records_map: dict[str, RecordDocument] = dict(notes_records)
-        records_map.update(card_records)
-    else:
-        records_map = dict(records)
-    section_fingerprint: dict[str, object] = {
-        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-        "representation_version": RECORD_REPRESENTATION_VERSION,
-        "model_policy": model_policy_fingerprint(),
-        "profile": profile,
-        "concepts": concepts_fingerprint(root),
-        "sources": sources_fingerprint(root),
-    }
-    if text_prefix:
-        section_fingerprint["text_prefix"] = text_prefix
-    from learning_os.store.materials.embedding_cache import (
-        EmbeddingIdentity,
-        validate_identity,
-    )
-
-    current_identity: EmbeddingIdentity = (
-        validate_identity(identity) if isinstance(identity, EmbeddingIdentity)
-        else default_identity()
-    )
-    section_fingerprint["model_policy"] = current_identity.policy_digest()
-    identity = current_identity
-    with timed_phase("prepared_state_load"):
-        store, diagnostic = (None, None) if no_cache else open_prepared_store(root, profile=profile)
-        prior: dict[str, object] | None = None
-        if store is not None:
-            prior = store.get_section("records", section_fingerprint)
-    # Build bounded embedding items with explicit chunking (never silently
-    # truncate a long section): each chunk gets a stable index identity.
+    text_prefix: str,
+) -> tuple[list[EmbeddingItem], dict[str, tuple[int, int]], dict[str, dict[str, object]]]:
+    """Build section-granular EmbeddingItems decoupled from parent record digest & position."""
     items: list[EmbeddingItem] = []
     record_slices: dict[str, tuple[int, int]] = {}
     membership: dict[str, dict[str, object]] = {}
@@ -1371,20 +1468,20 @@ def prepare_private_records(
     for key in sorted(records_map):
         record = records_map[key]
         first_item = len(items)
-        for section_index, section in enumerate(record.sections):
-            field = f"record:{record.record_kind}:{section.section_id}"
+        for section in record.sections:
+            field_name = f"record:{record.record_kind}:{section.kind}"
+            sec_digest = section.section_digest
             text = section.text
             chunks = [
                 text[start:start + chunk_size]
                 for start in range(0, max(1, len(text)), chunk_size)
             ] or [""]
             for part_index, chunk_text in enumerate(chunks):
-                chunk_id = f"{section_index}:{part_index}"
                 embed_text = text_prefix + chunk_text
                 items.append(EmbeddingItem(
-                    field=field,
-                    record_digest=record.content_digest,
-                    chunk=chunk_id,
+                    field=field_name,
+                    record_digest=sec_digest,
+                    chunk=f"part:{part_index}",
                     text=embed_text,
                 ))
         record_slices[key] = (first_item, len(items))
@@ -1399,21 +1496,270 @@ def prepare_private_records(
             "page": record.page,
             "source_digest": record.source_digest,
         }
+    return items, record_slices, membership
+
+
+def _records_section_fingerprint(
+    root: Path,
+    *,
+    profile: str,
+    current_identity: EmbeddingIdentity,
+    text_prefix: str,
+) -> dict[str, object]:
+    section_fingerprint: dict[str, object] = {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "section_schema_version": SECTION_SCHEMA_VERSION,
+        "representation_version": RECORD_REPRESENTATION_VERSION,
+        "model_policy": current_identity.policy_digest(),
+        "profile": profile,
+        "concepts": concepts_fingerprint(root),
+        "sources": sources_fingerprint(root),
+    }
+    if text_prefix:
+        section_fingerprint["text_prefix"] = text_prefix
+    return section_fingerprint
+
+
+def prepare_canonical_records(
+    core_root: Path,
+    embedder: object,
+    *,
+    records: Mapping[str, RecordDocument],
+    provenances: Mapping[str, CanonicalInputProvenance],
+    profile: str = "shared-canonical",
+    no_cache: bool | None = None,
+    text_prefix: str = "",
+    identity: object | None = None,
+) -> PreparedRecordOutcome:
+    """Incrementally prepare provenance-verified canonical record sections in shared-canonical.
+
+    NEVER touches private reading-store partitions.  Every admitted record MUST
+    carry complete ``CanonicalInputProvenance``; private cards or unverified
+    records are refused fail-closed with ``EmbeddingCachePermissionError``.
+    """
+    from learning_os.store.materials.semantic_index import Embedder
+    from learning_os.store.materials.semantic_runtime import embed_canonical_records
+
+    if not isinstance(text_prefix, str) or len(text_prefix) > 64:
+        raise ValueError("text_prefix must be at most 64 characters")
+    root = Path(core_root).resolve()
+    records_map = dict(records)
+    for key, record in records_map.items():
+        if record.record_kind == "card" or record.version is not None:
+            raise EmbeddingCachePermissionError(
+                f"private or versioned record {key!r} is forbidden in prepare_canonical_records"
+            )
+        if key not in provenances:
+            raise EmbeddingCachePermissionError(
+                f"canonical record {key!r} is missing CanonicalInputProvenance"
+            )
+    current_identity: EmbeddingIdentity = (
+        validate_identity(identity) if isinstance(identity, EmbeddingIdentity)
+        else default_identity()
+    )
+    section_fingerprint = _records_section_fingerprint(
+        root, profile=profile, current_identity=current_identity, text_prefix=text_prefix,
+    )
+    with timed_phase("prepared_state_load"):
+        store, diagnostic = (
+            (None, None) if no_cache else open_prepared_store(root, profile=profile)
+        )
+        prior: dict[str, object] | None = None
+        if store is not None:
+            prior = store.get_section("records_canonical", section_fingerprint)
+    raw_items, record_slices, membership = _build_section_embedding_items(
+        records_map, text_prefix=text_prefix,
+    )
+    canonical_items: list[CanonicalEmbeddingItem] = []
+    for key in sorted(records_map):
+        start, end = record_slices[key]
+        prov = provenances[key]
+        for item in raw_items[start:end]:
+            canonical_items.append(CanonicalEmbeddingItem(item=item, provenance=prov))
+    outcome = embed_canonical_records(
+        cast("Embedder", embedder),
+        canonical_items,
+        core_root=root,
+        no_cache=no_cache,
+        identity=current_identity,
+    )
+    vector_keys = {
+        key: outcome.ordered_keys[start:end] for key, (start, end) in record_slices.items()
+    }
+    if store is not None:
+        payload: dict[str, object] = {
+            "schema_version": 2,
+            "record_membership": membership,
+            "vector_keys": {
+                key: list(value) for key, value in sorted(vector_keys.items())
+            },
+            "reused_records": [],
+        }
+        if prior != payload:
+            try:
+                store.put_section("records_canonical", section_fingerprint, payload)
+            except PreparedStateError:
+                pass
+    return PreparedRecordOutcome(
+        records=records_map,
+        embedded_rows=outcome.embedded_rows,
+        total_items=len(canonical_items),
+        persistent_hits=outcome.persistent_hits,
+        batches=outcome.batches,
+        diagnostic=outcome.diagnostic or diagnostic,
+        section_fingerprint=section_fingerprint,
+        vectors_by_record=vector_keys,
+        vectors=outcome.vectors,
+        vector_order=outcome.ordered_keys,
+    )
+
+
+def prepare_private_card_records(
+    core_root: Path,
+    embedder: object,
+    *,
+    records: Mapping[str, RecordDocument],
+    profile: str = "t1-study",
+    section_name: str = "records",
+    no_cache: bool | None = None,
+    text_prefix: str = "",
+    identity: object | None = None,
+) -> PreparedRecordOutcome:
+    """Incrementally prepare private reading-card sections in the study-private partition.
+
+    Uses ``section_name="records"`` for study discovery and
+    ``section_name="records_memory"`` for ``--explore memory`` so alternating
+    modes never rewrite each other's prepared state while sharing the same
+    private card vector partition ``t1-study/<auth_scope>``.
+    """
+    from learning_os.store.materials.semantic_index import Embedder
+    from learning_os.store.materials.semantic_runtime import embed_private_records
+
+    if section_name not in ("records", "records_memory"):
+        raise ValueError(f"unsupported private card prepared section: {section_name!r}")
+    if not isinstance(text_prefix, str) or len(text_prefix) > 64:
+        raise ValueError("text_prefix must be at most 64 characters")
+    root = Path(core_root).resolve()
+    records_map = dict(records)
+    for key, record in records_map.items():
+        if record.record_kind != "card":
+            raise ValueError(f"prepare_private_card_records only accepts card records, got {key!r}")
+    current_identity: EmbeddingIdentity = (
+        validate_identity(identity) if isinstance(identity, EmbeddingIdentity)
+        else default_identity()
+    )
+    section_fingerprint = _records_section_fingerprint(
+        root, profile=profile, current_identity=current_identity, text_prefix=text_prefix,
+    )
+    with timed_phase("prepared_state_load"):
+        store, diagnostic = (
+            (None, None) if no_cache else open_prepared_store(root, profile=profile)
+        )
+        prior: dict[str, object] | None = None
+        if store is not None:
+            prior = store.get_section(section_name, section_fingerprint)
+    items, record_slices, membership = _build_section_embedding_items(
+        records_map, text_prefix=text_prefix,
+    )
     outcome = embed_private_records(
         cast("Embedder", embedder),
         items,
         core_root=root,
         profile=profile,
         no_cache=no_cache,
-        identity=identity,
+        identity=current_identity,
     )
-    # The cache owns key construction. Keep its exact order, including repeated
-    # chunks, so prepared membership always describes the returned matrix.
     vector_keys = {
         key: outcome.ordered_keys[start:end] for key, (start, end) in record_slices.items()
     }
     if store is not None:
-        payload = {
+        payload: dict[str, object] = {
+            "schema_version": 2,
+            "record_membership": membership,
+            "vector_keys": {
+                key: list(value) for key, value in sorted(vector_keys.items())
+            },
+            "reused_records": [],
+        }
+        if prior != payload:
+            try:
+                store.put_section(section_name, section_fingerprint, payload)
+            except PreparedStateError:
+                pass
+    return PreparedRecordOutcome(
+        records=records_map,
+        embedded_rows=outcome.embedded_rows,
+        total_items=len(items),
+        persistent_hits=outcome.persistent_hits,
+        batches=outcome.batches,
+        diagnostic=outcome.diagnostic or diagnostic,
+        section_fingerprint=section_fingerprint,
+        vectors_by_record=vector_keys,
+        vectors=outcome.vectors,
+        vector_order=outcome.ordered_keys,
+    )
+
+
+def prepare_private_records(
+    core_root: Path,
+    embedder: object,
+    *,
+    profile: str = "default",
+    no_cache: bool | None = None,
+    records: Mapping[str, RecordDocument] | None = None,
+    text_prefix: str = "",
+    identity: object | None = None,
+) -> PreparedRecordOutcome:
+    """Incrementally prepare record sections and cached vectors with section-granular keys.
+
+    Default records are the authoritative note/card record sections; callers
+    with an owned record projection may pass their ``RecordDocument`` mapping
+    and an encoder text prefix.  Only changed section digests miss the
+    content-addressed persistent embedding cache.  ``LOS_NO_CACHE=1`` bypasses
+    both caches with numerically equal vectors.  The persisted records section
+    is prose-free membership/vector-key metadata.
+    """
+    from learning_os.store.materials.semantic_index import Embedder
+    from learning_os.store.materials.semantic_runtime import embed_private_records
+
+    if not isinstance(text_prefix, str) or len(text_prefix) > 64:
+        raise ValueError("text_prefix must be at most 64 characters")
+    root = Path(core_root).resolve()
+    if records is None:
+        notes_records = _note_records(root)
+        card_records = _card_records(root)
+        records_map: dict[str, RecordDocument] = dict(notes_records)
+        records_map.update(card_records)
+    else:
+        records_map = dict(records)
+    current_identity: EmbeddingIdentity = (
+        validate_identity(identity) if isinstance(identity, EmbeddingIdentity)
+        else default_identity()
+    )
+    section_fingerprint = _records_section_fingerprint(
+        root, profile=profile, current_identity=current_identity, text_prefix=text_prefix,
+    )
+    with timed_phase("prepared_state_load"):
+        store, diagnostic = (None, None) if no_cache else open_prepared_store(root, profile=profile)
+        prior: dict[str, object] | None = None
+        if store is not None:
+            prior = store.get_section("records", section_fingerprint)
+    items, record_slices, membership = _build_section_embedding_items(
+        records_map, text_prefix=text_prefix,
+    )
+    outcome = embed_private_records(
+        cast("Embedder", embedder),
+        items,
+        core_root=root,
+        profile=profile,
+        no_cache=no_cache,
+        identity=current_identity,
+    )
+    vector_keys = {
+        key: outcome.ordered_keys[start:end] for key, (start, end) in record_slices.items()
+    }
+    if store is not None:
+        payload: dict[str, object] = {
             "schema_version": 2,
             "record_membership": membership,
             "vector_keys": {
@@ -1503,6 +1849,8 @@ __all__ = [
     "OPTION_B_TRIGGER_DIAGNOSTIC",
     "RETRIEVAL_STATE_SCHEMA_VERSION",
     "RUNTIME_ARCHITECTURE",
+    "SEARCH_CONTEXT_BUILDER_VERSION",
+    "SECTION_SCHEMA_VERSION",
     "PhaseTimes",
     "PreparedRecordOutcome",
     "PreparedSearchContext",
@@ -1529,11 +1877,14 @@ __all__ = [
     "model_policy_fingerprint",
     "observe_phase",
     "open_prepared_store",
+    "prepare_canonical_records",
+    "prepare_private_card_records",
     "prepare_private_records",
     "reading_store_fingerprint",
     "save_prepared_concepts",
     "save_prepared_search_context",
     "search_context_fingerprint",
+    "search_context_inputs_fingerprint",
     "repo_fingerprint",
     "semantic_generation_fingerprint",
     "shared_freshness_hook",

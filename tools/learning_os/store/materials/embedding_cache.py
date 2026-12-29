@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 MAX_CHARS = 8192
 MAX_ROWS = 4096
 CLIENT_BATCH_ROWS = 2048
@@ -78,6 +78,14 @@ PERSISTENT_MAX_ENTRIES_ENV = "LOS_EMBEDDING_CACHE_MAX_ENTRIES"
 PERSISTENT_MAX_BYTES_ENV = "LOS_EMBEDDING_CACHE_MAX_BYTES"
 PERSISTENT_MAX_DB_BYTES_ENV = "LOS_EMBEDDING_CACHE_MAX_DB_BYTES"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_CARD_HANDLE_RE = re.compile(r"^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$")
+AUTHORIZED_CANONICAL_SCOPES = frozenset({
+    "operator",
+    "study-session",
+    "keeper-session",
+    "research-session",
+})
+_AUTHORIZED_CANONICAL_PREFIXES = ("gateway:", "research-broker:")
 _ENVELOPE_BYTES = 128
 _DB_FILENAME = "vectors.sqlite3"
 _RECOVERY_LOCK_NAME = ".recovery.lock"
@@ -201,12 +209,161 @@ def default_identity() -> EmbeddingIdentity:
 
 @dataclass(frozen=True)
 class EmbeddingItem:
-    """One private record text to embed; never stores the text in the cache."""
+    """One record section text to embed; never stores raw prose in the cache."""
 
     text: str
     field: str
     record_digest: str
     chunk: str = ""
+
+
+@dataclass(frozen=True)
+class ProvenanceFile:
+    """One verified canonical source file contributing to a canonical embedding."""
+
+    path: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class CanonicalInputProvenance:
+    """Complete verified provenance proving a canonical record contains no private data."""
+
+    core_root: str
+    record_kind: str
+    record_id: str
+    version: int | None
+    files: tuple[ProvenanceFile, ...]
+    concept_files: tuple[ProvenanceFile, ...] = ()
+
+
+@dataclass(frozen=True)
+class CanonicalEmbeddingItem:
+    """One canonical record section paired with its verified input provenance."""
+
+    item: EmbeddingItem
+    provenance: CanonicalInputProvenance
+
+
+def is_authorized_canonical_scope(scope: str) -> bool:
+    """Return True iff *scope* is an authorized reader class for shared-canonical."""
+    if not isinstance(scope, str) or not scope:
+        return False
+    if scope in AUTHORIZED_CANONICAL_SCOPES:
+        return True
+    return any(
+        scope.startswith(prefix) and len(scope) > len(prefix)
+        for prefix in _AUTHORIZED_CANONICAL_PREFIXES
+    )
+
+
+def _verify_provenance_file(
+    entry: object,
+    *,
+    label: str,
+    allowed_roots: tuple[Path, ...],
+    reading_root: Path,
+    concepts_file: Path | None = None,
+    concepts_dir: Path | None = None,
+) -> None:
+    if not isinstance(entry, ProvenanceFile):
+        raise EmbeddingCachePermissionError(f"canonical {label} entry must be ProvenanceFile")
+    if not isinstance(entry.path, str) or not entry.path.strip() or not os.path.isabs(entry.path):
+        raise EmbeddingCachePermissionError(f"canonical {label} path must be absolute")
+    if not isinstance(entry.sha256, str) or _SHA256_RE.fullmatch(entry.sha256) is None:
+        raise EmbeddingCachePermissionError(f"canonical {label} sha256 must be 64 lowercase hex chars")
+    raw_path = Path(entry.path)
+    if "reading-memory" in raw_path.parts:
+        raise EmbeddingCachePermissionError(f"canonical {label} path references reading-memory")
+    try:
+        raw_stat = os.lstat(raw_path)
+    except OSError as exc:
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} path is missing or unreadable: {exc}"
+        ) from exc
+    if stat.S_ISLNK(raw_stat.st_mode) or not stat.S_ISREG(raw_stat.st_mode):
+        raise EmbeddingCachePermissionError(f"canonical {label} path must be a regular non-symlink file")
+    real_path = Path(os.path.realpath(raw_path))
+    if (
+        real_path == reading_root
+        or reading_root in real_path.parents
+        or "reading-memory" in real_path.parts
+    ):
+        raise EmbeddingCachePermissionError(f"canonical {label} resolves inside reading-memory")
+    if not real_path.is_file():
+        raise EmbeddingCachePermissionError(f"canonical {label} target is not a regular file")
+    if concepts_file is not None and concepts_dir is not None:
+        if real_path != concepts_file and concepts_dir not in real_path.parents:
+            raise EmbeddingCachePermissionError(
+                f"canonical {label} resolves outside knowledge/concepts"
+            )
+        return
+    if not any(root in real_path.parents for root in allowed_roots):
+        raise EmbeddingCachePermissionError(
+            f"canonical {label} resolves outside permitted canonical roots"
+        )
+
+
+def verify_canonical_provenance(
+    provenance: object,
+    *,
+    core_root: Path,
+) -> CanonicalInputProvenance:
+    """Verify complete canonical input provenance; fail closed with PermissionError."""
+    if not isinstance(provenance, CanonicalInputProvenance):
+        raise EmbeddingCachePermissionError("missing CanonicalInputProvenance for shared-canonical")
+    resolved_core = Path(os.path.realpath(core_root))
+    if not isinstance(provenance.core_root, str) or not provenance.core_root.strip():
+        raise EmbeddingCachePermissionError("canonical provenance missing core_root")
+    if Path(os.path.realpath(provenance.core_root)) != resolved_core:
+        raise EmbeddingCachePermissionError("canonical provenance core_root mismatch")
+    if provenance.record_kind not in ("note", "material-page"):
+        raise EmbeddingCachePermissionError(
+            f"record_kind {provenance.record_kind!r} is not admitted to shared-canonical"
+        )
+    if provenance.version is not None:
+        raise EmbeddingCachePermissionError("versioned records are not admitted to shared-canonical")
+    if (
+        not isinstance(provenance.record_id, str)
+        or not provenance.record_id.strip()
+        or provenance.record_id.startswith("card:")
+        or _CARD_HANDLE_RE.fullmatch(provenance.record_id) is not None
+        or "reading-memory" in provenance.record_id
+    ):
+        raise EmbeddingCachePermissionError("private or invalid record_id in canonical provenance")
+    if not isinstance(provenance.files, tuple) or not provenance.files:
+        raise EmbeddingCachePermissionError("canonical provenance must declare contributing files")
+    if not isinstance(provenance.concept_files, tuple):
+        raise EmbeddingCachePermissionError("canonical provenance concept_files must be a tuple")
+
+    reading_root = Path(os.path.realpath(resolved_core.parent / "reading-memory"))
+    materials_root = Path(os.path.realpath(resolved_core.parent / "materials"))
+    allowed_roots = (
+        resolved_core / "knowledge",
+        resolved_core / "curriculum",
+        resolved_core / "sources",
+        materials_root,
+    )
+    concepts_file = resolved_core / "knowledge" / "concepts.yaml"
+    concepts_dir = resolved_core / "knowledge" / "concepts"
+
+    for entry in provenance.files:
+        _verify_provenance_file(
+            entry,
+            label="source file",
+            allowed_roots=allowed_roots,
+            reading_root=reading_root,
+        )
+    for entry in provenance.concept_files:
+        _verify_provenance_file(
+            entry,
+            label="concept file",
+            allowed_roots=allowed_roots,
+            reading_root=reading_root,
+            concepts_file=concepts_file,
+            concepts_dir=concepts_dir,
+        )
+    return provenance
 
 
 @dataclass(frozen=True)
@@ -1482,6 +1639,168 @@ class PersistentEmbeddingCache:
             "db_bytes": db_bytes,
             "schema_version": CACHE_SCHEMA_VERSION,
         }
+
+
+class SharedCanonicalCache(PersistentEmbeddingCache):
+    """Owner-only shared canonical vector store gated by auth scope AND full input provenance.
+
+    Stored under ``<reading-memory>/derived/embeddings/shared-canonical/<store_hash>/``
+    with owner-only ``0700``/``0600`` non-symlink checks.  Every item admitted to read
+    or write MUST pass both authorized canonical reader-scope verification and full
+    ``CanonicalInputProvenance`` verification; private card records or unverified
+    inputs are refused fail-closed with ``EmbeddingCachePermissionError``.
+    """
+
+    def __init__(
+        self,
+        core_root: Path,
+        *,
+        authorization: str | None = None,
+        max_entries: int | None = None,
+        max_bytes: int | None = None,
+        max_db_bytes: int | None = None,
+    ) -> None:
+        auth = authorization_scope() if authorization is None else authorization
+        if not is_authorized_canonical_scope(auth):
+            raise EmbeddingCachePermissionError(
+                f"authorization scope {auth!r} is not permitted to access shared-canonical"
+            )
+        super().__init__(
+            core_root,
+            profile="shared-canonical",
+            authorization=auth,
+            max_entries=max_entries,
+            max_bytes=max_bytes,
+            max_db_bytes=max_db_bytes,
+        )
+        self.shared_root = self.derived_root / "shared-canonical"
+        shared_payload = json.dumps(
+            {"store_root": str(self.store_root)},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        self.partition = self.shared_root / hashlib.sha256(shared_payload).hexdigest()
+        self.db_path = self.partition / _DB_FILENAME
+        self.recovery_lock_path = self.partition / _RECOVERY_LOCK_NAME
+
+    def _prepare_dirs(self) -> None:
+        self._verify_owner_dir(self.store_root, "reading-memory root")
+        self._ensure_owner_dir(self.derived_root.parent, "derived root")
+        self._ensure_owner_dir(self.derived_root, "embeddings root")
+        self._ensure_owner_dir(self.shared_root, "shared-canonical root")
+        self._ensure_owner_dir(self.partition, "shared-canonical partition")
+
+    def verify_items(
+        self,
+        items: Sequence[CanonicalEmbeddingItem],
+    ) -> list[EmbeddingItem]:
+        """Verify authorization scope and complete canonical provenance for every item."""
+        if not is_authorized_canonical_scope(self.authorization):
+            raise EmbeddingCachePermissionError(
+                f"authorization scope {self.authorization!r} is not permitted"
+            )
+        verified: list[EmbeddingItem] = []
+        for entry in items:
+            if not isinstance(entry, CanonicalEmbeddingItem):
+                raise EmbeddingCachePermissionError(
+                    "shared-canonical requires CanonicalEmbeddingItem with verified provenance"
+                )
+            if not isinstance(entry.item, EmbeddingItem):
+                raise EmbeddingCachePermissionError(
+                    "shared-canonical item payload must be an EmbeddingItem"
+                )
+            if entry.item.field.startswith("record:card:"):
+                raise EmbeddingCachePermissionError(
+                    "private card fields are forbidden in shared-canonical"
+                )
+            verify_canonical_provenance(entry.provenance, core_root=self.core_root)
+            verified.append(entry.item)
+        return verified
+
+
+def open_canonical_vector_cache(
+    core_root: Path,
+    *,
+    authorization: str | None = None,
+    max_entries: int | None = None,
+    max_bytes: int | None = None,
+    max_db_bytes: int | None = None,
+) -> tuple[SharedCanonicalCache | None, str | None]:
+    """Open the shared canonical cache or fail closed to memory-only with a safe diagnostic."""
+    try:
+        cache = SharedCanonicalCache(
+            core_root,
+            authorization=authorization,
+            max_entries=max_entries,
+            max_bytes=max_bytes,
+            max_db_bytes=max_db_bytes,
+        )
+        cache._prepare()
+        return cache, None
+    except (EmbeddingCacheError, OSError, ValueError) as exc:
+        return None, f"canonical embedding cache unavailable ({type(exc).__name__})"
+
+
+def embed_canonical_items(
+    embedder: Embedder,
+    items: Sequence[CanonicalEmbeddingItem],
+    *,
+    core_root: Path,
+    authorization: str | None = None,
+    identity: EmbeddingIdentity | None = None,
+    memory_cache: VectorLRU | None = None,
+    persistent_cache: SharedCanonicalCache | None = None,
+    persist: bool = True,
+    no_cache: bool | None = None,
+    batch_rows: int = CLIENT_BATCH_ROWS,
+    batch_bytes: int = CLIENT_BATCH_BYTES,
+    split: bool = True,
+    diagnostic: str | None = None,
+) -> EmbeddingOutcome:
+    """Embed provenance-verified canonical record texts through shared-canonical.
+
+    Always verifies both authorization scope and complete ``CanonicalInputProvenance``
+    for every item before any read or write, raising ``EmbeddingCachePermissionError``
+    fail-closed on any violation.
+    """
+    auth = authorization_scope() if authorization is None else authorization
+    if not is_authorized_canonical_scope(auth):
+        raise EmbeddingCachePermissionError(
+            f"authorization scope {auth!r} is not permitted for canonical embedding"
+        )
+    resolved_core = Path(core_root).resolve()
+    if persistent_cache is not None:
+        verified_items = persistent_cache.verify_items(items)
+    else:
+        verified_items = []
+        for entry in items:
+            if not isinstance(entry, CanonicalEmbeddingItem):
+                raise EmbeddingCachePermissionError(
+                    "canonical embedding requires CanonicalEmbeddingItem with verified provenance"
+                )
+            if not isinstance(entry.item, EmbeddingItem):
+                raise EmbeddingCachePermissionError(
+                    "canonical embedding item payload must be an EmbeddingItem"
+                )
+            if entry.item.field.startswith("record:card:"):
+                raise EmbeddingCachePermissionError(
+                    "private card fields are forbidden in canonical embedding"
+                )
+            verify_canonical_provenance(entry.provenance, core_root=resolved_core)
+            verified_items.append(entry.item)
+    return embed_items(
+        embedder,
+        verified_items,
+        identity=identity,
+        memory_cache=memory_cache,
+        persistent_cache=persistent_cache,
+        persist=persist,
+        no_cache=no_cache,
+        batch_rows=batch_rows,
+        batch_bytes=batch_bytes,
+        split=split,
+        diagnostic=diagnostic,
+    )
 
 
 def open_private_cache(

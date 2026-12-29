@@ -21,6 +21,7 @@ owner-only partitioned private derived cache.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -40,6 +41,13 @@ from learning_os.derive.retention import STOPWORDS, comparable_notes, note_belie
 from learning_os.domain.failures import TransactionFailure
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import names as concept_names
+from learning_os.store import digests
+from learning_os.store.layout import PathBoundaryError, read_bytes_inside
+from learning_os.store.materials.embedding_cache import (
+    CanonicalInputProvenance,
+    EmbeddingCachePermissionError,
+    ProvenanceFile,
+)
 from learning_os.store.materials.record_sections import (
     RecordDocument,
     RecordSection,
@@ -249,6 +257,7 @@ class UnifiedRecord:
     dossier_sources: frozenset[str] = frozenset()
     dossier_digests: frozenset[str] = frozenset()
     dossier_paths: frozenset[str] = frozenset()
+    provenance: CanonicalInputProvenance | None = None
     dense_best_sec: int = 0
     dense_best_cos: float = 0.0
     dense_z: float = 0.0
@@ -443,7 +452,8 @@ def promoted_summaries(
             try:
                 if max(meta_path.stat().st_size, prose_path.stat().st_size) > 65536:
                     continue
-                data = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta_raw = meta_path.read_bytes()
+                data = json.loads(meta_raw.decode("utf-8"))
                 if not isinstance(data, dict) or data.get("sha256") != folder.name:
                     continue
                 first, last = data["page_range"]
@@ -451,7 +461,8 @@ def promoted_summaries(
                         or not 1 <= first <= last <= documents[folder.name][1]
                         or leaf.name != f"pages-{first}-{last}"):
                     continue
-                prose = prose_path.read_text(encoding="utf-8")
+                prose_raw = prose_path.read_bytes()
+                prose = prose_raw.decode("utf-8")
                 text = re.sub(r"<!--.*?-->", "", prose, flags=re.S).strip()
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -464,6 +475,10 @@ def promoted_summaries(
                 "leaf": leaf.name,
                 "note_id": by_anchor.get((folder.name, first, last)),
                 "text": text,
+                "meta_path": meta_path,
+                "prose_path": prose_path,
+                "meta_sha256": hashlib.sha256(meta_raw).hexdigest(),
+                "prose_sha256": hashlib.sha256(prose_raw).hexdigest(),
             })
     return results
 
@@ -496,6 +511,87 @@ def _note_binding(note: object) -> tuple[str, int, int] | None:
     ):
         return sha, int(rng["start"]), int(rng["end"])
     return None
+
+
+def _provenance_file_for_repo(root: Path, path: Path) -> ProvenanceFile | None:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        sha = digests.file_sha256(root, path, lambda: (read_bytes_inside(root, path),))
+        return ProvenanceFile(path=str(path.resolve()), sha256=sha)
+    except (OSError, PathBoundaryError):
+        return None
+
+
+def _note_provenance(
+    repo: Repo,
+    note: object,
+    c_ids: Sequence[str],
+    summary: Mapping[str, object] | None,
+) -> CanonicalInputProvenance | None:
+    note_path = getattr(note, "path", None)
+    if not isinstance(note_path, Path):
+        return None
+    note_pf = _provenance_file_for_repo(repo.root, note_path)
+    if note_pf is None:
+        return None
+    files: list[ProvenanceFile] = [note_pf]
+    if summary is not None:
+        for path_key, sha_key in (("meta_path", "meta_sha256"), ("prose_path", "prose_sha256")):
+            raw_path = summary.get(path_key)
+            raw_sha = summary.get(sha_key)
+            if isinstance(raw_path, Path) and isinstance(raw_sha, str):
+                files.append(ProvenanceFile(path=str(raw_path.resolve()), sha256=raw_sha))
+            else:
+                return None
+    concept_paths: dict[str, ProvenanceFile] = {}
+    concept_origins = getattr(repo, "concept_origins", {})
+    for cid in c_ids:
+        origin = concept_origins.get(cid) if isinstance(concept_origins, Mapping) else None
+        if not isinstance(origin, Path):
+            return None
+        resolved = str(origin.resolve())
+        if resolved not in concept_paths:
+            pf = _provenance_file_for_repo(repo.root, origin)
+            if pf is None:
+                return None
+            concept_paths[resolved] = pf
+    return CanonicalInputProvenance(
+        core_root=str(repo.root.resolve()),
+        record_kind="note",
+        record_id=str(getattr(note, "id", "")),
+        version=None,
+        files=tuple(files),
+        concept_files=tuple(concept_paths[k] for k in sorted(concept_paths)),
+    )
+
+
+def _dossier_provenance(
+    repo: Repo,
+    synthesis_id: str,
+    required: Sequence[tuple[str, str, int]],
+) -> CanonicalInputProvenance | None:
+    origin_map = getattr(repo, "unit_material_synthesis_origins", {})
+    dossier_path = origin_map.get(synthesis_id) if isinstance(origin_map, Mapping) else None
+    if not isinstance(dossier_path, Path):
+        return None
+    dossier_pf = _provenance_file_for_repo(repo.root, dossier_path)
+    if dossier_pf is None:
+        return None
+    materials_root = (repo.root.parent / "materials").resolve()
+    files_by_path: dict[str, ProvenanceFile] = {dossier_pf.path: dossier_pf}
+    for rel_path, sha, _page in required:
+        pdf_path = materials_root / rel_path
+        resolved = str(pdf_path.resolve())
+        files_by_path.setdefault(resolved, ProvenanceFile(path=resolved, sha256=sha))
+    return CanonicalInputProvenance(
+        core_root=str(repo.root.resolve()),
+        record_kind="note",
+        record_id=f"dossier:{synthesis_id}",
+        version=None,
+        files=tuple(files_by_path[k] for k in sorted(files_by_path)),
+        concept_files=(),
+    )
 
 
 def build_canonical_records(
@@ -582,6 +678,7 @@ def build_canonical_records(
             total_pages=total_pages,
             label=note.id,
             record_kind="note",
+            provenance=_note_provenance(repo, note, c_ids, summary),
         ))
     if scoped and not (unit or source):
         return canonical
@@ -635,6 +732,7 @@ def build_canonical_records(
             dossier_digests=frozenset(sha for _, sha, _ in required),
             dossier_paths=frozenset(path for path, _, _ in required),
             record_kind="note",
+            provenance=_dossier_provenance(repo, synthesis_id, required),
         ))
     return canonical
 
@@ -800,14 +898,17 @@ def _dense_vectors(
 def _dense_batch(
     repo: Repo, records: Sequence[UnifiedRecord], queries: tuple[str, ...],
 ) -> dict[str, DenseVectors]:
-    """Prepare document vectors once. Isolate an invalid query batch by retrying individually."""
+    """Prepare canonical and private vectors in separate partitions, merge in order."""
     import numpy as np
 
     from learning_os.store.materials.embedding_cache import (
         EmbeddingRequestError,
         default_identity,
     )
-    from learning_os.store.materials.retrieval_state import prepare_private_records
+    from learning_os.store.materials.retrieval_state import (
+        prepare_canonical_records,
+        prepare_private_card_records,
+    )
     from learning_os.store.materials.semantic_model import (
         ModelUnavailable,
         model_dir,
@@ -822,28 +923,78 @@ def _dense_batch(
         return {}
     try:
         encoder = query_embedder(model_dir())
-        doc_map = _record_documents(records)
-        outcome = prepare_private_records(
-            repo.root,
-            encoder,
-            profile="t1-study" if any(r.origin == "private_card" for r in records) else "t1-public",
-            records=doc_map,
-            text_prefix="passage: ",
-            identity=replace(default_identity(), max_tokens=320),
-        )
-        if outcome.vectors is None or len(outcome.vector_order) != len(outcome.vectors):
-            return {}
-        by_key = {
-            key: np.asarray(row, dtype=np.float32)
-            for key, row in zip(outcome.vector_order, outcome.vectors, strict=True)
-        }
+        doc_identity = replace(default_identity(), max_tokens=320)
+        canonical_recs = [r for r in records if r.origin != "private_card"]
+        private_recs = [r for r in records if r.origin == "private_card"]
+        vectors_by_id: dict[str, list[NDArray[np.float32]]] = {}
+        if canonical_recs:
+            canonical_docs = _record_documents(canonical_recs)
+            canonical_provenances: dict[str, CanonicalInputProvenance] = {}
+            for rec in canonical_recs:
+                if rec.provenance is None:
+                    raise EmbeddingCachePermissionError(
+                        f"canonical record {rec.id!r} lacks verified input provenance"
+                    )
+                canonical_provenances[rec.id] = rec.provenance
+            canonical_outcome = prepare_canonical_records(
+                repo.root,
+                encoder,
+                records=canonical_docs,
+                provenances=canonical_provenances,
+                text_prefix="passage: ",
+                identity=doc_identity,
+            )
+            if (
+                canonical_outcome.vectors is None
+                or len(canonical_outcome.vector_order) != len(canonical_outcome.vectors)
+            ):
+                return {}
+            by_key = {
+                key: np.asarray(row, dtype=np.float32)
+                for key, row in zip(
+                    canonical_outcome.vector_order, canonical_outcome.vectors, strict=True
+                )
+            }
+            for rec in canonical_recs:
+                keys = canonical_outcome.vectors_by_record.get(rec.id, ())
+                vectors = [by_key[key] for key in keys if key in by_key]
+                if not vectors:
+                    return {}
+                vectors_by_id[rec.id] = vectors
+        if private_recs:
+            private_docs = _record_documents(private_recs)
+            private_outcome = prepare_private_card_records(
+                repo.root,
+                encoder,
+                profile="t1-study",
+                section_name="records_memory" if not canonical_recs else "records",
+                records=private_docs,
+                text_prefix="passage: ",
+                identity=doc_identity,
+            )
+            if (
+                private_outcome.vectors is None
+                or len(private_outcome.vector_order) != len(private_outcome.vectors)
+            ):
+                return {}
+            by_key_priv = {
+                key: np.asarray(row, dtype=np.float32)
+                for key, row in zip(
+                    private_outcome.vector_order, private_outcome.vectors, strict=True
+                )
+            }
+            for rec in private_recs:
+                keys = private_outcome.vectors_by_record.get(rec.id, ())
+                vectors = [by_key_priv[key] for key in keys if key in by_key_priv]
+                if not vectors:
+                    return {}
+                vectors_by_id[rec.id] = vectors
         per_record: list[list[NDArray[np.float32]]] = []
         for rec in records:
-            keys = outcome.vectors_by_record.get(rec.id, ())
-            vectors = [by_key[key] for key in keys if key in by_key]
-            if not vectors:
+            rec_vectors = vectors_by_id.get(rec.id)
+            if not rec_vectors:
                 return {}
-            per_record.append(vectors)
+            per_record.append(rec_vectors)
         identity = replace(default_identity(), max_tokens=128)
         unique = list(dict.fromkeys(queries))
         try:

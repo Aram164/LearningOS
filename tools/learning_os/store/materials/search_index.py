@@ -2124,24 +2124,37 @@ def _scoped_member(
 
 
 def _resolve_source_scope(
-    repo: Repo,
+    repo: Repo | None,
     reader: IndexReader,
     live: _LiveState,
     source_id: str,
     excluded_by_sha: Mapping[str, ExcludedRecord],
+    *,
+    prepared: PreparedSearchContext | None = None,
 ) -> RequestedScope:
     """Resolve a registered source's declared local material, without routes."""
-    source = repo.sources.get(source_id) or {}
-    material = source.get("material")
+    if repo is not None:
+        source = repo.sources.get(source_id) or {}
+        material = source.get("material")
+        boundary = repo.learningos_root / "materials"
+        resolution_root = repo.materials_root
+    elif prepared is not None:
+        material = prepared.source_materials.get(source_id)
+        boundary = live.materials_root
+        flat = boundary / ".flat"
+        resolution_root = flat if not flat.is_symlink() and flat.is_dir() else boundary
+    else:
+        return RequestedScope(
+            source_id, None, unavailable_reason="no-local-material"
+        )
     if not isinstance(material, str) or not material.strip():
         return RequestedScope(
             source_id, None, unavailable_reason="no-local-material"
         )
-    boundary = repo.learningos_root / "materials"
     live.observations.observe_directory(boundary / ".flat")
     try:
         target = resolve_material_target(
-            material, resolution_root=repo.materials_root, boundary_root=boundary,
+            material, resolution_root=resolution_root, boundary_root=boundary,
             observe_link=live.observations.observe_directory,
         )
     except FileNotFoundError:
@@ -2234,6 +2247,8 @@ def _resolve_requested_scope(
     live: _LiveState,
     source_id: str | None,
     material: str | None,
+    *,
+    prepared: PreparedSearchContext | None = None,
 ) -> RequestedScope | None:
     """Resolve ``--source``/``--material`` into the exact PDF members asked for.
 
@@ -2246,10 +2261,14 @@ def _resolve_requested_scope(
     if source_id is None and material is None:
         return None
     if source_id is not None:
-        assert repo is not None, "a requested scope needs the loaded repository"
+        assert repo is not None or prepared is not None, (
+            "a requested scope needs the loaded repository or prepared context"
+        )
     excluded_by_sha = {ex.sha256: ex for ex in reader.excluded}
     if source_id is not None:
-        scope = _resolve_source_scope(repo, reader, live, source_id, excluded_by_sha)
+        scope = _resolve_source_scope(
+            repo, reader, live, source_id, excluded_by_sha, prepared=prepared,
+        )
     else:
         scope = None
     if material is not None:
@@ -2968,9 +2987,12 @@ class DocumentObservation:
 def observe_documents(
     reader: IndexReader, live: _LiveState, loaded_repo: Repo | None,
     unit_id: str | None, module_id: str | None, source_id: str | None, material: str | None,
+    *, prepared: PreparedSearchContext | None = None,
 ) -> DocumentObservation:
     """Resolve scope and verified aliases once, independently of query and ranking."""
-    scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
+    scope = _resolve_requested_scope(
+        loaded_repo, reader, live, source_id, material, prepared=prepared,
+    )
     verified = dict(live.verified)
     if scope is not None:
         verified.update({m.material: m.sha256 for m in scope.members if m.sha256 is not None})
@@ -3133,11 +3155,7 @@ def execute_search(
                 exit_code=2,
             )
         expected_observations = raw_expected.strip()
-    prepared = (
-        prepared_context
-        if prepared_context is not None and source_id is None
-        else None
-    )
+    prepared = prepared_context
     key = (repo_root, id(repo), id(prepared), index_path, unit_id, module_id, source_id)
     if batch is not None and batch.key is not None:
         if batch.key != key:
@@ -3221,7 +3239,10 @@ def execute_search(
             if batch is not None:
                 batch.live = live
                 batch.observations = live.observations
-        observed = observe_documents(reader, live, loaded_repo, unit_id, module_id, source_id, material)
+        observed = observe_documents(
+            reader, live, loaded_repo, unit_id, module_id, source_id, material,
+            prepared=prepared,
+        )
         scope, effective_dead, allowed_shas = observed.scope, observed.dead, observed.allowed
         preferred_paths = observed.preferred
         scope_block, scope_complete = observed.block, observed.complete

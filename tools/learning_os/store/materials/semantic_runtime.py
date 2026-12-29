@@ -13,15 +13,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from learning_os.store.materials.embedding_cache import (
+    CanonicalEmbeddingItem,
     Embedder,
+    EmbeddingCachePermissionError,
     EmbeddingIdentity,
     EmbeddingItem,
     EmbeddingOutcome,
     VectorLRU,
     authorization_scope,
     default_identity,
+    embed_canonical_items,
     embed_items,
     embed_texts,
+    is_authorized_canonical_scope,
+    open_canonical_vector_cache,
     open_private_cache,
 )
 from learning_os.store.materials.semantic_model import (
@@ -255,6 +260,55 @@ def embed_batch(
         no_cache=no_cache,
     )
     return outcome.vectors
+
+
+def embed_canonical_records(
+    embedder: Embedder,
+    items: Sequence[CanonicalEmbeddingItem],
+    *,
+    core_root: Path,
+    no_cache: bool | None = None,
+    identity: EmbeddingIdentity | None = None,
+) -> EmbeddingOutcome:
+    """Embed provenance-verified canonical record texts through shared-canonical.
+
+    Verifies authorization scope and complete canonical input provenance on every
+    item fail-closed.  Public and study sessions share this canonical vector
+    partition so public canonical records are never re-embedded on auth-scope
+    switches, while private card records stay strictly isolated in private
+    partitions.
+    """
+    identity = identity or default_identity()
+    authorization = authorization_scope()
+    if not is_authorized_canonical_scope(authorization):
+        raise EmbeddingCachePermissionError(
+            f"authorization scope {authorization!r} is not permitted for shared-canonical"
+        )
+    store_root = Path(core_root).resolve().parent / "reading-memory"
+    partition = (
+        "shared-canonical",
+        str(store_root),
+        identity.policy_digest(),
+    )
+    bypass = os.environ.get("LOS_NO_CACHE") == "1" or bool(no_cache)
+    if bypass:
+        persistent, diagnostic = None, None
+    else:
+        persistent, diagnostic = open_canonical_vector_cache(
+            core_root, authorization=authorization
+        )
+    return embed_canonical_items(
+        embedder,
+        items,
+        core_root=core_root,
+        authorization=authorization,
+        identity=identity,
+        memory_cache=_embedder_cache(embedder, partition=partition),
+        persistent_cache=persistent,
+        persist=persistent is not None,
+        no_cache=no_cache,
+        diagnostic=diagnostic,
+    )
 
 
 def embed_private_records(
