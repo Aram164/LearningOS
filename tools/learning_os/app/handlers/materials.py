@@ -2801,7 +2801,15 @@ def _refuse_search(slug: str, message: str, cause: Exception) -> Never:
     ) from cause
 
 
-def _memory_index_documents(ctx: OpContext, repo, req: dict):
+def _memory_index_documents(
+    ctx: OpContext,
+    repo,
+    req: dict,
+    *,
+    reader=None,
+    observations=None,
+    prepared_context: PreparedSearchContext | None = None,
+):
     """Use the ordinary search observation without running a page query."""
     from learning_os.store.material_observations import LiveMaterialObservations
     from learning_os.store.materials.search_index import (
@@ -2810,24 +2818,27 @@ def _memory_index_documents(ctx: OpContext, repo, req: dict):
         open_index,
     )
 
+    if reader is None:
+        try:
+            reader = open_index(ctx.root)
+        except (GenerationError, OSError) as exc:
+            reason = exc.reason if isinstance(exc, GenerationError) else ""
+            detail = exc.message if isinstance(exc, GenerationError) else "the material search index cannot be read"
+            message = f"memory exploration needs the material search index: {detail}"
+            if reason == "index_missing":
+                _refuse_search("index-missing", message, exc)
+            if reason == "index_corrupt":
+                _refuse_search("index-corrupt", message, exc)
+            if reason == "index_incompatible":
+                _refuse_search("index-incompatible", message, exc)
+            _refuse_search("index-unavailable", message, exc)
     try:
-        reader = open_index(ctx.root)
-    except (GenerationError, OSError) as exc:
-        reason = exc.reason if isinstance(exc, GenerationError) else ""
-        detail = exc.message if isinstance(exc, GenerationError) else "the material search index cannot be read"
-        message = f"memory exploration needs the material search index: {detail}"
-        if reason == "index_missing":
-            _refuse_search("index-missing", message, exc)
-        if reason == "index_corrupt":
-            _refuse_search("index-corrupt", message, exc)
-        if reason == "index_incompatible":
-            _refuse_search("index-incompatible", message, exc)
-        _refuse_search("index-unavailable", message, exc)
-    try:
-        observations = LiveMaterialObservations(ctx.root)
+        if observations is None:
+            observations = LiveMaterialObservations(ctx.root)
         observation = memory_documents(
             ctx.root, repo, reader, req.get("unit"), req.get("module"),
-            req.get("source"), req.get("material"), observations=observations,
+            req.get("source"), req.get("material"),
+            observations=observations, prepared=prepared_context,
         )
         return observation.library, observation.documents, {
             "documents_indexed": int(reader.meta["documents_indexed"]),
@@ -2924,68 +2935,163 @@ def _material_memory_explore(
     source_filter = req.get("source")
     material_filter = req.get("material")
 
-    repo = ctx.repo()
-    if unit_filter and unit_filter not in repo.units:
-        complaint = with_suggestions(
-            f"unknown unit: {unit_filter!r}", unit_filter, repo.units,
-        )
-        raise NotFound(
-            "unit", unit_filter, tuple(repo.units),
-            message=complaint, site=f"{ctx.operation}.unknown-unit",
-            gateway_message=f"los: {complaint}", exit_code=2,
-        )
-    if module_filter and module_filter not in repo.modules:
-        complaint = with_suggestions(
-            f"unknown module: {module_filter!r}", module_filter, repo.modules,
-        )
-        raise NotFound(
-            "module", module_filter, tuple(repo.modules),
-            message=complaint, site=f"{ctx.operation}.unknown-module",
-            gateway_message=f"los: {complaint}", exit_code=2,
-        )
-    if source_filter and source_filter not in repo.sources:
-        complaint = with_suggestions(
-            f"unknown source: {source_filter!r}", source_filter, repo.sources,
-        )
-        raise NotFound(
-            "source", source_filter, tuple(repo.sources),
-            message=complaint, site=f"{ctx.operation}.unknown-source",
-            gateway_message=f"los: {complaint}", exit_code=2,
-        )
+    from learning_os.app.read_session import current_session
+    from learning_os.domain.snapshot import Repo
+    from learning_os.store.material_observations import LiveMaterialObservations
+    from learning_os.store.materials.retrieval_state import repo_fingerprint
+    from learning_os.store.materials.search_index import GenerationError, open_index
 
-    import stat
+    observations = LiveMaterialObservations(ctx.root)
+    read_session = current_session(ctx.root)
+    observed_files: dict[str, tuple[str, str]] | None = None
+    observed_dirs: set[str] | None = None
+    if read_session is not None:
+        snapshot_val = read_session.snapshot
+    else:
+        observed_files = {}
+        observed_dirs = set()
+        with timed_phase("material/observe_authority"):
+            snapshot_val = "sha256:" + repo_fingerprint(
+                ctx.root,
+                visit=lambda path: observations.observe_retrieval_input(path, discovery=False),
+                observed_files=observed_files,
+                observed_dirs=observed_dirs,
+            )
 
+    reader = None
+    reader_error: Exception | None = None
     try:
-        store = ReadingStore(ctx.root)
-        rm_root = store.root
-        if rm_root.exists() or rm_root.is_symlink():
-            st_rm = os.lstat(rm_root)
-            if (
-                stat.S_ISLNK(st_rm.st_mode)
-                or not stat.S_ISDIR(st_rm.st_mode)
-                or (stat.S_IMODE(st_rm.st_mode) & 0o077)
-            ):
-                raise ReadingStoreError(
-                    "private reading store root must be an owner-only (0700) directory"
-                )
-        with store.locked(create=False) as exists:
-            all_rows = list(store.all_cards()) if exists else []
-    except (OSError, ReadingStoreError) as exc:
-        raise WriteRefused(
-            f"the reading store cannot be read: {exc}",
-            site=f"{ctx.operation}.store-unavailable",
-            prefixed=True,
-            exit_code=2,
-        ) from exc
+        reader = open_index(ctx.root)
+    except (GenerationError, OSError) as exc:
+        reader_error = exc
 
-    indexed_documents: dict[str, tuple[str, int]] = {}
-    documents: dict[str, tuple[str, int]] = {}
-    coverage: dict[str, object] | None = None
-    reader = observations = None
-    if exists:
-        indexed_documents, documents, coverage, reader, observations = _memory_index_documents(ctx, repo, req)
-    elif material_filter:
-        _read_material_pdf(ctx, repo.learningos_root / "materials", material_filter)
+    repo = None
+    prepared_context: PreparedSearchContext | None = None
+    publish_prepared = None
+    try:
+        if reader is not None:
+            with timed_phase("prepared_state_load"):
+                lookup = lookup_prepared_search_context(
+                    ctx.root,
+                    reader=reader,
+                    observations=observations,
+                    observed_repo_snapshot=snapshot_val.removeprefix("sha256:"),
+                    observed_repo_files=(
+                        (observed_files, observed_dirs)
+                        if observed_files is not None and observed_dirs is not None
+                        else None
+                    ),
+                )
+            if lookup.context is not None:
+                prepared_context = lookup.context
+            else:
+                with timed_phase("repo/reading_store_load"):
+                    repo = ctx.repo()
+                if lookup.expected_fingerprint is not None:
+                    try:
+                        with timed_phase("record_construction/serialization"):
+                            context_data = build_search_context_data(
+                                repo, reader, observations=observations,
+                            )
+                            prepared_context = PreparedSearchContext.from_dict(context_data)
+                        if prepared_context is not None:
+                            publish_prepared = (
+                                lookup.expected_fingerprint,
+                                context_data,
+                                lookup.parent_digest,
+                            )
+                    except (OSError, ValueError):
+                        prepared_context = None
+        else:
+            with timed_phase("repo/reading_store_load"):
+                repo = ctx.repo()
+
+        units_known = (
+            tuple(repo.units) if repo is not None
+            else (prepared_context.units if prepared_context is not None else ())
+        )
+        modules_known = (
+            tuple(repo.modules) if repo is not None
+            else (prepared_context.modules if prepared_context is not None else ())
+        )
+        sources_known = (
+            tuple(repo.sources) if repo is not None
+            else (prepared_context.sources if prepared_context is not None else ())
+        )
+        if unit_filter and unit_filter not in units_known:
+            complaint = with_suggestions(
+                f"unknown unit: {unit_filter!r}", unit_filter, units_known,
+            )
+            raise NotFound(
+                "unit", unit_filter, units_known,
+                message=complaint, site=f"{ctx.operation}.unknown-unit",
+                gateway_message=f"los: {complaint}", exit_code=2,
+            )
+        if module_filter and module_filter not in modules_known:
+            complaint = with_suggestions(
+                f"unknown module: {module_filter!r}", module_filter, modules_known,
+            )
+            raise NotFound(
+                "module", module_filter, modules_known,
+                message=complaint, site=f"{ctx.operation}.unknown-module",
+                gateway_message=f"los: {complaint}", exit_code=2,
+            )
+        if source_filter and source_filter not in sources_known:
+            complaint = with_suggestions(
+                f"unknown source: {source_filter!r}", source_filter, sources_known,
+            )
+            raise NotFound(
+                "source", source_filter, sources_known,
+                message=complaint, site=f"{ctx.operation}.unknown-source",
+                gateway_message=f"los: {complaint}", exit_code=2,
+            )
+
+        import stat
+
+        try:
+            store = ReadingStore(ctx.root)
+            rm_root = store.root
+            if rm_root.exists() or rm_root.is_symlink():
+                st_rm = os.lstat(rm_root)
+                if (
+                    stat.S_ISLNK(st_rm.st_mode)
+                    or not stat.S_ISDIR(st_rm.st_mode)
+                    or (stat.S_IMODE(st_rm.st_mode) & 0o077)
+                ):
+                    raise ReadingStoreError(
+                        "private reading store root must be an owner-only (0700) directory"
+                    )
+            with store.locked(create=False) as exists:
+                all_rows = list(store.all_cards()) if exists else []
+        except (OSError, ReadingStoreError) as exc:
+            raise WriteRefused(
+                f"the reading store cannot be read: {exc}",
+                site=f"{ctx.operation}.store-unavailable",
+                prefixed=True,
+                exit_code=2,
+            ) from exc
+
+        indexed_documents: dict[str, tuple[str, int]] = {}
+        documents: dict[str, tuple[str, int]] = {}
+        coverage: dict[str, object] | None = None
+        if exists:
+            if reader is None and reader_error is not None:
+                # Re-run standard index-error refusal path cleanly.
+                _memory_index_documents(ctx, repo, req)
+            indexed_documents, documents, coverage, reader, observations = _memory_index_documents(
+                ctx, repo, req,
+                reader=reader, observations=observations, prepared_context=prepared_context,
+            )
+        else:
+            if reader is not None:
+                reader.close()
+                reader = None
+            if material_filter:
+                _read_material_pdf(ctx, ctx.root.parent / "materials", material_filter)
+    except BaseException:
+        if reader is not None:
+            reader.close()
+        raise
     indexed_rows = [
         row for row in all_rows
         if str(row.get("recorded_source_digest") or "") in indexed_documents
@@ -3003,6 +3109,7 @@ def _material_memory_explore(
 
     if reader is not None and not cards_in_scope:
         reader.close()
+        reader = None
 
     cards_without_indexed_source = len(all_rows) - len(indexed_rows)
     if coverage is not None:
@@ -3019,12 +3126,20 @@ def _material_memory_explore(
     totals_known = True
 
     if cards_in_scope:
+        rank_repo = repo
+        if rank_repo is None and prepared_context is not None:
+            rank_repo = Repo(root=ctx.root)
+            rank_repo.concepts = {
+                cid: dict(c) for cid, c in prepared_context.concepts.items()
+            }
+        elif rank_repo is None:
+            rank_repo = ctx.repo()
         # Ranking and projection share this one snapshot; no store lock is held
         # while the encoder runs.
         try:
             with timed_phase("ranking/primary_retrieval"):
                 outcome = rank_records(
-                    repo, documents, clean_query,
+                    rank_repo, documents, clean_query,
                     study=True, cards_only=True, card_rows=list(rows_by_handle.values()),
                     library=indexed_documents, page_reader=reader,
                     hybrid=use_hybrid, limit=effective_limit,
@@ -3113,7 +3228,14 @@ def _material_memory_explore(
         next_commands.append(f"material-cards {handles}")
     if observations is not None:
         _validate_search_observations(observations)
-    snapshot_val = _snapshot(ctx.root)
+    if publish_prepared is not None:
+        expected_fp, context_data, expected_parent_digest = publish_prepared
+        save_prepared_search_context(
+            ctx.root,
+            expected_fingerprint=expected_fp,
+            data=context_data,
+            expected_parent_digest=expected_parent_digest,
+        )
     payload: dict[str, object] = {
         "schema_version": 1,
         "contract": "material-memory-explore-v1",
@@ -3408,13 +3530,19 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
 
     batch.observations = LiveMaterialObservations(root)
     read_session = current_session(root)
+    observed_files: dict[str, tuple[str, str]] | None = None
+    observed_dirs: set[str] | None = None
     if read_session is not None:
         snapshot_val = read_session.snapshot
     else:
+        observed_files = {}
+        observed_dirs = set()
         with timed_phase("material/observe_authority"):
             snapshot_val = "sha256:" + repo_fingerprint(
                 root,
                 visit=lambda path: batch.observations.observe_retrieval_input(path, discovery=not pages_only),
+                observed_files=observed_files,
+                observed_dirs=observed_dirs,
             )
 
     def load_page_repo():
@@ -3438,6 +3566,11 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             lookup = (lookup_prepared_search_context(
                 root, reader=batch.reader, observations=batch.observations,
                 observed_repo_snapshot=snapshot_val.removeprefix("sha256:"),
+                observed_repo_files=(
+                    (observed_files, observed_dirs)
+                    if observed_files is not None and observed_dirs is not None
+                    else None
+                ),
             ) if batch.reader else None)
         if lookup is not None and lookup.context is not None:
             prepared_context = lookup.context

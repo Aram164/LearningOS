@@ -54,6 +54,7 @@ from learning_os.store.contracts.gateway import (
     current_gateway_request,
     current_research_broker,
 )
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
 from learning_os.store.loading.yamlio import LoaderError, parse_frontmatter, parsed_yaml
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_model as model
@@ -457,52 +458,107 @@ def _admissible_section_items(
     return admissible
 
 
+_VERIFIED_DERIVATION_CACHE: OrderedDict[
+    tuple[str, CanonicalInputProvenance, str | None],
+    tuple[frozenset[tuple[str, str, str, str]], bool],
+] = OrderedDict()
+_VERIFIED_DERIVATION_LOCK = threading.Lock()
+_MAX_VERIFIED_DERIVATION_ENTRIES = 2048
+
+
+def clear_canonical_derivation_cache() -> None:
+    """Clear in-memory canonical provenance derivation cache (called on LOS_NO_CACHE=1)."""
+    with _VERIFIED_DERIVATION_LOCK:
+        _VERIFIED_DERIVATION_CACHE.clear()
+
+
+_register_cache_clear("canonical_provenance_derivation", clear_canonical_derivation_cache)
+
+
 def _load_verified_concepts(
     verified_concepts: Sequence[tuple[Path, bytes]],
+    *,
+    parsed_cache: dict[tuple[Path, str], dict[str, Mapping[str, object]]] | None = None,
+    concept_shas: Sequence[str] | None = None,
 ) -> dict[str, Mapping[str, object]]:
     concepts_map: dict[str, Mapping[str, object]] = {}
-    for path, raw in verified_concepts:
-        try:
-            text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-            data = parsed_yaml(text)
-        except (UnicodeError, Exception) as exc:
-            raise EmbeddingCachePermissionError(
-                f"canonical concept file {path.name} cannot be parsed: {exc}"
-            ) from exc
-        if not isinstance(data, Mapping):
-            continue
-        rows = data.get("concepts")
-        if not isinstance(rows, list):
-            continue
-        for rec in rows:
-            if isinstance(rec, Mapping):
-                cid = rec.get("id")
-                if isinstance(cid, str) and cid.strip():
-                    concepts_map.setdefault(cid, rec)
+    for idx, (path, raw) in enumerate(verified_concepts):
+        file_map: dict[str, Mapping[str, object]] | None = None
+        cache_key: tuple[Path, str] | None = None
+        if parsed_cache is not None and concept_shas is not None and idx < len(concept_shas):
+            cache_key = (path, concept_shas[idx])
+            file_map = parsed_cache.get(cache_key)
+        if file_map is None:
+            try:
+                text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+                data = parsed_yaml(text)
+            except (UnicodeError, Exception) as exc:
+                raise EmbeddingCachePermissionError(
+                    f"canonical concept file {path.name} cannot be parsed: {exc}"
+                ) from exc
+            file_map = {}
+            if isinstance(data, Mapping):
+                rows = data.get("concepts")
+                if isinstance(rows, list):
+                    for rec in rows:
+                        if isinstance(rec, Mapping):
+                            cid = rec.get("id")
+                            if isinstance(cid, str) and cid.strip():
+                                file_map.setdefault(cid, rec)
+            if parsed_cache is not None and cache_key is not None:
+                parsed_cache[cache_key] = file_map
+        for cid, rec in file_map.items():
+            concepts_map.setdefault(cid, rec)
     return concepts_map
 
 
-def _derive_admissible_canonical_items(
+def _validate_canonical_provenance_structure(
     provenance: object,
     *,
-    core_root: Path,
-    text_prefix: str | None = None,
-) -> set[tuple[str, str, str, str]]:
-    """Independently re-derive the exact admissible embedding items from verified files."""
-    if text_prefix is None:
-        prefixes = _ALLOWED_CANONICAL_PREFIXES
-    else:
-        if not isinstance(text_prefix, str) or text_prefix not in _ALLOWED_CANONICAL_PREFIXES:
-            raise EmbeddingCachePermissionError(
-                f"canonical text_prefix {text_prefix!r} is not an allowed encoder prefix"
-            )
-        prefixes = (text_prefix,)
+    resolved_core: Path,
+) -> CanonicalInputProvenance:
+    if not isinstance(provenance, CanonicalInputProvenance):
+        raise EmbeddingCachePermissionError("missing CanonicalInputProvenance for shared-canonical")
+    if not isinstance(provenance.core_root, str) or not provenance.core_root.strip():
+        raise EmbeddingCachePermissionError("canonical provenance missing core_root")
+    if Path(os.path.realpath(provenance.core_root)) != resolved_core:
+        raise EmbeddingCachePermissionError("canonical provenance core_root mismatch")
+    if provenance.record_kind not in ("note", "material-page"):
+        raise EmbeddingCachePermissionError(
+            f"record_kind {provenance.record_kind!r} is not admitted to shared-canonical"
+        )
+    if provenance.version is not None:
+        raise EmbeddingCachePermissionError("versioned records are not admitted to shared-canonical")
+    if (
+        not isinstance(provenance.record_id, str)
+        or not provenance.record_id.strip()
+        or provenance.record_id.startswith("card:")
+        or _CARD_HANDLE_RE.fullmatch(provenance.record_id) is not None
+        or "reading-memory" in provenance.record_id
+    ):
+        raise EmbeddingCachePermissionError("private or invalid record_id in canonical provenance")
+    if not isinstance(provenance.files, tuple) or not provenance.files:
+        raise EmbeddingCachePermissionError("canonical provenance must declare contributing files")
+    if not isinstance(provenance.concept_files, tuple):
+        raise EmbeddingCachePermissionError("canonical provenance concept_files must be a tuple")
+    return provenance
 
-    prov, verified_files, verified_concepts = _verify_canonical_provenance_bytes(
-        provenance, core_root=core_root
-    )
-    resolved_core = Path(os.path.realpath(core_root))
 
+def _derive_from_verified_bytes(
+    prov: CanonicalInputProvenance,
+    verified_files: Sequence[tuple[Path, bytes]],
+    verified_concepts: Sequence[tuple[Path, bytes]],
+    *,
+    resolved_core: Path,
+    prefixes: tuple[str, ...],
+    include_generic: bool = True,
+    parsed_concepts_cache: dict[tuple[Path, str], dict[str, Mapping[str, object]]] | None = None,
+) -> tuple[frozenset[tuple[str, str, str, str]], str | None]:
+    """Derive admissible canonical items from already-verified on-disk bytes.
+
+    Returns ``(admissible_items, note_body_or_none)`` where ``note_body_or_none``
+    allows lazy generic-section derivation only when needed.
+    """
     if prov.record_kind != "note":
         raise EmbeddingCachePermissionError(
             f"canonical derivation does not admit record_kind {prov.record_kind!r}"
@@ -572,7 +628,7 @@ def _derive_admissible_canonical_items(
             RecordSection(section_id=f"s{idx}", heading=title, text=f"{title}: {chunk}"[:1200], kind="body")
             for idx, chunk in enumerate(dossier_chunks[:6])
         ] or [RecordSection(section_id="s0", heading=title, text=title, kind="body")]
-        return _admissible_section_items("note", sections, prefixes=prefixes)
+        return frozenset(_admissible_section_items("note", sections, prefixes=prefixes)), None
 
     # Case 2: Canonical note or promoted-summary note under knowledge/.
     knowledge_root = resolved_core / "knowledge"
@@ -650,7 +706,12 @@ def _derive_admissible_canonical_items(
             f"unexpected number of files ({len(verified_files)}) in canonical note provenance"
         )
 
-    concepts_map = _load_verified_concepts(verified_concepts)
+    concept_shas = [entry.sha256 for entry in prov.concept_files]
+    concepts_map = _load_verified_concepts(
+        verified_concepts,
+        parsed_cache=parsed_concepts_cache,
+        concept_shas=concept_shas,
+    )
     raw_cids = meta.get("concepts")
     c_ids = [
         c for c in (raw_cids if isinstance(raw_cids, list) else [])
@@ -683,11 +744,43 @@ def _derive_admissible_canonical_items(
                 kind="body",
             )
         )
-    generic_sections = markdown_sections(normalize_record_text(body))
-    return (
-        _admissible_section_items("note", t1_sections, prefixes=prefixes)
-        | _admissible_section_items("note", generic_sections, prefixes=prefixes)
+    admissible = _admissible_section_items("note", t1_sections, prefixes=prefixes)
+    if include_generic:
+        generic_sections = markdown_sections(normalize_record_text(body))
+        admissible |= _admissible_section_items("note", generic_sections, prefixes=prefixes)
+        return frozenset(admissible), None
+    return frozenset(admissible), body
+
+
+def _derive_admissible_canonical_items(
+    provenance: object,
+    *,
+    core_root: Path,
+    text_prefix: str | None = None,
+) -> set[tuple[str, str, str, str]]:
+    """Independently re-derive the exact admissible embedding items from verified files."""
+    if text_prefix is None:
+        prefixes = _ALLOWED_CANONICAL_PREFIXES
+    else:
+        if not isinstance(text_prefix, str) or text_prefix not in _ALLOWED_CANONICAL_PREFIXES:
+            raise EmbeddingCachePermissionError(
+                f"canonical text_prefix {text_prefix!r} is not an allowed encoder prefix"
+            )
+        prefixes = (text_prefix,)
+
+    prov, verified_files, verified_concepts = _verify_canonical_provenance_bytes(
+        provenance, core_root=core_root
     )
+    resolved_core = Path(os.path.realpath(core_root))
+    admissible, _ = _derive_from_verified_bytes(
+        prov,
+        verified_files,
+        verified_concepts,
+        resolved_core=resolved_core,
+        prefixes=prefixes,
+        include_generic=True,
+    )
+    return set(admissible)
 
 
 @dataclass(frozen=True)
@@ -2118,10 +2211,43 @@ def _verify_canonical_items(
     core_root: Path,
     text_prefix: str | None = None,
 ) -> list[EmbeddingItem]:
-    """Fail-closed verification binding canonical files -> SHA-256 -> derived section/text."""
+    """Fail-closed verification binding canonical files -> SHA-256 -> derived section/text.
+
+    Every unique referenced file is opened with ``O_NOFOLLOW`` and SHA-256 verified
+    against live disk bytes once per call (eliminating 108x redundant concept-file
+    reads and YAML parses while keeping identical on-disk byte verification).
+    """
+    if text_prefix is None:
+        prefixes = _ALLOWED_CANONICAL_PREFIXES
+    else:
+        if not isinstance(text_prefix, str) or text_prefix not in _ALLOWED_CANONICAL_PREFIXES:
+            raise EmbeddingCachePermissionError(
+                f"canonical text_prefix {text_prefix!r} is not an allowed encoder prefix"
+            )
+        prefixes = (text_prefix,)
+
     resolved_core = Path(os.path.realpath(core_root))
-    admissible_by_prov: dict[CanonicalInputProvenance, set[tuple[str, str, str, str]]] = {}
+    reading_root = Path(os.path.realpath(resolved_core.parent / "reading-memory"))
+    materials_root = Path(os.path.realpath(resolved_core.parent / "materials"))
+    allowed_roots = (
+        resolved_core / "knowledge",
+        resolved_core / "curriculum",
+        resolved_core / "sources",
+        materials_root,
+    )
+    concepts_file = resolved_core / "knowledge" / "concepts.yaml"
+    concepts_dir = resolved_core / "knowledge" / "concepts"
+    bypass_cache = os.environ.get(NO_CACHE_ENV) == "1"
+
+    verified_source_memo: dict[ProvenanceFile, tuple[Path, bytes]] = {}
+    verified_concept_memo: dict[ProvenanceFile, tuple[Path, bytes]] = {}
+    parsed_concepts_memo: dict[tuple[Path, str], dict[str, Mapping[str, object]]] = {}
+    # prov -> (admissible_frozenset, includes_generic, lazy_body_or_none)
+    admissible_by_prov: dict[
+        CanonicalInputProvenance, tuple[frozenset[tuple[str, str, str, str]], bool, str | None]
+    ] = {}
     verified: list[EmbeddingItem] = []
+
     for entry in items:
         if not isinstance(entry, CanonicalEmbeddingItem):
             raise EmbeddingCachePermissionError(
@@ -2135,28 +2261,109 @@ def _verify_canonical_items(
             raise EmbeddingCachePermissionError(
                 "private card fields are forbidden in shared-canonical"
             )
-        prov = entry.provenance
-        if not isinstance(prov, CanonicalInputProvenance):
-            raise EmbeddingCachePermissionError(
-                "missing CanonicalInputProvenance for shared-canonical"
-            )
-        admissible = admissible_by_prov.get(prov)
-        if admissible is None:
-            admissible = _derive_admissible_canonical_items(
-                prov, core_root=resolved_core, text_prefix=text_prefix
-            )
-            admissible_by_prov[prov] = admissible
+        prov = _validate_canonical_provenance_structure(
+            entry.provenance, resolved_core=resolved_core
+        )
+        state = admissible_by_prov.get(prov)
+        if state is None:
+            # Always verify real on-disk bytes & SHA-256 via O_NOFOLLOW once per unique file.
+            v_files: list[tuple[Path, bytes]] = []
+            for pf in prov.files:
+                pair = verified_source_memo.get(pf)
+                if pair is None:
+                    pair = _verify_provenance_file(
+                        pf,
+                        label="source file",
+                        allowed_roots=allowed_roots,
+                        reading_root=reading_root,
+                    )
+                    verified_source_memo[pf] = pair
+                v_files.append(pair)
+            v_concepts: list[tuple[Path, bytes]] = []
+            for cf in prov.concept_files:
+                pair = verified_concept_memo.get(cf)
+                if pair is None:
+                    pair = _verify_provenance_file(
+                        cf,
+                        label="concept file",
+                        allowed_roots=allowed_roots,
+                        reading_root=reading_root,
+                        concepts_file=concepts_file,
+                        concepts_dir=concepts_dir,
+                    )
+                    verified_concept_memo[cf] = pair
+                v_concepts.append(pair)
+
+            cache_key = (str(resolved_core), prov, text_prefix)
+            cached_entry: tuple[frozenset[tuple[str, str, str, str]], bool] | None = None
+            if not bypass_cache:
+                with _VERIFIED_DERIVATION_LOCK:
+                    cached_entry = _VERIFIED_DERIVATION_CACHE.get(cache_key)
+                    if cached_entry is not None:
+                        _VERIFIED_DERIVATION_CACHE.move_to_end(cache_key)
+            if cached_entry is not None:
+                admissible_set, has_generic = cached_entry
+                state = (admissible_set, has_generic, None)
+            else:
+                admissible_set, lazy_body = _derive_from_verified_bytes(
+                    prov,
+                    v_files,
+                    v_concepts,
+                    resolved_core=resolved_core,
+                    prefixes=prefixes,
+                    include_generic=False,
+                    parsed_concepts_cache=parsed_concepts_memo,
+                )
+                has_generic = lazy_body is None
+                state = (admissible_set, has_generic, lazy_body)
+                if not bypass_cache:
+                    with _VERIFIED_DERIVATION_LOCK:
+                        _VERIFIED_DERIVATION_CACHE[cache_key] = (admissible_set, has_generic)
+                        _VERIFIED_DERIVATION_CACHE.move_to_end(cache_key)
+                        while len(_VERIFIED_DERIVATION_CACHE) > _MAX_VERIFIED_DERIVATION_ENTRIES:
+                            _VERIFIED_DERIVATION_CACHE.popitem(last=False)
+            admissible_by_prov[prov] = state
+
+        admissible_set, has_generic, lazy_body = state
         candidate_tuple = (
             entry.item.field,
             entry.item.record_digest,
             entry.item.chunk,
             entry.item.text,
         )
-        if candidate_tuple not in admissible:
-            raise EmbeddingCachePermissionError(
-                f"canonical embedding item for {prov.record_id!r} does not match "
-                "verified derivation from canonical source files"
-            )
+        if candidate_tuple not in admissible_set:
+            if not has_generic:
+                # Lazily expand generic markdown_sections only if a non-T1 item arrives.
+                if lazy_body is None:
+                    v_files_full = [verified_source_memo[pf] for pf in prov.files]
+                    v_concepts_full = [verified_concept_memo[cf] for cf in prov.concept_files]
+                    full_set, _ = _derive_from_verified_bytes(
+                        prov,
+                        v_files_full,
+                        v_concepts_full,
+                        resolved_core=resolved_core,
+                        prefixes=prefixes,
+                        include_generic=True,
+                        parsed_concepts_cache=parsed_concepts_memo,
+                    )
+                else:
+                    generic_sections = markdown_sections(normalize_record_text(lazy_body))
+                    full_set = admissible_set | frozenset(
+                        _admissible_section_items("note", generic_sections, prefixes=prefixes)
+                    )
+                admissible_set = full_set
+                state = (admissible_set, True, None)
+                admissible_by_prov[prov] = state
+                if not bypass_cache:
+                    cache_key = (str(resolved_core), prov, text_prefix)
+                    with _VERIFIED_DERIVATION_LOCK:
+                        _VERIFIED_DERIVATION_CACHE[cache_key] = (admissible_set, True)
+                        _VERIFIED_DERIVATION_CACHE.move_to_end(cache_key)
+            if candidate_tuple not in admissible_set:
+                raise EmbeddingCachePermissionError(
+                    f"canonical embedding item for {prov.record_id!r} does not match "
+                    "verified derivation from canonical source files"
+                )
         verified.append(entry.item)
     return verified
 

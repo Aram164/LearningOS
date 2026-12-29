@@ -2119,3 +2119,201 @@ def test_stage2c_discovery_and_memory_explore_split_zero_thrashing(
         rank_records(repo, docs, "Chebyshev", study=True, cards_only=True, card_rows=rows, hybrid=True)
     assert writes == []
     semantic_runtime.clear_embedding_cache()
+
+
+def test_phase2_canonical_provenance_dedup_concepts_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 2: _verify_canonical_items parses concepts.yaml once, checks disk bytes even on cache hit."""
+    from learning_os.derive.search.t1_ranking import _record_documents, build_canonical_records
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials import embedding_cache as ec
+
+    core = tmp_path / "LearningOS" / "repository"
+    notes_dir = core / "knowledge" / "notes"
+    notes_dir.mkdir(parents=True)
+    concepts_file = core / "knowledge" / "concepts.yaml"
+    concepts_file.write_text(
+        "concepts:\n  - id: concept-alpha\n    label: Alpha Concept\n",
+        encoding="utf-8",
+    )
+    (core / "sources").mkdir(parents=True)
+    (core / "sources" / "sources.yaml").write_text("sources: []\n", encoding="utf-8")
+    (tmp_path / "LearningOS" / "reading-memory").mkdir(mode=0o700)
+
+    note_paths: list[Path] = []
+    for idx in range(8):
+        note_id = f"note-dedup-{idx}"
+        note_file = notes_dir / f"{note_id}.md"
+        note_file.write_text(
+            f"---\nid: {note_id}\ntitle: Note {idx}\nconcepts: [concept-alpha]\n---\n\n"
+            f"# Section {idx}\n\nUnique theorem body {idx}.\n",
+            encoding="utf-8",
+        )
+        note_paths.append(note_file)
+
+    repo = load_repo(core)
+    records = build_canonical_records(repo, {})
+    assert len(records) == 8
+    docs = _record_documents(records)
+    items: list[ec.CanonicalEmbeddingItem] = []
+    for rec in records:
+        assert rec.provenance is not None
+        doc = docs[rec.id]
+        for sec in doc.sections:
+            items.append(
+                ec.CanonicalEmbeddingItem(
+                    item=ec.EmbeddingItem(
+                        text="passage: " + sec.text,
+                        field=f"record:note:{sec.kind}",
+                        record_digest=sec.section_digest,
+                        chunk="part:0",
+                    ),
+                    provenance=rec.provenance,
+                )
+            )
+
+    # Also test lazy generic markdown_sections fallback (body heading not matching t1 format).
+    generic_file = notes_dir / "note-generic.md"
+    generic_file.write_text("# Generic Heading\nGeneric content line.\n", encoding="utf-8")
+    generic_sha = hashlib.sha256(generic_file.read_bytes()).hexdigest()
+    generic_doc = record_sections.note_record(
+        "note-generic", title="note-generic", body="# Generic Heading\nGeneric content line.\n",
+    )
+    generic_sec = generic_doc.sections[0]
+    items.append(
+        ec.CanonicalEmbeddingItem(
+            item=ec.EmbeddingItem(
+                text="passage: " + generic_sec.text,
+                field=f"record:note:{generic_sec.kind}",
+                record_digest=generic_sec.section_digest,
+                chunk="part:0",
+            ),
+            provenance=ec.CanonicalInputProvenance(
+                core_root=str(core.resolve()),
+                record_kind="note",
+                record_id="note-generic",
+                version=None,
+                files=(ec.ProvenanceFile(str(generic_file.resolve()), generic_sha),),
+            ),
+        )
+    )
+
+    ec.clear_canonical_derivation_cache()
+    yaml_calls = {"count": 0}
+    real_parsed_yaml = ec.parsed_yaml
+
+    def counting_yaml(text: str):
+        if "concept-alpha" in text:
+            yaml_calls["count"] += 1
+        return real_parsed_yaml(text)
+
+    monkeypatch.setattr(ec, "parsed_yaml", counting_yaml)
+    cache = ec.SharedCanonicalCache(core)
+    # Cold call: 8 notes reference concepts.yaml, yet concepts.yaml is parsed ONLY ONCE!
+    cache.verify_items(items)
+    assert yaml_calls["count"] == 1
+
+    # Second call hits _VERIFIED_DERIVATION_CACHE (0 YAML parses) while STILL reading disk bytes.
+    yaml_calls["count"] = 0
+    cache.verify_items(items)
+    assert yaml_calls["count"] == 0
+
+    # LOS_NO_CACHE=1 bypasses _VERIFIED_DERIVATION_CACHE (and parses concepts.yaml once).
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    cache.verify_items(items)
+    assert yaml_calls["count"] == 1
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # Warm cache hit MUST STILL fail closed if an underlying note or concept file changes on disk!
+    note_paths[0].write_text("tampered note bytes\n", encoding="utf-8")
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="SHA-256 mismatch"):
+        cache.verify_items(items)
+
+    # Restore note 0 and tamper with concepts.yaml -> MUST ALSO fail closed!
+    note_paths[0].write_text(
+        "---\nid: note-dedup-0\ntitle: Note 0\nconcepts: [concept-alpha]\n---\n\n"
+        "# Section 0\n\nUnique theorem body 0.\n",
+        encoding="utf-8",
+    )
+    concepts_file.write_text("concepts:\n  - id: concept-alpha\n    label: Tampered\n", encoding="utf-8")
+    with pytest.raises(ec.EmbeddingCachePermissionError, match="SHA-256 mismatch"):
+        cache.verify_items(items)
+    ec.clear_canonical_derivation_cache()
+
+
+def test_phase2_single_pass_fingerprint_and_scandir_store_parity(tmp_path: Path) -> None:
+    """Phase 2: single-pass canonical/search-context fingerprints match standalone calls bit-for-bit."""
+    from learning_os.store import fingerprint as fp_mod
+    from learning_os.store.materials import retrieval_state as rs
+
+    core = tmp_path / "LearningOS" / "repository"
+    (core / "knowledge" / "notes").mkdir(parents=True)
+    (core / "knowledge" / "concepts.yaml").write_text("concepts: []\n", encoding="utf-8")
+    (core / "knowledge" / "notes" / "note-a.md").write_text("# A\nbody\n", encoding="utf-8")
+    (core / "knowledge" / "notes" / ".hidden.md").write_text("hidden\n", encoding="utf-8")
+    (core / "curriculum" / "modules" / "mod-1").mkdir(parents=True)
+    (core / "curriculum" / "modules" / "mod-1" / "module.yaml").write_text("id: mod-1\n", encoding="utf-8")
+    (core / "curriculum" / "units" / "unit-1").mkdir(parents=True)
+    (core / "curriculum" / "units" / "unit-1" / "unit.yaml").write_text("id: unit-1\n", encoding="utf-8")
+    # material-synthesis.yaml is in canonical_fingerprint but excluded from search_context_inputs_fingerprint!
+    (core / "curriculum" / "units" / "unit-1" / "material-synthesis.yaml").write_text(
+        "id: ms-1\n", encoding="utf-8",
+    )
+    (core / "sources" / "registry").mkdir(parents=True)
+    (core / "sources" / "sources.yaml").write_text("sources: []\n", encoding="utf-8")
+    (core / "sources" / "registry" / "s1.yaml").write_text("id: s1\n", encoding="utf-8")
+    (core / "sources" / "extra.yaml").write_text("extra: true\n", encoding="utf-8")
+    # Include an empty directory under curriculum/study-maps to verify empty-dir sentinel parity.
+    (core / "curriculum" / "study-maps").mkdir(parents=True)
+
+    standalone_canonical = fp_mod.canonical_fingerprint(core)
+    observed_files: dict[str, tuple[str, str]] = {}
+    observed_dirs: set[str] = set()
+    single_pass_canonical = fp_mod.canonical_fingerprint(
+        core, observed_files=observed_files, observed_dirs=observed_dirs,
+    )
+    assert single_pass_canonical == standalone_canonical
+    assert "curriculum/units/unit-1/material-synthesis.yaml" in observed_files
+    assert "curriculum/study-maps" in observed_dirs
+
+    standalone_ctx = rs.search_context_inputs_fingerprint(core)
+    single_pass_ctx = rs.search_context_inputs_fingerprint(
+        core, observed_repo_files=(observed_files, observed_dirs),
+    )
+    assert single_pass_ctx == standalone_ctx
+
+    # Also verify symlink sentinel parity inside curriculum/modules/.
+    sym = core / "curriculum" / "modules" / "link.yaml"
+    sym.symlink_to("mod-1/module.yaml")
+    obs_f2: dict[str, tuple[str, str]] = {}
+    obs_d2: set[str] = set()
+    assert fp_mod.canonical_fingerprint(core, observed_files=obs_f2, observed_dirs=obs_d2) == (
+        fp_mod.canonical_fingerprint(core)
+    )
+    assert rs.search_context_inputs_fingerprint(
+        core, observed_repo_files=(obs_f2, obs_d2),
+    ) == rs.search_context_inputs_fingerprint(core)
+    sym.unlink()
+
+    # Verify _store_fingerprint (scandir) reacts to card creation, modification, deletion, and top-level symlinks.
+    rm = tmp_path / "LearningOS" / "reading-memory"
+    rm.mkdir(mode=0o700)
+    fp_empty = rs.card_membership_fingerprint(rm)
+    card_file = rm / "cards" / ("a" * 64) / "p1-1" / "v1.json"
+    card_file.parent.mkdir(parents=True)
+    card_file.write_text('{"v":1}', encoding="utf-8")
+    fp_one = rs.card_membership_fingerprint(rm)
+    assert fp_one != fp_empty
+    card_file.write_text('{"v":2}', encoding="utf-8")
+    fp_mod_card = rs.card_membership_fingerprint(rm)
+    assert fp_mod_card != fp_one
+    # Unrelated sessions/log churn does NOT change card_membership_fingerprint.
+    (rm / "sessions").mkdir()
+    (rm / "sessions" / "s.json").write_text("{}", encoding="utf-8")
+    assert rs.card_membership_fingerprint(rm) == fp_mod_card
+    # Top-level subtree symlink changes card_membership_fingerprint deterministically.
+    settled_link = rm / "settled"
+    settled_link.symlink_to(rm / "cards")
+    assert rs.card_membership_fingerprint(rm) != fp_mod_card
+

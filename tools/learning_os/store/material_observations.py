@@ -72,6 +72,7 @@ class FileObservation:
 class LiveMaterialObservations:
     def __init__(self, root: Path, cache: dict | None = None):
         self._root = root.resolve()
+        self._root_prefix = os.fspath(self._root).rstrip(os.sep) + os.sep
         # The old argument remains accepted for existing callers and test fakes.
         # Index matches and byte digests never share that untyped mapping.
         self._paths: dict[tuple[Path, str], FileObservation | None] = {}
@@ -108,7 +109,11 @@ class LiveMaterialObservations:
         return path.is_file()
 
     def observe_retrieval_input(self, path: Path, *, discovery: bool = True) -> None:
-        relative = path.relative_to(self._root).as_posix()
+        raw = os.fspath(path)
+        if raw.startswith(self._root_prefix):
+            relative = raw[len(self._root_prefix):]
+        else:
+            relative = path.relative_to(self._root).as_posix()
         page_domain = relative in {"knowledge", "curriculum"} or relative.startswith((
             "knowledge/concepts", "curriculum/modules", "sources",
         ))

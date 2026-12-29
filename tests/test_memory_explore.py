@@ -1017,3 +1017,56 @@ def test_cold_scoped_lookup_loads_no_note_or_dossier_population(tmp_path, monkey
         "query": "Chebyshev", "pages_only": True, "json": True, "material": relative,
     }).payload
     assert payload["pages_only"] is True and payload["hits"]
+
+
+def test_phase2_memory_explore_uses_prepared_context_with_exact_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 2: warm --explore memory hits PreparedSearchContext (0 load_repo / 0 route resolution)."""
+    from learning_os.store.materials import retrieval_state, search_index
+
+    repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=4)
+
+    # 1. Cold run populates PreparedSearchContext; compare against LOS_NO_PREPARED_STATE=1.
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    uncached_json = _explore(repo_root, mode="lexical")
+    uncached_text = material_search(
+        _ctx(repo_root),
+        {"query": "chebyshev symmetry variance", "explore": "memory", "session": SESSION,
+         "mode": "lexical", "reply": "text"},
+    ).text_view
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+
+    cold_json = _explore(repo_root, mode="lexical")
+    assert cold_json == uncached_json
+    assert retrieval_state.lookup_prepared_search_context(repo_root).context is not None
+
+    # 2. Warm run MUST NOT call load_repo() or resolve_route_material_files().
+    monkeypatch.setattr(
+        "learning_os.app.context.load_repo",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("unexpected load_repo")),
+    )
+    monkeypatch.setattr(
+        search_index,
+        "resolve_route_material_files",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("unexpected route resolution")),
+    )
+    warm_json = _explore(repo_root, mode="lexical")
+    assert warm_json == uncached_json
+
+    warm_text = material_search(
+        _ctx(repo_root),
+        {"query": "chebyshev symmetry variance", "explore": "memory", "session": SESSION,
+         "mode": "lexical", "reply": "text"},
+    ).text_view
+    assert warm_text == uncached_text
+
+    # 3. Scoped warm --explore memory (--material) matches uncached bit-for-bit too.
+    with open_index(repo_root) as index:
+        material = next(iter(sorted(doc.material for doc in index.docs.values())))
+    warm_scoped = _explore(repo_root, mode="lexical", material=material)
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    uncached_scoped = _explore(repo_root, mode="lexical", material=material)
+    assert warm_scoped == uncached_scoped
+

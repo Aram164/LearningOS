@@ -33,7 +33,9 @@ from learning_os.domain.failures import StaleSnapshot
 from learning_os.store import digests
 from learning_os.store.contracts.local_attachments import local_paths
 from learning_os.store.fs import iter_files_and_top_symlinks
-from learning_os.store.layout import PathBoundaryError, read_bytes_inside
+from learning_os.store.layout import PathBoundaryError, plain_below, read_bytes_inside
+
+_DEFAULT_READ_BYTES_INSIDE = read_bytes_inside
 
 
 def snapshot(root, expected=None) -> str:
@@ -183,13 +185,90 @@ def _content(root: Path, path: Path) -> bytes:
 def _fingerprint_roots(
     root: Path, rel_roots, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
     visit: Callable[[Path], object] | None = None,
+    observed_files: dict[str, tuple[str, str]] | None = None,
+    observed_dirs: set[str] | None = None,
 ) -> str:
     """The canonical walk over an explicit root list. One walk, two lists:
     the write guard keeps ``CANONICAL_ROOTS``; the data-roots digest keeps
-    ``DATA_ROOTS``. Same bytes per root either way."""
+    ``DATA_ROOTS``. Same bytes per root either way.
+
+    Reads every canonical file's bytes (zero stat-only shortcuts). When
+    ``read_bytes_inside`` is unpatched and a root's ancestry is proven plain
+    (non-symlink), uses ``digests.file_content_plain_nofollow`` to avoid
+    repeating per-ancestor ``lstat`` walks for every leaf file.
+    """
+    _check_definition(definition)
+    excluded = _excluded_local_paths(root, definition)
+    below = len(os.fspath(root / "x")) - 1
+    authority = os.path.realpath(os.fspath(root))
+    fast_plain = read_bytes_inside is _DEFAULT_READ_BYTES_INSIDE
     digest = hashlib.sha256()
-    for _, relative, path in _canonical_files(root, rel_roots, definition, visit):
-        digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), _content(root, path)))
+
+    def _visit_dir(d: Path) -> None:
+        if visit is not None:
+            visit(d)
+        if observed_dirs is not None:
+            rel_d = os.fspath(d)[below:]
+            if rel_d:
+                observed_dirs.add(rel_d)
+
+    for rel_root in rel_roots:
+        base = root / rel_root
+        if visit is not None:
+            visit(base)
+        if not base.exists():
+            continue
+        root_is_plain = fast_plain and plain_below(authority, rel_root) is not None
+        if base.is_file() or base.is_symlink():
+            files: list[Path] = [base] if not base.is_symlink() else []
+            symlinks: list[Path] = [base] if base.is_symlink() else []
+            ordered = [(base, base.is_symlink())]
+        else:
+            files, symlinks = iter_files_and_top_symlinks(
+                base, visit_directory=_visit_dir if (visit is not None or observed_dirs is not None) else None,
+            )
+            symlink_set = set(symlinks)
+            ordered = [(p, p in symlink_set) for p in sorted([*files, *symlinks])]
+        for path, is_link in ordered:
+            relative = os.fspath(path)[below:]
+            if relative.startswith(".") or "/." in relative or relative in excluded:
+                if observed_files is not None and relative not in excluded:
+                    if is_link:
+                        try:
+                            observed_files[relative] = ("symlink", os.readlink(path))
+                        except OSError:
+                            observed_files[relative] = ("symlink", "<unreadable>")
+                    else:
+                        try:
+                            raw_dot = (
+                                digests.file_content_plain_nofollow(authority, relative, path)
+                                if root_is_plain
+                                else _read(root, path)
+                            )
+                            observed_files[relative] = ("file", hashlib.sha256(raw_dot).hexdigest())
+                        except (OSError, PathBoundaryError):
+                            observed_files[relative] = ("unreadable", "")
+                continue
+            if visit is not None:
+                visit(path)
+            if root_is_plain and not is_link:
+                try:
+                    data = digests.file_content_plain_nofollow(authority, relative, path)
+                except OSError:
+                    data = _content(root, path)
+            else:
+                data = _content(root, path)
+            digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), data))
+            if observed_files is not None:
+                if is_link:
+                    try:
+                        observed_files[relative] = ("symlink", os.readlink(path))
+                    except OSError:
+                        observed_files[relative] = ("symlink", "<unreadable>")
+                elif data.startswith(b"<inadmissible-symlink>\0"):
+                    observed_files[relative] = ("unreadable", "")
+                else:
+                    observed_files[relative] = ("file", hashlib.sha256(data).hexdigest())
     return digest.hexdigest()
 
 
@@ -288,6 +367,8 @@ def changed_canonical_paths(
 def canonical_fingerprint(
     root: Path, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
     visit: Callable[[Path], object] | None = None,
+    observed_files: dict[str, tuple[str, str]] | None = None,
+    observed_dirs: set[str] | None = None,
 ) -> str:
     """Return a stable digest of the authored canonical inputs under ``root``.
 
@@ -297,7 +378,14 @@ def canonical_fingerprint(
     definition 2 on; definition 1 reproduces the pre-exclusion digest for
     the operations resolver's transition comparison.
     """
-    return _fingerprint_roots(root, CANONICAL_ROOTS, definition=definition, visit=visit)
+    return _fingerprint_roots(
+        root,
+        CANONICAL_ROOTS,
+        definition=definition,
+        visit=visit,
+        observed_files=observed_files,
+        observed_dirs=observed_dirs,
+    )
 
 
 def data_roots_fingerprint(

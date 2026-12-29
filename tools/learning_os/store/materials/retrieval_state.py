@@ -30,6 +30,7 @@ import sqlite3
 import stat
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -155,10 +156,19 @@ def _relative_files(base: Path) -> list[str]:
 
 
 def repo_fingerprint(
-    core_root: Path, *, visit: Callable[[Path], object] | None = None,
+    core_root: Path,
+    *,
+    visit: Callable[[Path], object] | None = None,
+    observed_files: dict[str, tuple[str, str]] | None = None,
+    observed_dirs: set[str] | None = None,
 ) -> str:
     """Fingerprint authored inputs, pinning dependencies during the same walk."""
-    return canonical_fingerprint(Path(core_root).resolve(), visit=visit)
+    return canonical_fingerprint(
+        Path(core_root).resolve(),
+        visit=visit,
+        observed_files=observed_files,
+        observed_dirs=observed_dirs,
+    )
 
 
 def data_fingerprint(core_root: Path) -> str:
@@ -216,15 +226,40 @@ def _store_fingerprint(store_root: Path, subtrees: Sequence[str]) -> str:
     hasher.update(b"present\0")
     for subtree in subtrees:
         base = root / subtree
-        if base.is_symlink():
+        try:
+            bst = os.lstat(base)
+        except OSError:
+            continue
+        if stat.S_ISLNK(bst.st_mode):
             hasher.update(f"{subtree}:symlink\0".encode())
             continue
-        if not base.is_dir():
+        if not stat.S_ISDIR(bst.st_mode):
             continue
-        for relative in _relative_files(base):
-            path = base / relative
+        base_str = os.fspath(base)
+        prefix_len = len(base_str) + 1
+        rel_files: list[tuple[str, str]] = []
+        stack: list[str] = [base_str]
+        while stack:
+            dirpath = stack.pop()
             try:
-                data = path.read_bytes()
+                with os.scandir(dirpath) as scan:
+                    for entry in scan:
+                        try:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(entry.path)
+                            elif entry.is_file(follow_symlinks=False):
+                                rel_files.append((entry.path[prefix_len:].replace(os.sep, "/"), entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+        rel_files.sort(key=lambda item: item[0])
+        for relative, full_path in rel_files:
+            try:
+                with open(full_path, "rb") as fh:
+                    data = fh.read()
             except OSError:
                 hasher.update(f"{subtree}/{relative}:unreadable\0".encode())
                 continue
@@ -1205,6 +1240,7 @@ def _walk_algebraic_dir(
     rel_prefix: str,
     *,
     exclude_basenames: frozenset[str],
+    exclude_rel_paths: frozenset[str] = frozenset(),
 ) -> list[list[object]]:
     collected: list[list[object]] = []
     try:
@@ -1216,13 +1252,19 @@ def _walk_algebraic_dir(
         if entry.name in exclude_basenames:
             continue
         sub_rel = f"{rel_prefix}/{entry.name}"
+        if sub_rel in exclude_rel_paths:
+            continue
         sub_path = directory / entry.name
         try:
             if entry.is_symlink():
                 collected.append([sub_rel, "symlink", _safe_readlink(sub_path)])
             elif entry.is_dir(follow_symlinks=False):
                 children = _walk_algebraic_dir(
-                    root, sub_path, sub_rel, exclude_basenames=exclude_basenames,
+                    root,
+                    sub_path,
+                    sub_rel,
+                    exclude_basenames=exclude_basenames,
+                    exclude_rel_paths=exclude_rel_paths,
                 )
                 if children:
                     collected.extend(children)
@@ -1242,6 +1284,7 @@ def _walk_algebraic_roots(
     rel_paths: Sequence[str],
     *,
     exclude_basenames: frozenset[str] = frozenset(),
+    exclude_rel_paths: frozenset[str] = frozenset(),
 ) -> list[list[object]]:
     """Explicit dependency-tree digest input with absent/empty-dir/symlink sentinels."""
     rows: list[list[object]] = []
@@ -1261,7 +1304,11 @@ def _walk_algebraic_roots(
             rows.append([rel, "file", _algebraic_file_sha256(root, target)])
         elif stat.S_ISDIR(st.st_mode):
             children = _walk_algebraic_dir(
-                root, target, rel, exclude_basenames=exclude_basenames,
+                root,
+                target,
+                rel,
+                exclude_basenames=exclude_basenames,
+                exclude_rel_paths=exclude_rel_paths,
             )
             if children:
                 rows.extend(children)
@@ -1272,11 +1319,106 @@ def _walk_algebraic_roots(
     return rows
 
 
+def _algebraic_rows_from_observed(
+    root: Path,
+    rel_paths: Sequence[str],
+    observed_files: Mapping[str, tuple[str, str]],
+    observed_dirs: AbstractSet[str],
+    *,
+    exclude_basenames: frozenset[str] = frozenset(),
+    exclude_rel_paths: frozenset[str] = frozenset(),
+) -> list[list[object]]:
+    """Reconstruct exact ``_walk_algebraic_roots`` rows from a single-pass repo walk.
+
+    Produces byte-identical output to ``_walk_algebraic_roots`` without re-walking
+    or re-hashing canonical files that ``repo_fingerprint`` already read.
+    """
+    # Pre-index observed children per parent directory for O(1) tree traversal.
+    dir_children_dirs: dict[str, list[str]] = {}
+    dir_children_files: dict[str, list[tuple[str, str, str]]] = {}
+    for d in observed_dirs:
+        parent, sep, name = d.rpartition("/")
+        if sep:
+            dir_children_dirs.setdefault(parent, []).append(name)
+    for rel_f, (kind, val) in observed_files.items():
+        parent, sep, name = rel_f.rpartition("/")
+        if sep:
+            dir_children_files.setdefault(parent, []).append((name, kind, val))
+
+    def _emit_dir(rel_prefix: str) -> list[list[object]]:
+        names: dict[str, tuple[str, str]] = {}
+        for dname in dir_children_dirs.get(rel_prefix, ()):
+            names[dname] = ("dir", "")
+        for fname, kind, val in dir_children_files.get(rel_prefix, ()):
+            names[fname] = (kind, val)
+        collected: list[list[object]] = []
+        for name in sorted(names):
+            if name in exclude_basenames:
+                continue
+            sub_rel = f"{rel_prefix}/{name}"
+            if sub_rel in exclude_rel_paths:
+                continue
+            kind, val = names[name]
+            if kind == "dir":
+                children = _emit_dir(sub_rel)
+                if children:
+                    collected.extend(children)
+                else:
+                    collected.append([sub_rel, "empty-dir"])
+            elif kind == "file":
+                collected.append([sub_rel, "file", val])
+            elif kind == "symlink":
+                collected.append([sub_rel, "symlink", val])
+            else:
+                collected.append([sub_rel, "unreadable"])
+        return collected
+
+    rows: list[list[object]] = []
+    for rel in rel_paths:
+        if rel in observed_files:
+            kind, val = observed_files[rel]
+            if kind == "file":
+                rows.append([rel, "file", val])
+            elif kind == "symlink":
+                rows.append([rel, "symlink", val])
+            else:
+                rows.append([rel, "unreadable"])
+        elif rel in observed_dirs:
+            children = _emit_dir(rel)
+            if children:
+                rows.extend(children)
+            else:
+                rows.append([rel, "empty-dir"])
+        else:
+            # Absent or non-regular sentinel: confirm with one lstat (fallback if unexpected).
+            target = root / rel
+            try:
+                st = os.lstat(target)
+            except FileNotFoundError:
+                rows.append([rel, "absent"])
+            except OSError:
+                rows.append([rel, "unreadable"])
+            else:
+                if stat.S_ISLNK(st.st_mode):
+                    rows.append([rel, "symlink", _safe_readlink(target)])
+                else:
+                    rows.extend(
+                        _walk_algebraic_roots(
+                            root,
+                            (rel,),
+                            exclude_basenames=exclude_basenames,
+                            exclude_rel_paths=exclude_rel_paths,
+                        )
+                    )
+    return rows
+
+
 def search_context_inputs_fingerprint(
     core_root: Path,
     *,
     profile: str = "default",
     reader: IndexReader | None = None,
+    observed_repo_files: tuple[Mapping[str, tuple[str, str]], AbstractSet[str]] | None = None,
 ) -> dict[str, object] | None:
     """Algebraic dependency fingerprint for ``PreparedSearchContext``.
 
@@ -1293,17 +1435,47 @@ def search_context_inputs_fingerprint(
         index_identity = material_index_identity(root, reader=reader)
     except Exception:
         return None
-    concepts_inputs = _walk_algebraic_roots(
-        root, ("knowledge/concepts.yaml", "knowledge/concepts"),
-    )
-    sources_inputs = _walk_algebraic_roots(
-        root, ("sources/sources.yaml", "sources/registry", "sources"),
-    )
-    curriculum_inputs = _walk_algebraic_roots(
-        root,
-        ("curriculum/modules", "curriculum/units", "curriculum/study-maps"),
-        exclude_basenames=frozenset({"material-synthesis.yaml"}),
-    )
+    if observed_repo_files is not None:
+        obs_files, obs_dirs = observed_repo_files
+        concepts_inputs = _algebraic_rows_from_observed(
+            root, ("knowledge/concepts.yaml", "knowledge/concepts"), obs_files, obs_dirs,
+        )
+        sources_inputs = (
+            _algebraic_rows_from_observed(
+                root, ("sources/sources.yaml", "sources/registry"), obs_files, obs_dirs,
+            )
+            + _algebraic_rows_from_observed(
+                root,
+                ("sources",),
+                obs_files,
+                obs_dirs,
+                exclude_rel_paths=frozenset({"sources/sources.yaml", "sources/registry"}),
+            )
+        )
+        curriculum_inputs = _algebraic_rows_from_observed(
+            root,
+            ("curriculum/modules", "curriculum/units", "curriculum/study-maps"),
+            obs_files,
+            obs_dirs,
+            exclude_basenames=frozenset({"material-synthesis.yaml"}),
+        )
+    else:
+        concepts_inputs = _walk_algebraic_roots(
+            root, ("knowledge/concepts.yaml", "knowledge/concepts"),
+        )
+        sources_inputs = (
+            _walk_algebraic_roots(root, ("sources/sources.yaml", "sources/registry"))
+            + _walk_algebraic_roots(
+                root,
+                ("sources",),
+                exclude_rel_paths=frozenset({"sources/sources.yaml", "sources/registry"}),
+            )
+        )
+        curriculum_inputs = _walk_algebraic_roots(
+            root,
+            ("curriculum/modules", "curriculum/units", "curriculum/study-maps"),
+            exclude_basenames=frozenset({"material-synthesis.yaml"}),
+        )
     inputs_digest = hashlib.sha256(canonical_json_bytes({
         "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
         "section_schema_version": SECTION_SCHEMA_VERSION,
@@ -1354,13 +1526,16 @@ def lookup_prepared_search_context(
     reader: IndexReader | None = None,
     observed_repo_snapshot: str | None = None,
     observations: LiveMaterialObservations | None = None,
+    observed_repo_files: tuple[Mapping[str, tuple[str, str]], AbstractSet[str]] | None = None,
 ) -> PreparedSearchLookup:
     """Check the algebraic static key, then renew live source and route dependencies."""
     from learning_os.store.material_observations import LiveMaterialObservations
 
     root = Path(core_root).resolve()
     snapshot_hex = observed_repo_snapshot or ""
-    expected = search_context_inputs_fingerprint(root, profile=profile, reader=reader)
+    expected = search_context_inputs_fingerprint(
+        root, profile=profile, reader=reader, observed_repo_files=observed_repo_files,
+    )
     if expected is None:
         return PreparedSearchLookup(
             None, None, snapshot_hex, profile,

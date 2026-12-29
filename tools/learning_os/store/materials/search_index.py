@@ -3054,13 +3054,19 @@ def observe_documents(
 
 
 def memory_documents(
-    root: Path, repo: Repo, reader: IndexReader, unit: str | None, module: str | None,
-    source: str | None, material: str | None, *, observations: LiveMaterialObservations | None = None,
+    root: Path, repo: Repo | None, reader: IndexReader, unit: str | None, module: str | None,
+    source: str | None, material: str | None, *,
+    observations: LiveMaterialObservations | None = None,
+    prepared: PreparedSearchContext | None = None,
 ) -> DocumentObservation:
     if material is not None:
         _verify_material_present(root.parent / "materials", material)
-    live = _resolve_live_state(root, repo, reader, unit, module, observations=observations)
-    return observe_documents(reader, live, repo, unit, module, source, material)
+    live = _resolve_live_state(
+        root, repo, reader, unit, module, prepared=prepared, observations=observations,
+    )
+    return observe_documents(
+        reader, live, repo, unit, module, source, material, prepared=prepared,
+    )
 
 
 @dataclass
