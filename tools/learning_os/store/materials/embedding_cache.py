@@ -14,7 +14,7 @@ Two related pieces share one implementation:
   for private records. It lives only under the owner-only
   ``<LearningOS>/reading-memory/derived/embeddings/`` boundary, partitioned by
   store root and profile, and stores only keys (digests), policy digests,
-  shapes, counters and float32 vector bytes — never prose. Eviction follows
+  shapes, counters, row checksums and float32 vector bytes — never prose. Eviction follows
   **Watermarked Epoch LRU (Approximate LRU)**: below 75% of configured entry,
   logical-byte, and DB-byte caps, ``get_many()`` executes strictly in read-only
   SQLite mode (``?mode=ro``, ``BEGIN DEFERRED``, zero writes/fsyncs) unless
@@ -71,7 +71,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-CACHE_SCHEMA_VERSION = 2
+CACHE_SCHEMA_VERSION = 3
 MAX_CHARS = 8192
 MAX_ROWS = 4096
 CLIENT_BATCH_ROWS = 2048
@@ -97,7 +97,9 @@ AUTHORIZED_CANONICAL_SCOPES = frozenset({
 })
 _AUTHORIZED_CANONICAL_PREFIXES = ("gateway:", "research-broker:")
 _ENVELOPE_BYTES = 128
-_DB_FILENAME = "vectors.sqlite3"
+_LEGACY_DB_FILENAME = "vectors.sqlite3"
+_DB_FILENAME = f"vectors-v{CACHE_SCHEMA_VERSION}.sqlite3"
+_SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 _RECOVERY_LOCK_NAME = ".recovery.lock"
 _DEFAULT_MAX_DB_OVERHEAD = 2 * 1024 * 1024
 _DEFAULT_FREE_PAGE_THRESHOLD = 256
@@ -1158,6 +1160,14 @@ def embed_texts(
     )
 
 
+def _vector_checksum(key: str, policy: str, dimension: int, blob: bytes) -> bytes:
+    """Bind immutable row fields and little-endian bytes. Recency can change independently."""
+    # Digests are validated lowercase hex, sizes are decimal. The last field
+    # consumes exactly the framed byte count. This detects damage, not forgery.
+    header = f"learningos:vector:v{CACHE_SCHEMA_VERSION}:{key}:{policy}:{dimension}:float32-le:{len(blob)}:"
+    return hashlib.sha256(header.encode("ascii") + blob).digest()
+
+
 class PersistentEmbeddingCache:
     """Owner-only, bounded, transactional content-addressed private vector store."""
 
@@ -1277,8 +1287,42 @@ class PersistentEmbeddingCache:
         self._ensure_owner_dir(self.derived_root, "embeddings root")
         self._ensure_owner_dir(self.partition, "profile partition")
 
+    def _db_limit(self) -> int:
+        """Reserve rollback files without opening or migrating the previous format."""
+        legacy = 0
+        for suffix in ("", *_SQLITE_SIDECARS):
+            try:
+                status = os.lstat(self.partition / (_LEGACY_DB_FILENAME + suffix))
+            except FileNotFoundError:
+                continue
+            if (not stat.S_ISREG(status.st_mode) or status.st_nlink != 1
+                    or status.st_uid != os.getuid() or status.st_mode & 0o077):
+                raise EmbeddingCachePermissionError("unsafe legacy vector cache file")
+            legacy += status.st_size
+        if not legacy:
+            return self.max_db_bytes
+
+        # During coexistence leave room for a rollback journal as large as
+        # the new DB plus framing. Do not shrink or recover an over-budget DB.
+        limit = (self.max_db_bytes - legacy - 8192) // 2
+        if limit < 32 * 1024:
+            raise EmbeddingCacheError("insufficient space alongside legacy vector cache")
+        current = 0
+        for suffix in ("", *_SQLITE_SIDECARS):
+            try:
+                size = os.lstat(str(self.db_path) + suffix).st_size
+            except FileNotFoundError:
+                continue
+            if not suffix and size > limit:
+                raise EmbeddingCacheError("vector cache exceeds migration budget")
+            current += size
+        if current + legacy > self.max_db_bytes:
+            raise EmbeddingCacheError("vector cache sidecars exceed migration budget")
+        return limit
+
     def _prepare(self) -> None:
         self._prepare_dirs()
+        self._db_limit()
         self._prepare_db()
 
     def _prepare_db(self) -> None:
@@ -1316,7 +1360,7 @@ class PersistentEmbeddingCache:
                 ) from exc
         else:  # pragma: no cover - defensive
             raise EmbeddingCacheError("cannot create cache database")
-        for suffix in ("-journal", "-wal", "-shm"):
+        for suffix in _SQLITE_SIDECARS:
             try:
                 sidecar = os.lstat(str(self.db_path) + suffix)
             except FileNotFoundError:
@@ -1347,7 +1391,7 @@ class PersistentEmbeddingCache:
             raise EmbeddingCachePermissionError(
                 f"cache database is unreadable: {exc}"
             ) from exc
-        for suffix in ("-journal", "-wal", "-shm"):
+        for suffix in _SQLITE_SIDECARS:
             try:
                 sidecar = os.lstat(str(self.db_path) + suffix)
             except FileNotFoundError:
@@ -1380,19 +1424,10 @@ class PersistentEmbeddingCache:
         vector_columns = cls._columns(con, "vectors")
         if meta_columns and meta_columns != ("key", "value"):
             con.execute("DROP TABLE IF EXISTS meta")
-        if vector_columns and vector_columns != (
-            "key", "policy", "dim", "dtype", "vector", "nbytes", "last_used",
-        ):
-            con.execute("DROP TABLE IF EXISTS vectors")
+        expected = ("key", "policy", "dim", "dtype", "vector", "nbytes", "last_used", "checksum")
         con.execute(
             "CREATE TABLE IF NOT EXISTS meta ("
             "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-        )
-        con.execute(
-            "CREATE TABLE IF NOT EXISTS vectors ("
-            "key TEXT PRIMARY KEY, policy TEXT NOT NULL, dim INTEGER NOT NULL, "
-            "dtype TEXT NOT NULL, vector BLOB NOT NULL, nbytes INTEGER NOT NULL, "
-            "last_used INTEGER NOT NULL)"
         )
         try:
             row = con.execute(
@@ -1400,13 +1435,13 @@ class PersistentEmbeddingCache:
             ).fetchone()
         except sqlite3.DatabaseError as exc:
             raise sqlite3.DatabaseError(f"unreadable cache metadata: {exc}") from exc
-        if row is None or row[0] != str(CACHE_SCHEMA_VERSION):
+        if vector_columns != expected or row is None or row[0] != str(CACHE_SCHEMA_VERSION):
             con.execute("DROP TABLE IF EXISTS vectors")
             con.execute(
                 "CREATE TABLE vectors ("
                 "key TEXT PRIMARY KEY, policy TEXT NOT NULL, dim INTEGER NOT NULL, "
                 "dtype TEXT NOT NULL, vector BLOB NOT NULL, nbytes INTEGER NOT NULL, "
-                "last_used INTEGER NOT NULL)"
+                "last_used INTEGER NOT NULL, checksum BLOB NOT NULL)"
             )
             con.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)",
@@ -1569,10 +1604,11 @@ class PersistentEmbeddingCache:
         contract.  Recovery around *whole idempotent cache operations* lives
         in ``_run_operation``; a body exception (including
         ``sqlite3.DatabaseError``) rolls back, closes, and propagates cleanly.
-        All database preparation happens under the shared partition lock so a
-        concurrent recovery cannot unlink the file while it is being verified.
+        Serialize with recovery and legacy writers while reserving rollback
+        space. The lock is released before any embedding work.
         """
-        with self._partition_lock(shared=True):
+        with self._partition_lock(shared=False):
+            limit = self._db_limit()
             self._prepare_db()
             con: sqlite3.Connection | None = None
             try:
@@ -1583,11 +1619,11 @@ class PersistentEmbeddingCache:
                 con.execute("PRAGMA synchronous=FULL")
                 con.execute("PRAGMA busy_timeout=5000")
                 page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
-                pages = self.max_db_bytes // page_size
+                pages = limit // page_size
                 if pages < 6:
                     raise EmbeddingCacheError("storage cap below cache schema size")
                 if con.execute(f"PRAGMA max_page_count={pages}").fetchone()[0] > pages:
-                    raise sqlite3.DatabaseError("cache exceeds configured page limit")
+                    raise EmbeddingCacheError("cache exceeds configured page limit")
                 con.execute("BEGIN IMMEDIATE")
                 self._schema(con)
                 try:
@@ -1701,11 +1737,11 @@ class PersistentEmbeddingCache:
             (str(value),),
         )
 
-    def _is_near_capacity(self, entries: int, total_bytes: int, db_bytes: int) -> bool:
+    def _is_near_capacity(self, entries: int, total_bytes: int, db_bytes: int, db_limit: int) -> bool:
         return (
             entries * _WATERMARK_DENOMINATOR >= self.max_entries * _WATERMARK_NUMERATOR
             or total_bytes * _WATERMARK_DENOMINATOR >= self.max_bytes * _WATERMARK_NUMERATOR
-            or db_bytes * _WATERMARK_DENOMINATOR >= self.max_db_bytes * _WATERMARK_NUMERATOR
+            or db_bytes * _WATERMARK_DENOMINATOR >= db_limit * _WATERMARK_NUMERATOR
         )
 
     def get_many(
@@ -1742,7 +1778,7 @@ class PersistentEmbeddingCache:
             return len(present) == len(names)
 
         def read_operation(
-            con: sqlite3.Connection | None,
+            con: sqlite3.Connection | None, requested_keys: Sequence[str] = unique,
         ) -> tuple[
             dict[str, NDArray[np.float32]],
             list[str],
@@ -1752,6 +1788,7 @@ class PersistentEmbeddingCache:
         ]:
             if con is None:
                 return {}, [], [], False, None
+            db_limit = self._db_limit()
             if not _has_tables(con, "meta", "vectors"):
                 return {}, [], [], False, None
             meta_rows = dict(
@@ -1783,7 +1820,7 @@ class PersistentEmbeddingCache:
                 db_bytes = os.lstat(self.db_path).st_size
             except OSError:
                 db_bytes = 0
-            near_capacity = self._is_near_capacity(entries, total_bytes, db_bytes)
+            near_capacity = self._is_near_capacity(entries, total_bytes, db_bytes, db_limit)
             near_event: dict[str, object] | None = (
                 {
                     "profile": self.profile,
@@ -1792,7 +1829,7 @@ class PersistentEmbeddingCache:
                     "bytes": total_bytes,
                     "max_bytes": self.max_bytes,
                     "db_bytes": db_bytes,
-                    "max_db_bytes": self.max_db_bytes,
+                    "max_db_bytes": db_limit,
                 }
                 if near_capacity
                 else None
@@ -1801,57 +1838,56 @@ class PersistentEmbeddingCache:
             found: dict[str, NDArray[np.float32]] = {}
             matched_last_used: dict[str, int] = {}
             invalid: list[str] = []
-            for start in range(0, len(unique), 900):
-                chunk = unique[start:start + 900]
+            for start in range(0, len(requested_keys), 900):
+                chunk = requested_keys[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
                 rows = con.execute(
-                    f"SELECT key, policy, dim, dtype, vector, nbytes, last_used FROM vectors "
+                    "SELECT key, policy, dim, dtype, vector, nbytes, last_used, checksum FROM vectors "
                     f"WHERE key IN ({marks})",
                     tuple(chunk),
                 ).fetchall()
-                for raw_key, row_policy, dim_value, dtype, blob, nbytes, last_used in rows:
-                    key = raw_key if isinstance(raw_key, str) else ""
+                # Input keys and any supplied policy were validated once above.
+                requested = set(chunk)
+                checked: list[tuple[str, bytes, int]] = []
+                for key, row_policy, dim_value, dtype, blob, nbytes, last_used, checksum in rows:
                     valid = (
-                        bool(key)
-                        and _SHA256_RE.fullmatch(key) is not None
+                        isinstance(key, str) and key in requested
                         and isinstance(row_policy, str)
-                        and (policy is None or row_policy == policy)
-                        and isinstance(dim_value, int)
-                        and not isinstance(dim_value, bool)
-                        and dim_value == dimension
+                        and (row_policy == policy if policy is not None
+                             else _SHA256_RE.fullmatch(row_policy) is not None)
+                        and type(dim_value) is int and dim_value == dimension
                         and dtype == "float32"
-                        and isinstance(nbytes, int)
-                        and not isinstance(nbytes, bool)
-                        and nbytes == expected_nbytes
-                        and isinstance(blob, (bytes, bytearray, memoryview))
-                        and len(blob) == expected_nbytes
+                        and type(nbytes) is int and nbytes == expected_nbytes
+                        and isinstance(blob, bytes) and len(blob) == expected_nbytes
+                        and isinstance(checksum, bytes)
+                        and checksum == _vector_checksum(key, row_policy, dimension, blob)
                     )
                     if not valid:
-                        invalid.append(key or str(raw_key))
+                        invalid.append(str(key))
                         continue
-                    try:
-                        vector = np.frombuffer(
-                            bytes(blob), dtype="<f4"
-                        ).astype(np.float32, copy=True)
-                    except (TypeError, ValueError):
-                        invalid.append(key)
-                        continue
-                    if vector.shape != (dimension,) or not np.isfinite(vector).all():
-                        invalid.append(key)
-                        continue
-                    found[key] = vector
-                    lu = (
-                        last_used
-                        if isinstance(last_used, int) and not isinstance(last_used, bool) and last_used >= 0
-                        else 0
-                    )
-                    matched_last_used[key] = lu
+                    checked.append((key, blob, last_used))
+
+                # The verified byte count fixes the shape. Check finiteness in
+                # one NumPy pass per bounded SQL chunk, then detach each hit.
+                if checked:
+                    packed = b"".join(row[1] for row in checked)
+                    matrix = np.frombuffer(packed, dtype="<f4").reshape(len(checked), dimension)
+                    finite = np.isfinite(matrix).all(axis=1)
+                    for index, (key, _, last_used) in enumerate(checked):
+                        if not finite[index]:
+                            invalid.append(key)
+                            continue
+                        found[key] = matrix[index].astype(np.float32, copy=True)
+                        if near_capacity:
+                            matched_last_used[key] = (
+                                last_used if type(last_used) is int and last_used >= 0 else 0
+                            )
 
             stale_keys: list[str] = []
             if near_capacity and matched_last_used:
                 stale_keys = [
                     key
-                    for key in unique
+                    for key in requested_keys
                     if key in matched_last_used and (clock - matched_last_used[key]) >= epoch_stride
                 ]
             return found, invalid, stale_keys, needs_meta_repair, near_event
@@ -1873,10 +1909,11 @@ class PersistentEmbeddingCache:
 
         def upgrade_operation(con: sqlite3.Connection) -> None:
             if invalid:
-                for start in range(0, len(invalid), 900):
-                    chunk = sorted(set(invalid))[start:start + 900]
-                    if not chunk:
-                        continue
+                # A concurrent reader may have repaired the row since our read.
+                # Only discard rows still invalid under the write lock.
+                still_invalid = read_operation(con, invalid)[1]
+                for start in range(0, len(still_invalid), 900):
+                    chunk = still_invalid[start:start + 900]
                     marks = ",".join("?" for _ in chunk)
                     con.execute(f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk))
                 self._recompute_capacity_meta(con)
@@ -1941,7 +1978,8 @@ class PersistentEmbeddingCache:
             # Budget the live rows before inserting. VACUUM cannot reclaim
             # live rows. Also enforce SQLite's hard page ceiling per connection.
             page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
-            budget = max(0, self.max_db_bytes - 6 * page_size) // 2
+            pages = int(con.execute("PRAGMA max_page_count").fetchone()[0])
+            budget = max(0, pages - 6) * page_size // 2
             con.execute(
                 "DELETE FROM vectors WHERE typeof(nbytes) != 'integer' "
                 "OR nbytes != length(vector) OR nbytes <= 0 "
@@ -1981,9 +2019,10 @@ class PersistentEmbeddingCache:
                 _, dim, blob, nbytes = by_key[key]
                 con.execute(
                     "INSERT OR REPLACE INTO vectors"
-                    "(key, policy, dim, dtype, vector, nbytes, last_used) "
-                    "VALUES(?, ?, ?, 'float32', ?, ?, ?)",
-                    (key, policy, dim, sqlite3.Binary(blob), nbytes, clock),
+                    "(key, policy, dim, dtype, vector, nbytes, last_used, checksum) "
+                    "VALUES(?, ?, ?, 'float32', ?, ?, ?, ?)",
+                    (key, policy, dim, sqlite3.Binary(blob), nbytes, clock,
+                     _vector_checksum(key, policy, dim, blob)),
                 )
             self._set_clock(con, clock)
             kept_bytes = sum(
@@ -1999,6 +2038,8 @@ class PersistentEmbeddingCache:
         """Reclaim free pages only past a threshold, never on every operation."""
         try:
             with self._partition_lock(shared=False):
+                if self._db_limit() < self.max_db_bytes:
+                    return  # Do not allocate a VACUUM copy alongside a rollback DB.
                 self._prepare_db()
                 con = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
                 try:

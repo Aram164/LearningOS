@@ -575,7 +575,7 @@ def test_semantic_runtime_private_records_persist_and_fail_closed(tmp_path):
     cache_path = core.parent / "reading-memory" / "derived" / "embeddings"
     partitions = [path for path in cache_path.iterdir() if path.is_dir()]
     assert len(partitions) == 1
-    db_path = partitions[0] / "vectors.sqlite3"
+    db_path = partitions[0] / "vectors-v3.sqlite3"
     os.chmod(db_path, 0o644)
     runtime.clear_embedding_cache()
     fallback = runtime.embed_private_records(embedder, [item], core_root=core,
@@ -913,7 +913,7 @@ def test_persistent_disk_bound_compacts_and_leaves_no_journal(tmp_path):
     assert stats["bytes"] <= cache_mod.model.DIM * 4 * 8
     assert int(stats["db_bytes"]) <= 64 * 1024 + 16 * 1024
     for suffix in ("-journal", "-wal", "-shm"):
-        assert not (cache.partition / f"vectors.sqlite3{suffix}").exists()
+        assert not (cache.partition / f"{cache.db_path.name}{suffix}").exists()
     # Disk maintenance ran under the exclusive partition lock without errors.
     assert cache.get_many(
         [cache_mod.embedding_key(
@@ -1250,3 +1250,150 @@ def test_ordered_keys_match_the_matrix_with_repeats_and_one_policy_digest(monkey
     assert result.ordered_keys == expected
     assert result.embedded_rows == 3
     assert np.array_equal(result.vectors, np.stack([_vector(i.text) for i in items]))
+
+
+def test_same_shape_substitution_repairs_only_damaged_row(tmp_path):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    encoder = _CountingEmbedder()
+    items = [_item("alpha"), _item("beta"), _item("alpha")]
+
+    def read():
+        return cache_mod.embed_items(
+            encoder, items, memory_cache=cache_mod.VectorLRU(), persistent_cache=cache,
+            persist=True,
+        )
+
+    cold = read()
+    assert cold.embedded_rows == 2 and read().embedded_rows == 0
+    key, other, _ = cold.ordered_keys
+    with sqlite3.connect(cache.db_path) as con:
+        con.execute("UPDATE vectors SET vector=(SELECT vector FROM vectors WHERE key=?) "
+                    "WHERE key=?", (other, key))
+    repaired = read()
+    assert repaired.embedded_rows == 1 and encoder.calls[-1] == ["alpha"]
+    assert np.array_equal(repaired.vectors, cold.vectors)
+    warm = read()
+    assert warm.embedded_rows == 0 and np.array_equal(warm.vectors, cold.vectors)
+
+
+def test_row_checksum_binds_key_policy_and_bytes_without_requested_policy(tmp_path):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    policy = cache_mod.default_identity().policy_digest()
+    original, other = "a" * 64, "b" * 64
+    for sql, args, requested in (
+        ("UPDATE vectors SET key=?", (other,), other),
+        ("UPDATE vectors SET policy=?", (other,), original),
+        ("UPDATE vectors SET checksum=zeroblob(32)", (), original),
+    ):
+        cache.put_many({original: _vector("A")}, policy=policy)
+        with sqlite3.connect(cache.db_path) as con:
+            con.execute(sql, args)
+        assert cache.get_many([requested]) == {}
+        assert cache.stats()["entries"] == 0
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_vector_format_rolls_forward_without_opening_legacy_files(tmp_path, shared):
+    import sqlite3
+
+    core = _core_root(tmp_path)
+    cls = cache_mod.SharedCanonicalCache if shared else cache_mod.PersistentEmbeddingCache
+    cache = cls(core, max_db_bytes=256 * 1024)
+    legacy = cache.partition / "vectors.sqlite3"
+    legacy.parent.mkdir(parents=True, mode=0o700)
+    # The cache enforces owner-only permissions at every level.
+    for parent in legacy.parents:
+        if parent == cache.store_root:
+            break
+        parent.chmod(0o700)
+    with sqlite3.connect(legacy) as con:
+        con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        con.execute("INSERT INTO meta VALUES('schema_version','2')")
+        con.execute("CREATE TABLE vectors (key TEXT PRIMARY KEY, vector BLOB)")
+        con.execute("INSERT INTO vectors VALUES(?, ?)", ("a" * 64, _vector("old").tobytes()))
+    legacy.chmod(0o600)
+    old_bytes = legacy.read_bytes()
+    old_stat = legacy.stat()
+    identity = cache_mod.default_identity()
+    assert replace(identity, cache_schema_version=2).policy_digest() != identity.policy_digest()
+    assert cache.db_path == cache.partition / "vectors-v3.sqlite3"
+    assert cache.get_many(["a" * 64]) == {}
+    assert not cache.db_path.exists()
+    cache._prepare()
+    assert cache.stats()["entries"] == 0
+    assert cache.stats()["schema_version"] == 3
+    if not shared:
+        cache.put_many({"a" * 64: _vector("new")}, policy=identity.policy_digest())
+        assert np.array_equal(cache.get_many(["a" * 64])["a" * 64], _vector("new"))
+    cache._recover_corrupt()
+    assert legacy.read_bytes() == old_bytes
+    assert legacy.stat().st_mtime_ns == old_stat.st_mtime_ns
+    with sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True) as con:
+        assert con.execute("SELECT vector FROM vectors").fetchone()[0] == _vector("old").tobytes()
+
+
+def test_legacy_space_and_sidecars_fail_to_memory_without_discard(tmp_path):
+    core = _core_root(tmp_path)
+    cache = _cache_for(core, max_db_bytes=128 * 1024)
+    legacy = cache.partition / "vectors.sqlite3"
+    legacy.write_bytes(b"v" * 8192)
+    legacy.chmod(0o600)
+    encoder = _CountingEmbedder()
+    item = _item("keep original")
+    cold = _embed_with_persistent(encoder, cache, item)
+    assert cold.diagnostic is None and cold.embedded_rows == 1
+    before = cache.db_path.read_bytes()
+    journal = legacy.with_name(legacy.name + "-journal")
+    journal.write_bytes(b"j" * 96 * 1024)
+    journal.chmod(0o600)
+    disabled, diagnostic = cache_mod.open_private_cache(core, max_db_bytes=128 * 1024)
+    assert disabled is None and diagnostic
+    fallback = _embed_with_persistent(encoder, cache, item)
+    assert fallback.diagnostic and fallback.embedded_rows == 1
+    assert np.array_equal(fallback.vectors, cold.vectors)
+    assert journal.read_bytes() == b"j" * 96 * 1024
+    assert legacy.read_bytes() == b"v" * 8192 and cache.db_path.read_bytes() == before
+    journal.unlink()
+    assert _embed_with_persistent(encoder, cache, item).embedded_rows == 0
+
+
+def test_repair_does_not_remove_concurrently_replaced_row(tmp_path, monkeypatch):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    other = _cache_for(cache.core_root)
+    key, policy = "d" * 64, cache_mod.default_identity().policy_digest()
+    vector = _vector("concurrent")
+    cache.put_many({key: vector}, policy=policy)
+    with sqlite3.connect(cache.db_path) as con:
+        con.execute("UPDATE vectors SET vector=zeroblob(nbytes)")
+    write = cache._run_operation
+
+    def repair_first(operation):
+        other.put_many({key: vector}, policy=policy)
+        return write(operation)
+
+    monkeypatch.setattr(cache, "_run_operation", repair_first)
+    assert cache.get_many([key], policy=policy) == {}
+    assert np.array_equal(other.get_many([key], policy=policy)[key], vector)
+
+
+def test_checksum_does_not_replace_finite_check_or_retain_other_rows(tmp_path):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    policy = cache_mod.default_identity().policy_digest()
+    keys = [hashlib.sha256(str(i).encode()).hexdigest() for i in range(905)]
+    cache.put_many({key: _vector(key) for key in keys}, policy=policy)
+    bad = np.full(cache_mod.model.DIM, np.nan, dtype="<f4").tobytes()
+    digest = cache_mod._vector_checksum(keys[0], policy, cache_mod.model.DIM, bad)
+    with sqlite3.connect(cache.db_path) as con:
+        con.execute("UPDATE vectors SET vector=?,checksum=? WHERE key=?", (bad, digest, keys[0]))
+    got = cache.get_many(keys, policy=policy)
+    assert set(got) == set(keys[1:])
+    assert all(v.flags.owndata and np.array_equal(v, _vector(k)) for k, v in got.items())
+    assert cache.stats()["entries"] == 904

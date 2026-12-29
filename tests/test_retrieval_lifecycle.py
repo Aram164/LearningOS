@@ -1405,7 +1405,7 @@ def test_stage2a_shared_canonical_canary_non_interference_and_cross_partition_re
     assert shared_cache.db_path.is_file()
     # Public search must NOT have created any non-shared private partition.
     non_shared_dbs = [
-        p for p in emb_root.rglob("vectors.sqlite3")
+        p for p in emb_root.rglob("vectors*.sqlite3")
         if p != shared_cache.db_path
     ]
     assert non_shared_dbs == []
@@ -2595,3 +2595,44 @@ def test_issue5_canonical_fingerprint_refuses_ancestor_symlink_swap_mid_walk(
 
 
 
+
+
+def test_shared_canonical_substituted_vector_reverified_before_repair(tmp_path):
+    import numpy as np
+
+    from learning_os.store.materials import embedding_cache as ec
+
+    core = tmp_path / "repository"
+    path = core / "knowledge" / "notes" / "note-ok.md"
+    path.parent.mkdir(parents=True)
+    (tmp_path / "reading-memory").mkdir(mode=0o700)
+    body = "# OK\nBody\n"
+    path.write_text(body, encoding="utf-8")
+    prov = ec.CanonicalInputProvenance(
+        core_root=str(core.resolve()), record_kind="note", record_id="note-ok",
+        version=None, files=(ec.ProvenanceFile(str(path.resolve()), hashlib.sha256(path.read_bytes()).hexdigest()),),
+    )
+    section = record_sections.note_record("note-ok", title="note-ok", body=body).sections[0]
+    item = ec.EmbeddingItem(text="passage: " + section.text, field=f"record:note:{section.kind}",
+                            record_digest=section.section_digest, chunk="part:0")
+    cache = ec.SharedCanonicalCache(core)
+    encoder = _deterministic_embedder()
+
+    def read():
+        return ec.embed_canonical_items(
+            encoder, [ec.CanonicalEmbeddingItem(item, prov)], core_root=core,
+            persistent_cache=cache, memory_cache=ec.VectorLRU(),
+        )
+
+    cold = read()
+    assert cold.embedded_rows == 1 and read().embedded_rows == 0
+    with sqlite3.connect(cache.db_path) as con:
+        con.execute("UPDATE vectors SET vector=?", (np.roll(cold.vectors[0], 1).astype("<f4").tobytes(),))
+    path.write_text("changed", encoding="utf-8")
+    with pytest.raises(ec.EmbeddingCachePermissionError):
+        read()
+    assert encoder.rows == 1
+    path.write_text(body, encoding="utf-8")
+    repaired = read()
+    assert repaired.embedded_rows == 1 and np.array_equal(repaired.vectors, cold.vectors)
+    assert read().embedded_rows == 0
