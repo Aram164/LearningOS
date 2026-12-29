@@ -3403,7 +3403,6 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     material_filter = req.get("material")
     prepared_eligible = (
         source_filter is None
-        and material_filter is None
         and not req.get("lecture")
         and not (req.get("reply") and not req.get("json"))
     )

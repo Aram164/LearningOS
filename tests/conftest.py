@@ -42,6 +42,18 @@ os.environ[TRACE_STORE_DENY_ENV] = os.pathsep.join(
 SHARED_GENERATED_AT = "shared-test-snapshot"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _register_all_handlers():
+    """Populate the full operation registry once for in-process tests.
+
+    Production imports only the requested handler module; tests that inspect
+    the registry directly still see the historical complete registration.
+    """
+    from learning_os.app.handlers import load_all
+
+    load_all()
+
+
 @pytest.fixture(autouse=True)
 def _unbind_diagnostic_store_between_tests():
     """Unbind the process-global trace store after every test (JF-03).

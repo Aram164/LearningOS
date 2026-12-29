@@ -6,9 +6,6 @@ import contextlib
 import os
 import sys
 
-from learning_os.app.lock import LOS_LOCK_TIMEOUT_ENV, silent_wait
-from learning_os.app.outcomes import classify, resolve
-
 
 def _apply_text_reply_env(args) -> None:
     """Fill ``args.reply`` and ``args.lecture`` from chat env when text mode applies."""
@@ -17,9 +14,10 @@ def _apply_text_reply_env(args) -> None:
     operation = getattr(args, "_operation", None)
     if not isinstance(operation, str):
         return
-    from learning_os.app import handlers as _handlers  # noqa: F401
+    from learning_os.app.handlers import ensure_registered
     from learning_os.app.registry import REGISTRY
 
+    ensure_registered(operation)
     entry = REGISTRY.get(operation)
     if entry is None or entry.text is None:
         return
@@ -51,11 +49,21 @@ def run(args) -> int:
         return 2
     _apply_text_reply_env(args)
     if args.lock_timeout is not None:
+        from learning_os.app.lock import LOS_LOCK_TIMEOUT_ENV
+
         os.environ[LOS_LOCK_TIMEOUT_ENV] = str(args.lock_timeout)
     try:
-        with silent_wait() if getattr(args, "picture", False) else contextlib.nullcontext():
+        if getattr(args, "picture", False):
+            from learning_os.app.lock import silent_wait
+
+            wait_context = silent_wait()
+        else:
+            wait_context = contextlib.nullcontext()
+        with wait_context:
             return args.func(args)
     except Exception as exc:
+        from learning_os.app.outcomes import classify, resolve
+
         row = classify(exc, "cli")
         if row is None:
             raise

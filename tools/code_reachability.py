@@ -366,6 +366,77 @@ def analyse(
             direct_graph[parser_module].add(module_name)
         if seen != order:
             configuration_errors.append(f"missing generated CLI bindings: {sorted(order - seen)}")
+    # Converted CLI operations resolve their owning handler module through the
+    # literal operation map in handlers/__init__.py instead of importing every
+    # handler eagerly.  Its edges are still owned by the handler package, so a
+    # disconnected package (or an unknown module in the map) fails closed.
+    handlers_module = "learning_os.app.handlers"
+    handlers_path = modules.get(handlers_module)
+    if handlers_path is not None and handlers_path.name == "__init__.py":
+        try:
+            handlers_tree = ast.parse(handlers_path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError) as exc:
+            configuration_errors.append(f"{handlers_path.name}: {exc}")
+        else:
+            mapping: dict[str, str] | None = None
+            modules_literal: tuple[str, ...] | None = None
+            for node in handlers_tree.body:
+                if isinstance(node, ast.Assign):
+                    names = {
+                        target.id for target in node.targets if isinstance(target, ast.Name)
+                    }
+                    value_node = node.value
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    names = {node.target.id}
+                    value_node = node.value
+                else:
+                    continue
+                if value_node is None:
+                    continue
+                if "OPERATION_MODULES" in names:
+                    try:
+                        value = ast.literal_eval(value_node)
+                    except (ValueError, TypeError):
+                        value = None
+                    if (
+                        isinstance(value, dict)
+                        and all(
+                            isinstance(k, str) and isinstance(v, str)
+                            for k, v in value.items()
+                        )
+                    ):
+                        mapping = value
+                    else:
+                        configuration_errors.append(
+                            "handlers OPERATION_MODULES is not a literal operation-to-module map"
+                        )
+                elif "HANDLER_MODULES" in names:
+                    try:
+                        value = ast.literal_eval(value_node)
+                    except (ValueError, TypeError):
+                        value = None
+                    if isinstance(value, tuple) and all(
+                        isinstance(item, str) for item in value
+                    ):
+                        modules_literal = value
+                    else:
+                        configuration_errors.append(
+                            "handlers HANDLER_MODULES is not a literal module tuple"
+                        )
+            if mapping is not None:
+                if modules_literal is not None and set(mapping.values()) != set(modules_literal):
+                    configuration_errors.append(
+                        "handlers HANDLER_MODULES does not cover OPERATION_MODULES"
+                    )
+                for suffix in sorted(set(mapping.values())):
+                    target = f"{handlers_module}.{suffix}"
+                    if target not in modules:
+                        configuration_errors.append(
+                            f"handlers OPERATION_MODULES names unowned module: {target}"
+                        )
+                        continue
+                    graph[handlers_module].update(_existing_with_parents(target, modules))
+                    direct_graph[handlers_module].add(target)
     reachable: set[str] = set()
     queue = deque(root_modules)
     while queue:

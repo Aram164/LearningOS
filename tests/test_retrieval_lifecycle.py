@@ -197,6 +197,36 @@ def test_prepared_search_context_parity_spy_and_cache_disabled(
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_material_only_scope_uses_prepared_context_with_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _search(world)
+    material = str(first["hits"][0]["material"])
+    prepared_scoped = _search(world, material=material)
+    assert prepared_scoped["hits"]
+    assert all(hit["material"] == material for hit in prepared_scoped["hits"])
+    # Warm scoped request must not reload the full repository.
+    monkeypatch.setattr("learning_os.store.loading.load_repo",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
+    assert _search(world, material=material) == prepared_scoped
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    fresh_scoped = _search(world, material=material)
+    assert fresh_scoped == prepared_scoped
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+    # Source + material still combines the full source scope with the material.
+    key = str(first["hits"][0].get("source_id") or "")
+    if key:
+        source_and_material = _search(world, material=material, source=key)
+        monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+        try:
+            fresh_both = _search(world, material=material, source=key)
+        finally:
+            monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+        assert source_and_material == fresh_both
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
 def test_prepared_search_invalidation_matrix(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _search(world)
     assert lookup_prepared_search_context(world).context is not None

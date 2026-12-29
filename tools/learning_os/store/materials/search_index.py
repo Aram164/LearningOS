@@ -2221,13 +2221,13 @@ def _resolve_requested_scope(
     """
     if source_id is None and material is None:
         return None
-    assert repo is not None, "a requested scope needs the loaded repository"
+    if source_id is not None:
+        assert repo is not None, "a requested scope needs the loaded repository"
     excluded_by_sha = {ex.sha256: ex for ex in reader.excluded}
-    scope = (
-        _resolve_source_scope(repo, reader, live, source_id, excluded_by_sha)
-        if source_id is not None
-        else None
-    )
+    if source_id is not None:
+        scope = _resolve_source_scope(repo, reader, live, source_id, excluded_by_sha)
+    else:
+        scope = None
     if material is not None:
         member = _material_member(reader, live, material, excluded_by_sha)
         if scope is None:
@@ -3111,7 +3111,7 @@ def execute_search(
         expected_observations = raw_expected.strip()
     prepared = (
         prepared_context
-        if prepared_context is not None and source_id is None and material is None
+        if prepared_context is not None and source_id is None
         else None
     )
     key = (repo_root, id(repo), id(prepared), index_path, unit_id, module_id, source_id)

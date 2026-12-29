@@ -22,8 +22,10 @@ import pytest
 import yaml
 from scenario_harness import render_violations
 
-import learning_os.app.handlers  # noqa: F401  (registration side effect)
+from learning_os.app.handlers import load_all
 from learning_os.app.registry import REGISTRY
+
+load_all()
 
 ROOT = Path(__file__).resolve().parent.parent
 LEARNING_OS_DIR = ROOT / "tools/learning_os"

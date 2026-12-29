@@ -8,11 +8,11 @@ main.
 
 from __future__ import annotations
 
-import contextvars
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from learning_os.app.backup_manifest import BackupManifestError
+from learning_os.app.context import record_gateway_refusal, take_gateway_refusal
 from learning_os.derive.health import HealthReportError
 from learning_os.derive.masters_catalog import MastersPlanningError
 from learning_os.derive.material_synthesis import MaterialSynthesisError
@@ -51,29 +51,21 @@ from learning_os.store.contracts.write_scopes import WriteScopeError
 from learning_os.store.layout import PathBoundaryError
 from learning_os.store.legacy_archive import LegacyArchiveError
 
-#: The typed refusal a failed handler step recorded for the gateway.
-#:
-#: Handlers answer with an int exit code plus printed prose, so a typed
-#: refusal caught inside a handler (a revision conflict in
-#: ``_write_transaction``, a stale delivery in the AI-action handler)
-#: would lose its type at that boundary. The catching step records the
-#: ``(code, retryable)`` pair here instead, and the gateway dispatch
-#: takes it after a non-zero return. Never reconstructed from prose or
-#: from the exit code: exit 3 alone is ambiguous (a snapshot guard, a
-#: revision conflict, and a stale reviewed digest all use it).
-_GATEWAY_REFUSAL: contextvars.ContextVar[Refusal | None] = (
-    contextvars.ContextVar("learningos_gateway_refusal", default=None)
-)
+# The refusal contextvar and its helpers live with the request context so the
+# CLI success path need not import the outcome table.  They remain re-exported
+# here under their historical names.
+__all__ = [
+    "TABLE",
+    "Row",
+    "classify",
+    "error_object",
+    "exit_for",
+    "record_gateway_refusal",
+    "refusal_from_failure",
+    "resolve",
+    "take_gateway_refusal",
+]
 
-def record_gateway_refusal(code: str, retryable: bool) -> None:
-    """Carry one typed refusal across the handler's int-exit boundary."""
-    _GATEWAY_REFUSAL.set(Refusal(code, retryable))
-
-def take_gateway_refusal() -> Refusal | None:
-    """Read and clear the recorded refusal, if any."""
-    refusal = _GATEWAY_REFUSAL.get()
-    _GATEWAY_REFUSAL.set(None)
-    return refusal
 
 def refusal_from_failure(failure: BaseException) -> Refusal | None:
     """Map a refusal to its V2 ``(code, retryable)`` by type, never by prose.

@@ -40,8 +40,8 @@ from learning_os.adapters.study_policies import (
     REVIEWED_SEALING_CAPABILITIES,
     requires_reviewed_seal,
 )
-from learning_os.app import handlers  # noqa: F401  (registration side effect)
 from learning_os.app.admission import ingress_refusal
+from learning_os.app.handlers import load_all as _load_handlers
 from learning_os.app.registry import REGISTRY
 from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.gateway import (
@@ -64,6 +64,8 @@ from learning_os.store.study_fence import (
     read_optional_study_or_staged_file,
     write_local_output_file,
 )
+
+_load_handlers()
 
 # capability-envelope.schema.json bounds request_id at 128 characters.
 REQUEST_ID_MAX = 128

@@ -23,6 +23,7 @@ Used by: `cli-adapter`, `operation-pipeline`.
 ## Invariants
 
 - Handlers must use proposals and shared commit, never a private canonical writer. Pinning: `tests/test_capability_dispatch.py`.
+- Handler registration is lazy: `handlers/__init__.py` carries the literal `OPERATION_MODULES` map (each operation exactly once to its owning module), imports only the requested handler module through `ensure_registered(operation)`, and keeps `load_all()` for full-registry callers. Every registry consumer ensures its operation first; the map is pinned against the modules' `@register` decorators and reachability follows the map only from the handler package. Pinning: `tests/test_arch_cli_parity.py`, `tests/test_code_reachability.py`.
 
 | Family module | Responsibility |
 |---|---|

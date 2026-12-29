@@ -27,8 +27,10 @@ import pytest
 from arch_audit_hook import SITE_WITNESS_ENV
 from plan_refusal_proofs import prove as _prove_helper_plan_backstop
 
-import learning_os.app.handlers  # noqa: F401  (registration side effect)
+from learning_os.app.handlers import load_all
 from learning_os.app.registry import REGISTRY
+
+load_all()
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = ROOT / "tests/scenarios/cases"

@@ -13,14 +13,16 @@ from types import SimpleNamespace
 import pytest
 from repo_builders import LOS, add_curriculum, rich_fixture, run_los
 
-import learning_os.app.handlers  # noqa: F401
 from learning_os.adapters.cli_entry import _apply_text_reply_env
 from learning_os.app import pipeline as pipeline_module
+from learning_os.app.handlers import load_all
 from learning_os.app.proposal import Result
 from learning_os.app.registry import REGISTRY
 from learning_os.app.render import RenderPurityError
 from learning_os.app.study_replies import format_command, text_reply_payload
 from learning_os.store.fingerprint import canonical_fingerprint
+
+load_all()
 
 
 def _run_env(repo, *argv: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:

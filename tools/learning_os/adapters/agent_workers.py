@@ -64,7 +64,11 @@ def _worker_run(connection: Channel, root_text: str, tasks: list[tuple[int, list
                     continue
                 begin = time.monotonic()
                 args = parser.parse_args(["--root", root_text, *argv])
-                entry = REGISTRY.get(getattr(args, "_operation", ""))
+                operation_name = getattr(args, "_operation", "")
+                from learning_os.app.handlers import ensure_registered
+
+                ensure_registered(operation_name)
+                entry = REGISTRY.get(operation_name)
                 if Path(args.root).resolve() != root or entry is None or not entry.parallel_safe or entry.kind not in ("query", "tool") or getattr(args, "feed", None):
                     raise ValueError("operation is not admitted as a parallel read")
                 outcome = invoke_outcome(args)

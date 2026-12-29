@@ -124,8 +124,10 @@ def build_index(root: Path, executor, *, resolve_tasks: bool = True) -> dict:
     if str(TOOLS) not in sys.path:
         sys.path.insert(0, str(TOOLS))
     from learning_os.adapters.cli_parser import build_parser
+    from learning_os.app.handlers import load_all
     from learning_os.app.registry import REGISTRY, OperationEffects
 
+    load_all()
     parser = getattr(executor, "parser", None) or build_parser()
     choices = parser._subparsers._group_actions[0].choices  # noqa: SLF001
     verb_to_operation = {}

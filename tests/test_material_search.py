@@ -34,8 +34,8 @@ from conftest import build_mini_repo  # noqa: E402
 from repo_builders import run_los, write_minimal_pdf, write_yaml  # noqa: E402
 from scenario_fixtures import FIXED_DAY, rich_world  # noqa: E402
 
-import learning_os.app.handlers  # noqa: F401, E402
 from learning_os.app.context import OpContext  # noqa: E402
+from learning_os.app.handlers import load_all  # noqa: E402
 from learning_os.app.registry import REGISTRY  # noqa: E402
 from learning_os.derive.projection.outputs import generate_all, write_outputs  # noqa: E402
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused  # noqa: E402
@@ -58,6 +58,8 @@ from learning_os.store.materials.search_index import (  # noqa: E402
     parse_outline_payload,
     span_pages_for,
 )
+
+load_all()
 
 needs_pdftotext = pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
 # The real books lie beside the repository on Aram's Mac and are never uploaded.

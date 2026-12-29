@@ -208,8 +208,10 @@ def test_the_declared_kind_is_the_kind_the_runtime_gives_the_command():
     one. Nothing compared them, so the contract and the behaviour disagreed
     quietly.
     """
-    import learning_os.app.handlers  # noqa: F401  (populates the registry)
+    from learning_os.app.handlers import load_all
     from learning_os.app.registry import REGISTRY
+
+    load_all()
     from learning_os.store.contracts.verb_catalogue import build_verb_catalogue
 
     catalogue = build_verb_catalogue(ROOT)
@@ -1020,3 +1022,122 @@ def test_actual_old_source_supplement_parity():
             recorded["namespace"] = namespace
         recorded = _normalize_claim_surface_observation(parser, row["argv"], recorded)
         assert actual == _current_recorded_errors(recorded), row["source"]
+
+
+# --------------------------------------------------- selective import parity
+
+
+def test_lazy_operation_map_matches_register_decorators():
+    import ast
+
+    from learning_os.app.handlers import HANDLER_MODULES, OPERATION_MODULES
+
+    handlers_dir = ROOT / "tools/learning_os/app/handlers"
+    scanned: dict[str, str] = {}
+    modules: set[str] = set()
+    for path in sorted(handlers_dir.glob("*.py")):
+        if path.name in {"__init__.py", "_shared.py"}:
+            continue
+        module = path.stem
+        modules.add(module)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for decorator in node.decorator_list:
+                if (
+                    isinstance(decorator, ast.Call)
+                    and isinstance(decorator.func, ast.Name)
+                    and decorator.func.id == "register"
+                    and decorator.args
+                    and isinstance(decorator.args[0], ast.Constant)
+                    and isinstance(decorator.args[0].value, str)
+                ):
+                    operation = decorator.args[0].value
+                    assert operation not in scanned, operation
+                    scanned[operation] = module
+    assert OPERATION_MODULES == scanned
+    assert set(HANDLER_MODULES) == modules
+    assert len(HANDLER_MODULES) == len(set(HANDLER_MODULES))
+    assert len(OPERATION_MODULES) == 112
+
+
+def test_lazy_registration_imports_only_the_requested_handler():
+    import os
+    import subprocess
+
+    script = (
+        "import sys\n"
+        "import learning_os.adapters.cli_entry\n"
+        "assert 'learning_os.app.outcomes' not in sys.modules\n"
+        "import learning_os.app.pipeline\n"
+        "assert 'learning_os.app.outcomes' not in sys.modules\n"
+        "assert 'learning_os.app.handlers' not in sys.modules\n"
+        "from learning_os.app.handlers import ensure_registered\n"
+        "from learning_os.app.registry import REGISTRY\n"
+        "assert ensure_registered('material.search') is True\n"
+        "assert ensure_registered('not.an.operation') is False\n"
+        "assert 'material.search' in REGISTRY and 'note.search' not in REGISTRY\n"
+        "assert 'learning_os.app.handlers.materials' in sys.modules\n"
+        "assert 'learning_os.app.handlers.notes' not in sys.modules\n"
+        "assert 'learning_os.app.outcomes' not in sys.modules\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT / "tools")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", script], cwd=ROOT, env=env,
+        capture_output=True, text=True, timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--help"],
+        ["--root", "{root}", "--help"],
+        ["--help", "--root", "{root}"],
+        ["--root={root}", "--help"],
+        ["--lock-timeout", "2", "--help"],
+        ["--as-of", "2026-01-01", "--help"],
+        ["--help", "--bogus"],
+    ],
+)
+def test_help_fast_path_matches_real_parser(tmp_path: Path, argv: list[str]):
+    import os
+    import subprocess
+
+    args = [part.format(root=tmp_path) for part in argv]
+    env = dict(os.environ)
+    env.pop("LOS_GATE_SOCK", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    done = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "tools/los.py"), *args],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    from learning_os.adapters.cli_parser import agent_help
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == agent_help()
+    assert done.stderr == ""
+
+
+def test_help_fast_path_leaves_parser_errors_unchanged(tmp_path: Path):
+    import os
+    import subprocess
+
+    env = dict(os.environ)
+    env.pop("LOS_GATE_SOCK", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    for argv in (
+        ["--root", "--help"],
+        ["--root", str(tmp_path), "--not-a-command"],
+    ):
+        done = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "tools/los.py"), *argv],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        )
+        assert done.returncode == 2, (argv, done.stdout, done.stderr)
+        assert done.stdout == ""
+        assert "usage: los" in done.stderr

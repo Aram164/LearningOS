@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from learning_os.app import handlers as _handlers  # noqa: F401
 from learning_os.app.pipeline import Outcome, run_cli
 from learning_os.app.read_session import ReadSession
 from learning_os.app.registry import REGISTRY, OperationEffects
@@ -58,6 +57,9 @@ def run_as_of_cli(
     base_ref: str = "HEAD",
 ) -> Outcome:
     """Run read-only ``operation`` against the verified historical state at ``target``."""
+    from learning_os.app.handlers import ensure_registered
+
+    ensure_registered(operation)
     entry = REGISTRY.get(operation)
     if entry is None:
         return _refusal_outcome(operation, "UNKNOWN_OPERATION", f"--as-of: unknown operation {operation!r}")

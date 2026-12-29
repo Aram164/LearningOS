@@ -22,8 +22,10 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
-import learning_os.app.handlers  # noqa: F401  (registration side effect)
+from learning_os.app.handlers import load_all
 from learning_os.app.registry import REGISTRY
+
+load_all()
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = ROOT / "tests/scenarios/cases"

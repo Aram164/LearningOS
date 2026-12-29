@@ -1431,8 +1431,10 @@ def test_handler_sites_only_the_two_lookup_misses(mini_repo, tmp_path,
     import arch_audit_hook
     from arch_audit_hook import SITE_WITNESS_ENV
 
-    import learning_os.app.handlers  # noqa: F401  (registration side effect)
     import los
+    from learning_os.app.handlers import load_all
+
+    load_all()
     from learning_os.app import pipeline as pipeline_module
 
     _prepared_long_route(mini_repo, request_id="ai-request-sites")

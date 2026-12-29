@@ -12,25 +12,16 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from learning_os.app import handlers  # noqa: F401  (registration side effect)
-from learning_os.app.admission import (
-    gesture_allowed,
-    gesture_refusal,
-    ingress_refusal,
-)
-from learning_os.app.check import check_proposal
-from learning_os.app.commit import commit_proposal
 from learning_os.app.context import OpContext
+from learning_os.app.context import take_gateway_refusal as _take_gateway_refusal
 from learning_os.app.encoders import json_layout as _json_layout
 from learning_os.app.gateway import context_from_v2 as _context_from_v2
 from learning_os.app.gateway import prepare_dispatch, review_evidence_error
 from learning_os.app.gateway import preview_request_context as _preview_request_context
 from learning_os.app.gateway import validate_capability_envelope as _validate_capability_envelope
 from learning_os.app.lock import operator_lock as _operator_lock
-from learning_os.app.outcomes import classify, error_object, resolve
-from learning_os.app.outcomes import take_gateway_refusal as _take_gateway_refusal
 from learning_os.app.proposal import (
     CommitConfirmation,
     CommitOutcome,
@@ -44,14 +35,6 @@ from learning_os.app.proposal import (
     delivery_output,
 )
 from learning_os.app.registry import REGISTRY, Operation, OperationEffects
-from learning_os.app.render import call_renderer
-from learning_os.app.session import (
-    UNPROVABLE_AGGREGATE_LEDGERS,
-)
-from learning_os.app.session import (
-    repair_replayed_session_ownership as _repair_replayed_session_ownership,
-)
-from learning_os.app.study_replies import text_reply_payload
 from learning_os.domain.codes import (
     INTERNAL_FAILURE,
     INVALID_REQUEST,
@@ -75,8 +58,6 @@ from learning_os.domain.failures import (
     WriteRefused,
 )
 from learning_os.domain.failures import ReplayRecoveryError as _ReplayRecoveryError
-from learning_os.domain.transaction import TransactionResult
-from learning_os.store.contracts.capability_catalog import CapabilityDefinition, command_definitions
 from learning_os.store.contracts.gateway import (
     GATEWAY_SCHEMA_VERSION,
     INGRESS_CLI,
@@ -87,13 +68,45 @@ from learning_os.store.contracts.gateway import (
     verified_gateway_snapshot,
 )
 from learning_os.store.contracts.requests import request_schema
-from learning_os.store.diagnostics import conventions as diag_conventions
-from learning_os.store.diagnostics import tracer as diag_tracer
-from learning_os.store.evidence import (
-    replay_for_request,
-)
-from learning_os.store.fingerprint import canonical_fingerprint
-from learning_os.store.revisions import load_revisions
+
+if TYPE_CHECKING:
+    from learning_os.domain.transaction import TransactionResult
+    from learning_os.store.contracts.capability_catalog import CapabilityDefinition
+
+
+# The outcome table, commit engine, renderer and session/evidence helpers pull
+# broad dependency trees.  They are imported only on the paths that need them
+# so a successful read command loads its own handler instead of the full
+# command surface.  Module-level wrappers keep the historical patch seams
+# (tests replace ``pipeline.commit_proposal``/``classify``/...).
+def classify(exc: BaseException, context: str):
+    from learning_os.app.outcomes import classify as _classify
+
+    return _classify(exc, context)
+
+
+def error_object(*args, **kwargs):
+    from learning_os.app.outcomes import error_object as _error_object
+
+    return _error_object(*args, **kwargs)
+
+
+def resolve(row, exc: BaseException):
+    from learning_os.app.outcomes import resolve as _resolve
+
+    return _resolve(row, exc)
+
+
+def commit_proposal(*args, **kwargs):
+    from learning_os.app.commit import commit_proposal as _commit_proposal
+
+    return _commit_proposal(*args, **kwargs)
+
+
+def _ensure_handlers(operation: str) -> None:
+    from learning_os.app.handlers import ensure_registered
+
+    ensure_registered(operation)
 
 
 @dataclass(frozen=True)
@@ -162,6 +175,9 @@ def _check_payload(
     ctx: OpContext, entry: Operation, proposal: TransactionProposal, payload: dict[str, object],
 ) -> dict[str, object]:
     """Validate once and pass the prepared data to the check renderer."""
+    from learning_os.app.check import check_proposal
+    from learning_os.app.render import call_renderer
+
     record = check_proposal(ctx, proposal, include_impact=True)
     if entry.render_check is None:
         return record
@@ -295,6 +311,7 @@ def run_cli(root: Path, operation: str, args) -> Outcome:
     kind string takes the exclusive lock (fail-safe default, S13 candidate J17).
     """
 
+    _ensure_handlers(operation)
     entry = REGISTRY[operation]
     if entry.lock == "none":
         return _execute_cli(root, operation, entry, args)
@@ -331,6 +348,8 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
         result = entry.handler(ctx, req)
         if isinstance(result.payload, GatewayDispatch):
             from learning_os.store.contracts.capability_catalog import command_definitions
+            from learning_os.store.diagnostics import tracer as diag_tracer
+
             envelope = result.payload.envelope
             attempt = diag_tracer.begin_attempt({"capability": envelope["capability"]})
             return run_gateway(root, envelope, requested=envelope["capability"],
@@ -367,6 +386,9 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
             and entry.text is not None
             and result.text_view is not None
         ):
+            from learning_os.app.render import call_renderer
+            from learning_os.app.study_replies import text_reply_payload
+
             stdout = call_renderer(operation, "text", entry.text, result.text_view) + "\n"
             snapshot_id = result.text_view.get("snapshot_id")
             if snapshot_id is None and isinstance(payload, dict):
@@ -376,6 +398,8 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
                 )
             payload = text_reply_payload(snapshot_id)
         elif entry.human is not None and not getattr(args, "json", False):
+            from learning_os.app.render import call_renderer
+
             stdout = (call_renderer(operation, "human", entry.human, payload, view)
                       if view is not None else
                       call_renderer(operation, "human", entry.human, payload)) + "\n"
@@ -544,6 +568,9 @@ def _v2_response(
     result: dict | None = None,
     error: dict | None = None,
 ) -> dict:
+    from learning_os.store.diagnostics import conventions as diag_conventions
+    from learning_os.store.diagnostics import tracer as diag_tracer
+
     # Phase 4A: the persisted response summary. IDs and codes only — never
     # `result` (domain facts may echo learner content) and never the error
     # message (validator text may quote canonical prose). The Operations
@@ -600,6 +627,8 @@ def _replayed_batch_result(payload: object,
     deleted or moved (``artifact.delete`` is forbidden; ``note.revise``
     preserves id, path, and role).
     """
+    from learning_os.app.session import UNPROVABLE_AGGREGATE_LEDGERS
+
     if not isinstance(payload, dict) or not isinstance(
             payload.get("bundle"), dict):
         raise _ReplayRecoveryError(
@@ -732,6 +761,9 @@ def close_attempt(attempt, code: int, status: str,
     The response emission is recorded here — the one place every gateway
     return funnels through — so no return site can forget its span.
     """
+    from learning_os.store.diagnostics import conventions as diag_conventions
+    from learning_os.store.diagnostics import tracer as diag_tracer
+
     stage = (attrs or {}).get("stage")
     if status == "error" and stage in diag_conventions.FAILURE_STAGES:
         diag_tracer.emit_event(
@@ -809,6 +841,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
     dispatch classification. In check mode the proposal is checked, never
     committed, and rendered with ``render_check``.
     """
+    _ensure_handlers(operation)
     entry = REGISTRY[operation]
     namespace = prepare_dispatch(root, definitions[operation], envelope, payload)
     properties = request_schema(root, operation).get("properties", {})
@@ -946,6 +979,15 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                 attempt, replay_only: bool,
                 ingress: str = INGRESS_CLI) -> Outcome:
     """Run one V2 envelope through admission at the supplied entry point."""
+    from learning_os.app.admission import gesture_allowed, gesture_refusal, ingress_refusal
+    from learning_os.app.session import (
+        repair_replayed_session_ownership as _repair_replayed_session_ownership,
+    )
+    from learning_os.store.diagnostics import conventions as diag_conventions
+    from learning_os.store.evidence import replay_for_request
+    from learning_os.store.fingerprint import canonical_fingerprint
+    from learning_os.store.revisions import load_revisions
+
     stdout: list[str] = []
     stderr: list[str] = []
     is_v2 = envelope.get("schema_version") == 2
@@ -1124,6 +1166,7 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
             with gateway_request_context(context), verified_gateway_snapshot(
                 root, actual_snapshot
             ):
+                _ensure_handlers(requested)
                 if requested not in REGISTRY:
                     raise WriteRefused(f"capability {requested} is not registered")
                 code, result = _registered_compute(
@@ -1251,6 +1294,9 @@ def preview_registered_operation(
         if ctx.snapshot_id() != snapshot:
             raise WriteRefused("The checked snapshot changed. Ask for the change again.")
         with gateway_request_context(context), verified_gateway_snapshot(root, snapshot):
+            from learning_os.store.contracts.capability_catalog import command_definitions
+
+            _ensure_handlers(capability)
             namespace = prepare_dispatch(root, command_definitions(root)[capability], envelope, payload)
             keys = request_schema(root, capability).get("properties", {})
             params = {name: value for name, value in vars(namespace).items() if name in keys}
