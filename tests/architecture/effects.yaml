@@ -448,12 +448,6 @@
   reason: "Provides low-level O_EXCL|O_NOFOLLOW temp-file and atomic-replace helpers invoked by declared callers."
   witness: helper
 
-"tools/learning_os/store/material_observations.py":
-  effect: cache
-  destinations: ["../reading-memory/derived/**"]
-  reason: "Persists owner-only stat-keyed verified material byte digests under the reading-memory derived area; no canonical data or prose, and every cache miss re-hashes."
-  witness: external
-
 "tools/learning_os/store/materials/embedding_cache.py":
   effect: cache
   destinations: ["../reading-memory/derived/**"]

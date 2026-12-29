@@ -607,132 +607,36 @@ def _mismatched_snapshot(path: Path, relative: str):
     return FileStatSnapshot(relative, st.st_size, st.st_mtime_ns, st.st_ctime_ns - 1, digest), digest
 
 
-def test_metadata_mismatch_proof_is_reused_only_for_the_exact_verified_instance(port_world):
+@pytest.mark.parametrize("legacy_entry", [None, MATERIAL, "bad\ud800.pdf"])
+def test_material_byte_proof_is_request_local(port_world, monkeypatch, legacy_entry):
     from learning_os.store.material_observations import ProofStrength
 
+    monkeypatch.delenv("LOS_NO_CACHE", raising=False)
     root = port_world["root"]
     _ensure_reading_memory(root)
     path = root.parent / "materials" / MATERIAL
     snapshot, digest = _mismatched_snapshot(path, MATERIAL)
-    observations = LiveMaterialObservations(root)
-    first = observations.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert first.strength == ProofStrength.BYTE_DIGEST and first.sha256 == digest
-    assert observations.byte_hashes == 1 and observations.validate()
-    proof_path = root.parent / "reading-memory/derived/material-proofs/proofs-v1.json"
-    assert proof_path.is_file() and not proof_path.is_symlink()
-    assert proof_path.parent.stat().st_mode & 0o077 == 0
-    assert proof_path.stat().st_mode & 0o077 == 0
-    payload = json.loads(proof_path.read_text(encoding="utf-8"))
-    assert set(payload) == {"schema_version", "entries", "entries_sha256"}
-    assert payload["schema_version"] == 1
-    assert set(payload["entries"][MATERIAL]) == {"instance", "sha256"}
-    assert payload["entries"][MATERIAL]["sha256"] == digest
+    proof = root.parent / "reading-memory/derived/material-proofs/proofs-v1.json"
+    if legacy_entry is not None:
+        proof.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        st = path.stat()
+        instance = [st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+        entries = {legacy_entry: {"instance": instance, "sha256": "0" * 64}}
+        checksum = hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        payload = json.dumps({"schema_version": 1, "entries": entries, "entries_sha256": checksum})
+        proof.write_text(payload, encoding="utf-8")
+        proof.chmod(0o600)
 
-    # A new process (new observations object) reuses the proof only because the
-    # complete stat identity (device, inode, mode, size, mtime, ctime) matches.
-    second_observations = LiveMaterialObservations(root)
-    second = second_observations.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert second.strength == ProofStrength.BYTE_DIGEST and second.sha256 == digest
-    assert second_observations.byte_hashes == 0 and second_observations.validate()
-    # Route/dossier observations asking for a byte digest also reuse the same
-    # exact-instance proof without weakening ProofStrength.BYTE_DIGEST.
-    default_observations = LiveMaterialObservations(root)
-    assert default_observations.observe_file(MATERIAL).sha256 == digest
-    assert default_observations.byte_hashes == 0 and default_observations.validate()
-
-    # Rewriting the same bytes changes ctime, so the old proof is not reused.
-    path.write_bytes(path.read_bytes())
-    third_observations = LiveMaterialObservations(root)
-    third = third_observations.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert third.sha256 == digest
-    assert third_observations.byte_hashes == 1 and third_observations.validate()
-
-
-def test_metadata_mismatch_proof_respects_no_cache_and_fails_closed_on_tamper(
-    port_world, monkeypatch,
-):
-    from learning_os.store.material_observations import ProofStrength
-
-    root = port_world["root"]
-    _ensure_reading_memory(root)
-    path = root.parent / "materials" / MATERIAL
-    snapshot, digest = _mismatched_snapshot(path, MATERIAL)
-    monkeypatch.setenv("LOS_NO_CACHE", "1")
-    disabled = LiveMaterialObservations(root)
-    assert disabled.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
-    assert disabled.byte_hashes == 1 and disabled.validate()
-    assert not (root.parent / "reading-memory/derived/material-proofs").exists()
-    disabled_again = LiveMaterialObservations(root)
-    disabled_again.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert disabled_again.byte_hashes == 1
-    monkeypatch.delenv("LOS_NO_CACHE")
-
-    fresh = LiveMaterialObservations(root)
-    fresh.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert fresh.byte_hashes == 1 and fresh.validate()
-    proof_path = root.parent / "reading-memory/derived/material-proofs/proofs-v1.json"
-    # LOS_NO_CACHE also bypasses reads of an existing proof.
-    cached_bytes = proof_path.read_bytes()
-    monkeypatch.setenv("LOS_NO_CACHE", "1")
-    bypassed = LiveMaterialObservations(root)
-    assert bypassed.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
-    assert bypassed.byte_hashes == 1 and bypassed.validate()
-    assert proof_path.read_bytes() == cached_bytes
-    monkeypatch.delenv("LOS_NO_CACHE")
-    # A tampered digest with a stale checksum is rejected and re-hashed.
-    tampered = json.loads(proof_path.read_text(encoding="utf-8"))
-    tampered["entries"][MATERIAL]["sha256"] = "f" * 64
-    proof_path.write_text(json.dumps(tampered), encoding="utf-8")
-    os.chmod(proof_path, 0o600)
-    rejected = LiveMaterialObservations(root)
-    assert rejected.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
-    assert rejected.byte_hashes == 1 and rejected.validate()
-    repaired = LiveMaterialObservations(root)
-    assert repaired.observe_file(
-        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
-    assert repaired.byte_hashes == 0 and repaired.validate()
-    # Corrupt cache content is ignored: verification hashes again.
-    proof_path.write_text("{broken", encoding="utf-8")
-    os.chmod(proof_path, 0o600)
-    corrupted = LiveMaterialObservations(root)
-    corrupted.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert corrupted.byte_hashes == 1 and corrupted.validate()
-    # Group-readable proof file is refused.
-    os.chmod(proof_path, 0o644)
-    loose = LiveMaterialObservations(root)
-    loose.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert loose.byte_hashes == 1 and loose.validate()
-    # Group-readable proof directory is refused without being rewritten.
-    os.chmod(proof_path.parent, 0o755)
-    loose_dir = LiveMaterialObservations(root)
-    loose_dir.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert loose_dir.byte_hashes == 1 and loose_dir.validate()
-    assert proof_path.parent.stat().st_mode & 0o077
-    os.chmod(proof_path.parent, 0o700)
-    # A symlinked proof path is refused and never followed.
-    target = root.parent / "reading-memory/derived/outside-proof.json"
-    target.write_text("{}", encoding="utf-8")
-    proof_path.unlink(missing_ok=True)
-    proof_path.symlink_to(target)
-    symlinked = LiveMaterialObservations(root)
-    symlinked.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert symlinked.byte_hashes == 1 and symlinked.validate()
-    assert target.read_text(encoding="utf-8") == "{}"
-    # A symlinked proof directory is refused and never followed.
-    proof_path.unlink(missing_ok=True)
-    proof_path.parent.rmdir()
-    outside = root.parent / "reading-memory/derived/outside-proofs"
-    outside.mkdir(mode=0o700)
-    proof_path.parent.symlink_to(outside)
-    symlinked_dir = LiveMaterialObservations(root)
-    symlinked_dir.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
-    assert symlinked_dir.byte_hashes == 1 and symlinked_dir.validate()
-    assert not (outside / "proofs-v1.json").exists()
+    for _ in range(2):
+        observations = LiveMaterialObservations(root)
+        result = observations.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
+        assert result.strength == ProofStrength.BYTE_DIGEST and result.sha256 == digest
+        assert observations.observe_file(MATERIAL).sha256 == digest
+        assert observations.byte_hashes == 1 and observations.validate()
+    if legacy_entry is None:
+        assert not proof.exists()
+    else:
+        assert proof.read_text(encoding="utf-8") == payload
 
 
 def test_metadata_mismatch_proof_not_saved_when_observations_changed(port_world):
