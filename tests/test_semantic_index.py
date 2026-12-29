@@ -1344,3 +1344,28 @@ def test_stage1g2_atomic_unique_bundle_publication_and_legacy_unchanged_upgrade(
     assert upgraded_bundle.is_dir()
     assert semantic.verify_mmap_bundle(upgraded_path)["full_sha256_verified"] is True
     builder._remove_readonly_tree(upgraded_bundle)
+
+
+def test_stage1g2_mmap_bundle_clean_subprocess_exit_zero_stderr(cache: Path) -> None:
+    """Opening an mmap bundle in a fresh CLI process must exit cleanly with zero stderr noise."""
+    embedder = HashEmbedder()
+    db_path, _ = builder.build_index(cache, embedder)
+    bundle = semantic.bundle_dir_path(db_path)
+    try:
+        code = (
+            "import sys; from pathlib import Path; "
+            "from learning_os.store.materials import semantic_index as s; "
+            "status, idx = s.open_semantic_index(Path(sys.argv[1])); "
+            "assert status == 'current' and idx is not None; "
+            "assert idx.ensure_verified_mmap() is True"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", code, str(cache)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stderr == "", f"unexpected stderr during mmap shutdown: {proc.stderr!r}"
+    finally:
+        builder._remove_readonly_tree(bundle)

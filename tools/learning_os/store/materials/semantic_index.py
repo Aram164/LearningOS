@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import heapq
 import io
@@ -12,7 +13,7 @@ import re
 import sqlite3
 import stat
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
@@ -478,11 +479,12 @@ class _MmapBundleHandle:
     slices_fstat: _FdStat
     vectors_mmap: mmap.mmap | None
     positions_mmap: mmap.mmap | None
-    vectors: NDArray[np.float32]
-    positions: NDArray[np.int32]
+    vectors: NDArray[np.float32] | None
+    positions: NDArray[np.int32] | None
     doc_slices: dict[str, tuple[int, int]]
     full_sha256_verified: bool
     closed: bool = False
+    _os_close: Callable[[int], None] = field(default=os.close, repr=False)
 
     def verify_open_fds(self) -> bool:
         if self.closed:
@@ -502,11 +504,9 @@ class _MmapBundleHandle:
         if self.closed:
             return
         self.closed = True
-        # Release NumPy views before closing mmaps.
-        import numpy as np
-
-        self.vectors = np.empty((0, model.DIM), dtype="<f4")
-        self.positions = np.empty((0, 3), dtype="<i4")
+        # Release NumPy views before closing mmaps without importing modules during shutdown.
+        self.vectors = None
+        self.positions = None
         for mm in (self.vectors_mmap, self.positions_mmap):
             if mm is not None:
                 try:
@@ -515,9 +515,10 @@ class _MmapBundleHandle:
                     pass
         self.vectors_mmap = None
         self.positions_mmap = None
+        close_fd = self._os_close
         for fd in (self.vectors_fd, self.positions_fd, self.slices_fd):
             try:
-                os.close(fd)
+                close_fd(fd)
             except OSError:
                 pass
 
@@ -748,6 +749,7 @@ def verify_mmap_bundle(
         generation, stamp, meta, full_sha256=True, bundle_dir=bundle_dir
     )
     try:
+        assert handle.vectors is not None
         return {
             "present": True,
             "bundle_name": meta["mmap_bundle_name"],
@@ -819,6 +821,9 @@ def clear_semantic_index_caches() -> None:
     _matrix_cache.cache_clear()
     _index_header.cache_clear()
     _embedded_pages.cache_clear()
+
+
+atexit.register(clear_semantic_index_caches)
 
 
 def _emit_mmap_diagnostic(reason: str, detail: str) -> None:
@@ -921,16 +926,22 @@ class SemanticIndex:
 
             missing = eligible - cache.loaded
             if missing:
-                if cache.mmap_handle is not None:
-                    handle = cache.mmap_handle
+                mmap_handle = cache.mmap_handle
+                if (
+                    mmap_handle is not None
+                    and mmap_handle.vectors is not None
+                    and mmap_handle.positions is not None
+                ):
+                    h_positions = mmap_handle.positions
+                    h_vectors = mmap_handle.vectors
                     for sha in sorted(missing):
-                        span = handle.doc_slices.get(sha)
+                        span = mmap_handle.doc_slices.get(sha)
                         if span is None:
                             continue
                         start, end = span
                         cache.scope_by_sha[sha] = _build_document_matrix(
-                            handle.positions[start:end],
-                            handle.vectors[start:end],
+                            h_positions[start:end],
+                            h_vectors[start:end],
                         )
                     cache.loaded.update(missing)
                 else:
