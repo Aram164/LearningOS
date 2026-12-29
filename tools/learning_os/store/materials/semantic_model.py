@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import mmap
 import os
 import stat
-from functools import lru_cache
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 MODEL_ID = "intfloat/multilingual-e5-small"
@@ -37,6 +39,9 @@ def model_dir() -> Path:
     return Path.home() / ".cache/learningos/models/multilingual-e5-small-614241f6"
 
 
+_STAGED_MIN_BYTES = 1_048_576
+
+
 def _identity(st: os.stat_result) -> tuple[int, int, int, int, int]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
@@ -51,9 +56,47 @@ def _digest(path: Path, key: tuple[int, int, int, int, int]) -> str:
         return result
 
 
-@lru_cache(maxsize=8)
-def _pinned_digest(path: Path, stat_key: tuple[int, int, int, int, int]) -> str:
-    return _digest(path, stat_key)
+_DEFAULT_DIGEST_FN = _digest
+
+
+class _PinnedDigestCache:
+    """Bounded thread-safe process-local cache of verified artifact SHA-256 digests."""
+
+    def __init__(self, maxsize: int = 8) -> None:
+        self._maxsize = maxsize
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[Path, tuple[int, int, int, int, int]], str] = OrderedDict()
+
+    def get(self, path: Path, stat_key: tuple[int, int, int, int, int]) -> str | None:
+        cache_key = (path, stat_key)
+        with self._lock:
+            value = self._entries.get(cache_key)
+            if value is not None:
+                self._entries.move_to_end(cache_key)
+            return value
+
+    def put(self, path: Path, stat_key: tuple[int, int, int, int, int], digest: str) -> None:
+        cache_key = (path, stat_key)
+        with self._lock:
+            self._entries[cache_key] = digest
+            self._entries.move_to_end(cache_key)
+            while len(self._entries) > self._maxsize:
+                self._entries.popitem(last=False)
+
+    def __call__(self, path: Path, stat_key: tuple[int, int, int, int, int]) -> str:
+        cached = self.get(path, stat_key)
+        if cached is not None:
+            return cached
+        digest = _digest(path, stat_key)
+        self.put(path, stat_key, digest)
+        return digest
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+_pinned_digest = _PinnedDigestCache(maxsize=8)
 
 
 def clear_pinned_digest_cache() -> None:
@@ -61,12 +104,19 @@ def clear_pinned_digest_cache() -> None:
     _pinned_digest.cache_clear()
 
 
-def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[int, int, int, int, int]:
+def _stat_verified_artifact(path: Path, size: int) -> tuple[int, int, int, int, int]:
     try:
         st = path.stat()
-        if not stat.S_ISREG(st.st_mode) or st.st_size != size:
-            raise ModelUnavailable(f"{path.name}: expected {size} bytes, found {st.st_size}")
-        key = _identity(st)
+    except OSError as exc:
+        raise ModelUnavailable(f"{path.name}: {exc}") from exc
+    if not stat.S_ISREG(st.st_mode) or st.st_size != size:
+        raise ModelUnavailable(f"{path.name}: expected {size} bytes, found {st.st_size}")
+    return _identity(st)
+
+
+def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[int, int, int, int, int]:
+    try:
+        key = _stat_verified_artifact(path, size)
         bypass = full or os.environ.get("LOS_NO_CACHE") == "1"
         actual = _digest(path, key) if bypass else _pinned_digest(path, key)
         if _identity(path.stat()) != key:
@@ -78,8 +128,106 @@ def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[
     return key
 
 
+def read_artifact_into_anonymous_buffer(
+    path: Path,
+    size: int,
+) -> tuple[mmap.mmap | bytearray, tuple[int, int, int, int, int]]:
+    """Safely read an artifact into process-private anonymous memory without file mmap.
+
+    Never maps the underlying file descriptor, so concurrent truncation produces a
+    short ``readinto`` and raises :class:`ModelUnavailable` instead of ``SIGBUS``.
+    Caller MUST close an ``mmap.mmap`` return value in a ``finally`` block.
+    """
+    key = _stat_verified_artifact(path, size)
+    if size <= 0:
+        buf: mmap.mmap | bytearray = bytearray()
+    elif size >= _STAGED_MIN_BYTES:
+        buf = mmap.mmap(-1, size)
+    else:
+        buf = bytearray(size)
+    try:
+        mv = memoryview(buf)
+        try:
+            with path.open("rb", buffering=0) as stream:
+                if _identity(os.fstat(stream.fileno())) != key:
+                    raise ModelUnavailable(f"{path.name}: artifact changed before verification")
+                offset = 0
+                while offset < size:
+                    chunk_len = stream.readinto(mv[offset:])
+                    if not chunk_len:
+                        raise ModelUnavailable(
+                            f"{path.name}: artifact changed during verification"
+                        )
+                    offset += chunk_len
+                if stream.read(1):
+                    raise ModelUnavailable(f"{path.name}: artifact changed during verification")
+                if _identity(os.fstat(stream.fileno())) != key:
+                    raise ModelUnavailable(f"{path.name}: artifact changed during verification")
+        finally:
+            mv.release()
+        if _identity(path.stat()) != key:
+            raise ModelUnavailable(f"{path.name}: artifact changed during verification")
+    except ModelUnavailable:
+        if isinstance(buf, mmap.mmap):
+            buf.close()
+        raise
+    except OSError as exc:
+        if isinstance(buf, mmap.mmap):
+            buf.close()
+        raise ModelUnavailable(f"{path.name}: {exc}") from exc
+    return buf, key
+
+
+def verify_artifact_identity_unchanged(
+    directory: Path,
+    name: str,
+    resolved_path: Path,
+    expected_key: tuple[int, int, int, int, int],
+) -> None:
+    """Confirm that ``directory / name`` still resolves to the exact verified file."""
+    try:
+        current_path = (directory / name).resolve()
+        if current_path != resolved_path:
+            raise ModelUnavailable(f"{name}: artifact path identity changed during loading")
+        if _identity(current_path.stat()) != expected_key:
+            raise ModelUnavailable(f"{name}: artifact changed during loading")
+    except OSError as exc:
+        raise ModelUnavailable(f"{name}: {exc}") from exc
+
+
+def record_verified_digest(
+    path: Path,
+    stat_key: tuple[int, int, int, int, int],
+    digest: str,
+    *,
+    full: bool = False,
+) -> None:
+    """Pin an independently verified artifact digest when caching is permitted."""
+    if not full and os.environ.get("LOS_NO_CACHE") != "1":
+        _pinned_digest.put(path, stat_key, digest)
+
+
+def is_digest_pinned(
+    path: Path,
+    stat_key: tuple[int, int, int, int, int],
+    expected: str,
+) -> bool:
+    """Return True iff ``(path, stat_key)`` already has a matching pinned digest."""
+    if os.environ.get("LOS_NO_CACHE") == "1":
+        return False
+    return _pinned_digest.get(path, stat_key) == expected
+
+
 def verify_tokenizer(directory: Path, full: bool = False) -> None:
     _verify_artifact((directory / TOKENIZER_NAME).resolve(), TOKENIZER_SIZE, TOKENIZER_SHA256, full)
+
+
+def verify_tokenizer_with_stat(
+    directory: Path, full: bool = False,
+) -> tuple[Path, tuple[int, int, int, int, int]]:
+    resolved = (directory / TOKENIZER_NAME).resolve()
+    key = _verify_artifact(resolved, TOKENIZER_SIZE, TOKENIZER_SHA256, full)
+    return resolved, key
 
 
 def verify_model_dir_with_stats(

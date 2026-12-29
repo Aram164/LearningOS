@@ -1369,3 +1369,273 @@ def test_stage1g2_mmap_bundle_clean_subprocess_exit_zero_stderr(cache: Path) -> 
         assert proc.stderr == "", f"unexpected stderr during mmap shutdown: {proc.stderr!r}"
     finally:
         builder._remove_readonly_tree(bundle)
+
+
+def _staged_model_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, size: int = 2_097_152):
+    """Create a 2 MiB synthetic model + tokenizer dir exercising the staged anonymous-buffer path."""
+    directory = tmp_path / "staged-model"
+    directory.mkdir()
+    model_bytes = (b"M0D3L-DATA-" * (size // 11 + 1))[:size]
+    tok_bytes = b'{"version":"1.0","model":"synthetic-tokenizer"}'
+    model_file = directory / model.MODEL_NAME
+    tok_file = directory / model.TOKENIZER_NAME
+    model_file.write_bytes(model_bytes)
+    tok_file.write_bytes(tok_bytes)
+
+    monkeypatch.setattr(model, "MODEL_SIZE", len(model_bytes))
+    monkeypatch.setattr(model, "MODEL_SHA256", hashlib.sha256(model_bytes).hexdigest())
+    monkeypatch.setattr(model, "TOKENIZER_SIZE", len(tok_bytes))
+    monkeypatch.setattr(model, "TOKENIZER_SHA256", hashlib.sha256(tok_bytes).hexdigest())
+    monkeypatch.delenv("LOS_NO_CACHE", raising=False)
+    runtime.invalidate_runtime_caches()
+
+    events: list[str] = []
+    created_sessions: list[object] = []
+
+    class FakeSessionOptions:
+        def __init__(self) -> None:
+            self.intra_op_num_threads = 0
+            self.enable_cpu_mem_arena = True
+            self.enable_mem_pattern = True
+
+    class FakeOutput:
+        name = "last_hidden_state"
+
+    class FakeSession:
+        def __init__(self, path: str, threads: int) -> None:
+            self.path = path
+            self.threads = threads
+
+        def get_inputs(self):
+            return []
+
+        def get_outputs(self):
+            return [FakeOutput()]
+
+    class FakeOrt:
+        SessionOptions = FakeSessionOptions
+
+        @staticmethod
+        def InferenceSession(path, sess_options, providers):
+            assert providers == ["CPUExecutionProvider"]
+            events.append("session_init")
+            sess = FakeSession(path, sess_options.intra_op_num_threads)
+            created_sessions.append(sess)
+            return sess
+
+    class FakeTokenizer:
+        def enable_truncation(self, *_args, **_kwargs) -> None:
+            pass
+
+        def token_to_id(self, _tok: str) -> int:
+            return 1
+
+        def enable_padding(self, **_kwargs) -> None:
+            pass
+
+    tok_hook: list = []
+
+    class FakeTokenizers:
+        class Tokenizer:
+            @staticmethod
+            def from_file(path: str):
+                events.append("tokenizer_load")
+                if tok_hook:
+                    tok_hook[0](path)
+                return FakeTokenizer()
+
+    real_import = runtime.importlib.import_module
+
+    def fake_import(name: str):
+        if name == "onnxruntime":
+            return FakeOrt
+        if name == "tokenizers":
+            return FakeTokenizers
+        if name == "numpy":
+            return np
+        return real_import(name)
+
+    monkeypatch.setattr(runtime.importlib, "import_module", fake_import)
+    return directory, model_file, tok_file, model_bytes, tok_bytes, events, created_sessions, tok_hook
+
+
+def test_staged_model_init_cold_and_retained_cache_and_nocache(tmp_path, monkeypatch):
+    directory, _, _, _, _, events, sessions, _ = _staged_model_fixture(tmp_path, monkeypatch)
+    try:
+        emb1 = query_embedder(directory)
+        assert len(sessions) == 1
+        assert sessions[0].threads == runtime.QUERY_THREADS
+        assert events == ["tokenizer_load", "session_init"]
+        assert runtime._runtime.cache_info().currsize == 1
+
+        # Retained-cache call hits _runtime without reloading tokenizer or session.
+        emb2 = query_embedder(directory)
+        assert emb2 is emb1
+        assert events == ["tokenizer_load", "session_init"]
+
+        # LOS_NO_CACHE=1 forces fresh verification without pinning digests.
+        monkeypatch.setenv("LOS_NO_CACHE", "1")
+        runtime.invalidate_runtime_caches()
+        emb3 = query_embedder(directory)
+        assert emb3 is not emb1
+        assert len(sessions) == 2
+        model_path = (directory / model.MODEL_NAME).resolve()
+        assert model._pinned_digest.get(model_path, model._identity(model_path.stat())) is None
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_refuses_wrong_size_and_sha_without_creating_session(tmp_path, monkeypatch):
+    directory, model_file, tok_file, model_bytes, tok_bytes, events, sessions, _ = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    try:
+        # 1. Wrong model size refuses before tokenizer load or session init.
+        model_file.write_bytes(model_bytes[:-1])
+        with pytest.raises(model.ModelUnavailable, match="expected"):
+            query_embedder(directory)
+        assert sessions == []
+        assert events == []
+        assert runtime._runtime.cache_info().currsize == 0
+
+        # 2. Wrong model SHA-256 (overlapping tokenizer load) refuses with zero sessions created.
+        bad_model = b"X" + model_bytes[1:]
+        model_file.write_bytes(bad_model)
+        with pytest.raises(model.ModelUnavailable, match="SHA-256 does not match"):
+            query_embedder(directory)
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+        assert model._pinned_digest.get(model_file.resolve(), model._identity(model_file.stat())) is None
+
+        # 3. Wrong tokenizer SHA-256 refuses before tokenizer load or session init.
+        model_file.write_bytes(model_bytes)
+        events.clear()
+        tok_file.write_bytes(b"Z" + tok_bytes[1:])
+        with pytest.raises(model.ModelUnavailable, match="SHA-256 does not match"):
+            query_embedder(directory)
+        assert events == []
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_refuses_replacement_mutation_and_path_identity_change(tmp_path, monkeypatch):
+    directory, model_file, tok_file, model_bytes, _, events, sessions, tok_hook = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    try:
+        # 1. Atomic file replacement during overlapping tokenizer load refuses before session init.
+        alt = tmp_path / "alt-model.onnx"
+        alt.write_bytes(b"R" + model_bytes[1:])
+
+        def replace_during_tok(_path: str) -> None:
+            os.replace(alt, model_file)
+
+        tok_hook.append(replace_during_tok)
+        with pytest.raises(model.ModelUnavailable, match="changed during loading"):
+            query_embedder(directory)
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+
+        # Restore good model and test in-place mtime-preserving mutation before read.
+        tok_hook.clear()
+        model_file.write_bytes(model_bytes)
+        before = model_file.stat()
+        with model_file.open("r+b") as handle:
+            handle.seek(1024)
+            handle.write(b"TAMPERED")
+        os.utime(model_file, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with pytest.raises(model.ModelUnavailable, match="SHA-256 does not match"):
+            query_embedder(directory)
+        assert sessions == []
+
+        # 2. Symlink path identity change during overlapping tokenizer load refuses.
+        model_file.unlink()
+        real_a = tmp_path / "real-a.onnx"
+        real_b = tmp_path / "real-b.onnx"
+        real_a.write_bytes(model_bytes)
+        real_b.write_bytes(model_bytes)
+        model_file.symlink_to(real_a)
+
+        def swap_symlink(_path: str) -> None:
+            tmp_link = tmp_path / "tmp-link"
+            tmp_link.symlink_to(real_b)
+            os.replace(tmp_link, model_file)
+
+        tok_hook.append(swap_symlink)
+        with pytest.raises(model.ModelUnavailable, match="path identity changed"):
+            query_embedder(directory)
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_handles_concurrent_truncation_without_sigbus(tmp_path, monkeypatch):
+    """Concurrent truncation during model read must raise ModelUnavailable, never SIGBUS."""
+    directory, model_file, _, model_bytes, _, _, sessions, _ = _staged_model_fixture(
+        tmp_path, monkeypatch, size=4 * 1024 * 1024
+    )
+    try:
+        # Wrap Path.open so the first readinto sees a concurrently truncated file.
+        orig_open = Path.open
+
+        class TruncatingStream:
+            def __init__(self, inner, target: Path) -> None:
+                self._inner = inner
+                self._target = target
+                self._truncated = False
+
+            def fileno(self) -> int:
+                return self._inner.fileno()
+
+            def readinto(self, mv) -> int:
+                if not self._truncated:
+                    self._truncated = True
+                    # Truncate the underlying file on disk mid-read!
+                    os.truncate(self._target, 1024)
+                    return self._inner.readinto(mv[:512])
+                return self._inner.readinto(mv)
+
+            def read(self, n: int = -1) -> bytes:
+                return self._inner.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+        def patched_open(self_path: Path, mode: str = "r", *args, **kwargs):
+            handle = orig_open(self_path, mode, *args, **kwargs)
+            if self_path == model_file.resolve() and "rb" in mode:
+                return TruncatingStream(handle, self_path)
+            return handle
+
+        monkeypatch.setattr(Path, "open", patched_open)
+        with pytest.raises(model.ModelUnavailable, match="changed during verification"):
+            query_embedder(directory)
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_cleans_up_on_tokenizer_failure(tmp_path, monkeypatch):
+    directory, model_file, _, _, _, _, sessions, tok_hook = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    try:
+        def boom(_path: str) -> None:
+            raise ValueError("corrupt json parse")
+
+        tok_hook.append(boom)
+        with pytest.raises(RuntimeUnavailable, match="corrupt json parse"):
+            query_embedder(directory)
+        assert sessions == []
+        assert runtime._runtime.cache_info().currsize == 0
+        # Pinned digest cache must also be cleared after refusal.
+        assert model._pinned_digest.get(model_file.resolve(), model._identity(model_file.stat())) is None
+    finally:
+        runtime.invalidate_runtime_caches()
