@@ -1639,3 +1639,87 @@ def test_staged_model_init_cleans_up_on_tokenizer_failure(tmp_path, monkeypatch)
         assert model._pinned_digest.get(model_file.resolve(), model._identity(model_file.stat())) is None
     finally:
         runtime.invalidate_runtime_caches()
+
+
+def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bounded SQLite fallback LRU evicts loaded membership, remembers empty docs, bypasses oversized docs, and matches unbounded parity."""
+    rng = np.random.default_rng(20261230)
+    gen = tmp_path / (semantic.GENERATION_PREFIX + "fedcba9876543210.sqlite3")
+    # 6 normal docs (4 chunks each = ~6.2 KiB each) + 1 oversized doc (40 chunks = ~62 KiB) + 1 empty doc (0 chunks)
+    doc_specs = [(hashlib.sha256(f"d-{i}".encode()).hexdigest(), 4) for i in range(6)]
+    oversized_sha = hashlib.sha256(b"d-oversized").hexdigest()
+    empty_sha = hashlib.sha256(b"d-empty").hexdigest()
+    all_shas = [s for s, _ in doc_specs] + [oversized_sha, empty_sha]
+
+    con = sqlite3.connect(gen)
+    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    con.execute("CREATE TABLE cache_records (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL)")
+    con.execute("CREATE TABLE docs (sha256 TEXT PRIMARY KEY, pages_sha256_digest TEXT NOT NULL, page_count INTEGER NOT NULL, chunk_count INTEGER NOT NULL)")
+    con.execute(
+        "CREATE TABLE chunks (sha256 TEXT NOT NULL, page_no INTEGER NOT NULL, chunk_id INTEGER NOT NULL, "
+        "char_start INTEGER NOT NULL, char_end INTEGER NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (sha256, page_no, chunk_id))"
+    )
+    con.execute("INSERT INTO meta VALUES ('identity', 'bound-test'), ('model_chunk_sha256', 'mc')")
+    for sha, count in [*doc_specs, (oversized_sha, 40), (empty_sha, 0)]:
+        con.execute("INSERT INTO docs VALUES (?, ?, ?, ?)", (sha, "0" * 64, max(1, count), count))
+        if count > 0:
+            vecs = rng.standard_normal((count, model.DIM)).astype(np.float32)
+            vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
+            rows = [(sha, c + 1, 0, 0, 80, vecs[c].astype("<f4").tobytes()) for c in range(count)]
+            con.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?)", rows)
+    con.commit()
+    con.close()
+
+    q = rng.standard_normal(model.DIM).astype(np.float32)
+    q /= np.linalg.norm(q)
+    idx = semantic.SemanticIndex(
+        path=gen,
+        generation_stat=semantic.GenerationStat.read(gen),
+        identity="bound-test",
+        docs={sha: "0" * 64 for sha in all_shas},
+    )
+
+    # 1. Reference unbounded scan
+    semantic.clear_semantic_index_caches()
+    monkeypatch.delenv(semantic.SQLITE_CACHE_BYTES_ENV, raising=False)
+    ref_hits = idx.dense_pages(set(all_shas), set(), q, k=25)
+    assert any(h.sha256 == oversized_sha for h in ref_hits)
+
+    # 2. Tight byte cap (20 KiB: fits ~3 normal docs, smaller than 62 KiB oversized doc) + small stream batch
+    semantic.clear_semantic_index_caches()
+    monkeypatch.setenv(semantic.SQLITE_CACHE_BYTES_ENV, str(20 * 1024))
+    monkeypatch.setattr(semantic, "SQLITE_STREAM_BATCH_DOCS", 2)
+    bounded_hits = idx.dense_pages(set(all_shas), set(), q, k=25)
+    assert bounded_hits == ref_hits
+
+    cache = semantic._matrix_cache(gen, idx.generation_stat)
+    assert cache.sqlite_bytes <= 20 * 1024
+    assert oversized_sha not in cache.scope_by_sha
+    assert oversized_sha not in cache.loaded
+    assert empty_sha in cache.empty_docs
+    assert empty_sha in cache.loaded
+    # Evicted normal docs were removed from both scope_by_sha and loaded together.
+    assert (cache.loaded - cache.empty_docs) == set(cache.scope_by_sha.keys())
+    assert 0 < len(cache.scope_by_sha) < 6
+
+    # 3. Repeated query on the known-empty doc alone performs zero SQLite reads!
+    sql_calls = 0
+    orig_read = semantic.read_generation
+
+    def counted_read(path):
+        nonlocal sql_calls
+        sql_calls += 1
+        return orig_read(path)
+
+    monkeypatch.setattr(semantic, "read_generation", counted_read)
+    assert idx.dense_pages({empty_sha}, set(), q, k=5) == []
+    assert sql_calls == 0
+
+    # 4. Oversized doc alone does not evict healthy cached entries.
+    kept_before = set(cache.scope_by_sha.keys())
+    over_hits = idx.dense_pages({oversized_sha}, set(), q, k=5)
+    assert len(over_hits) == 5
+    assert set(cache.scope_by_sha.keys()) == kept_before
+    semantic.clear_semantic_index_caches()

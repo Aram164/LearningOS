@@ -13,6 +13,7 @@ import re
 import sqlite3
 import stat
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -46,6 +47,12 @@ MMAP_BUNDLE_VERSION = "1"
 DISABLE_MMAP_ENV = "LOS_DISABLE_SEMANTIC_MMAP"
 MMAP_VERIFY_ENV = "LOS_SEMANTIC_MMAP_VERIFY"
 NO_CACHE_ENV = "LOS_NO_CACHE"
+SQLITE_CACHE_BYTES_ENV = "LOS_SEMANTIC_SQLITE_CACHE_BYTES"
+#: Default generation-local byte ceiling for SQLite fallback document matrices
+#: (256 MiB: holds the current ~194 MiB corpus with zero warm reloads while
+#: bounding peak retention on multi-fold corpus growth or tight test limits).
+DEFAULT_SQLITE_MATRIX_CACHE_BYTES = 256 * 1024 * 1024
+SQLITE_STREAM_BATCH_DOCS = 64
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _GENERATION = re.compile(re.escape(GENERATION_PREFIX) + r"[a-f0-9]{16}\.sqlite3\Z")
 _BUNDLE_TAG = re.compile(r"^[a-f0-9]{8,16}\Z")
@@ -762,10 +769,35 @@ def verify_mmap_bundle(
         handle.close()
 
 
+def _sqlite_cache_byte_limit() -> int:
+    raw = os.environ.get(SQLITE_CACHE_BYTES_ENV, "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+            if parsed > 0:
+                return parsed
+        except ValueError:
+            pass
+    return DEFAULT_SQLITE_MATRIX_CACHE_BYTES
+
+
+def _document_matrix_bytes(doc: _DocumentMatrix) -> int:
+    return int(
+        doc.vectors.nbytes
+        + doc.page_nos.nbytes
+        + doc.page_starts.nbytes
+        + doc.page_ends.nbytes
+        + doc.char_starts.nbytes
+        + doc.char_ends.nbytes
+    )
+
+
 @dataclass
 class _MatrixCache:
-    scope_by_sha: dict[str, _DocumentMatrix] = field(default_factory=dict)
+    scope_by_sha: OrderedDict[str, _DocumentMatrix] = field(default_factory=OrderedDict)
     loaded: set[str] = field(default_factory=set)
+    empty_docs: set[str] = field(default_factory=set)
+    sqlite_bytes: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     mmap_handle: _MmapBundleHandle | None = None
     mmap_rejected: str | None = None
@@ -778,8 +810,29 @@ class _MatrixCache:
         if self.using_mmap:
             self.scope_by_sha.clear()
             self.loaded.clear()
+            self.empty_docs.clear()
+            self.sqlite_bytes = 0
             self.using_mmap = False
         self.mmap_rejected = reason
+
+    def put_sqlite_doc(self, sha: str, doc: _DocumentMatrix, *, max_bytes: int) -> bool:
+        """Insert a SQLite-decoded matrix under the byte budget, evicting LRU with loaded."""
+        doc_bytes = _document_matrix_bytes(doc)
+        if doc_bytes > max_bytes:
+            # Oversized single document bypasses cache without evicting healthy working set.
+            return False
+        prior = self.scope_by_sha.pop(sha, None)
+        if prior is not None:
+            self.sqlite_bytes = max(0, self.sqlite_bytes - _document_matrix_bytes(prior))
+        while self.scope_by_sha and (self.sqlite_bytes + doc_bytes) > max_bytes:
+            evicted_sha, evicted_doc = self.scope_by_sha.popitem(last=False)
+            self.loaded.discard(evicted_sha)
+            self.sqlite_bytes = max(0, self.sqlite_bytes - _document_matrix_bytes(evicted_doc))
+        self.scope_by_sha[sha] = doc
+        self.loaded.add(sha)
+        self.empty_docs.discard(sha)
+        self.sqlite_bytes += doc_bytes
+        return True
 
 
 class _MatrixCacheSlot:
@@ -877,7 +930,54 @@ class SemanticIndex:
             cache.using_mmap = True
             cache.scope_by_sha.clear()
             cache.loaded.clear()
+            cache.empty_docs.clear()
+            cache.sqlite_bytes = 0
             return True
+
+    def _prepare_cache_mode(
+        self,
+        cache: _MatrixCache,
+        *,
+        force_sqlite: bool,
+    ) -> _MmapBundleHandle | None:
+        mmap_disabled = force_sqlite or os.environ.get(DISABLE_MMAP_ENV) == "1"
+        need_full = (
+            os.environ.get(NO_CACHE_ENV) == "1"
+            or os.environ.get(MMAP_VERIFY_ENV) == "full"
+        )
+        if mmap_disabled and cache.using_mmap:
+            cache.drop_mmap("disabled")
+        if not mmap_disabled:
+            if cache.mmap_handle is not None:
+                if not cache.mmap_handle.verify_open_fds():
+                    cache.drop_mmap("fd_changed")
+                    _emit_mmap_diagnostic("fd_changed", "mmap fd stat changed")
+                elif need_full and not cache.mmap_handle.full_sha256_verified:
+                    cache.drop_mmap("upgrade_full_verify")
+                    cache.mmap_rejected = None
+            if cache.mmap_handle is None and cache.mmap_rejected is None:
+                meta, _, _ = _index_header(self.path, self.generation_stat)
+                if "mmap_bundle_name" in meta:
+                    try:
+                        handle = _open_verified_mmap_bundle(
+                            self.path,
+                            self.generation_stat,
+                            meta,
+                            full_sha256=need_full,
+                        )
+                    except MmapBundleError as exc:
+                        cache.drop_mmap(exc.reason)
+                        _emit_mmap_diagnostic(exc.reason, str(exc))
+                    else:
+                        cache.mmap_handle = handle
+                        cache.using_mmap = True
+                        cache.scope_by_sha.clear()
+                        cache.loaded.clear()
+                        cache.empty_docs.clear()
+                        cache.sqlite_bytes = 0
+                else:
+                    cache.mmap_rejected = "meta_missing"
+        return cache.mmap_handle
 
     def _matrices(
         self,
@@ -885,92 +985,100 @@ class SemanticIndex:
         dead: set[str],
         *,
         force_sqlite: bool = False,
-    ) -> list[tuple[str, _DocumentMatrix]]:
+    ) -> Iterator[tuple[str, _DocumentMatrix]]:
         import numpy as np
 
         cache = _matrix_cache(self.path, self.generation_stat)
-        eligible = (allowed & self.docs.keys()) - dead
-        mmap_disabled = force_sqlite or os.environ.get(DISABLE_MMAP_ENV) == "1"
-        need_full = (
-            os.environ.get(NO_CACHE_ENV) == "1"
-            or os.environ.get(MMAP_VERIFY_ENV) == "full"
-        )
+        eligible_sorted = sorted((allowed & self.docs.keys()) - dead)
+        if not eligible_sorted:
+            return
         with cache.lock:
-            if mmap_disabled and cache.using_mmap:
-                cache.drop_mmap("disabled")
-            if not mmap_disabled:
-                if cache.mmap_handle is not None:
-                    if not cache.mmap_handle.verify_open_fds():
-                        cache.drop_mmap("fd_changed")
-                        _emit_mmap_diagnostic("fd_changed", "mmap fd stat changed")
-                    elif need_full and not cache.mmap_handle.full_sha256_verified:
-                        cache.drop_mmap("upgrade_full_verify")
-                        cache.mmap_rejected = None
-                if cache.mmap_handle is None and cache.mmap_rejected is None:
-                    meta, _, _ = _index_header(self.path, self.generation_stat)
-                    if "mmap_bundle_name" in meta:
-                        try:
-                            handle = _open_verified_mmap_bundle(
-                                self.path,
-                                self.generation_stat,
-                                meta,
-                                full_sha256=need_full,
-                            )
-                        except MmapBundleError as exc:
-                            cache.drop_mmap(exc.reason)
-                            _emit_mmap_diagnostic(exc.reason, str(exc))
-                        else:
-                            cache.mmap_handle = handle
-                            cache.using_mmap = True
-                            cache.scope_by_sha.clear()
-                            cache.loaded.clear()
-                    else:
-                        cache.mmap_rejected = "meta_missing"
-
-            missing = eligible - cache.loaded
-            if missing:
-                mmap_handle = cache.mmap_handle
-                if (
-                    mmap_handle is not None
-                    and mmap_handle.vectors is not None
-                    and mmap_handle.positions is not None
-                ):
+            mmap_handle = self._prepare_cache_mode(cache, force_sqlite=force_sqlite)
+            if (
+                mmap_handle is not None
+                and mmap_handle.vectors is not None
+                and mmap_handle.positions is not None
+            ):
+                missing = [sha for sha in eligible_sorted if sha not in cache.loaded]
+                if missing:
                     h_positions = mmap_handle.positions
                     h_vectors = mmap_handle.vectors
-                    for sha in sorted(missing):
+                    for sha in missing:
                         span = mmap_handle.doc_slices.get(sha)
                         if span is None:
-                            continue
-                        start, end = span
-                        cache.scope_by_sha[sha] = _build_document_matrix(
-                            h_positions[start:end],
-                            h_vectors[start:end],
-                        )
-                    cache.loaded.update(missing)
-                else:
-                    # Only eligible rows reach the matrix, including on cold start.
-                    with read_generation(self.path) as con:
-                        rows = con.execute(
-                            "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
-                            "WHERE sha256 IN (SELECT value FROM json_each(?)) "
-                            "AND sha256 NOT IN (SELECT value FROM json_each(?)) "
-                            "ORDER BY sha256, page_no, chunk_id",
-                            (json.dumps(sorted(missing)), json.dumps(sorted(dead))),
-                        )
-                        for sha, group in groupby(rows, key=lambda row: str(row[0])):
-                            positions: list[tuple[int, int, int]] = []
-                            vectors: list[bytes] = []
-                            for _, page, start, end, vector in group:
-                                positions.append((int(page), int(start), int(end)))
-                                vectors.append(bytes(vector))
-                            pos_arr = np.asarray(positions, dtype=np.int32).reshape(-1, 3)
-                            matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(
-                                -1, model.DIM
+                            cache.empty_docs.add(sha)
+                        else:
+                            start, end = span
+                            cache.scope_by_sha[sha] = _build_document_matrix(
+                                h_positions[start:end],
+                                h_vectors[start:end],
                             )
-                            cache.scope_by_sha[sha] = _build_document_matrix(pos_arr, matrix)
-                    cache.loaded.update(missing)
-            return [(sha, cache.scope_by_sha[sha]) for sha in sorted(eligible)
-                    if sha in cache.scope_by_sha]
+                        cache.loaded.add(sha)
+                mmap_items = [
+                    (sha, cache.scope_by_sha[sha])
+                    for sha in eligible_sorted
+                    if sha in cache.scope_by_sha
+                ]
+            else:
+                mmap_items = None
+
+        if mmap_items is not None:
+            yield from mmap_items
+            return
+
+        # SQLite fallback: stream bounded document batches through the byte-bounded LRU.
+        max_bytes = _sqlite_cache_byte_limit()
+        dead_json = json.dumps(sorted(dead))
+        for batch_start in range(0, len(eligible_sorted), SQLITE_STREAM_BATCH_DOCS):
+            batch_shas = eligible_sorted[batch_start : batch_start + SQLITE_STREAM_BATCH_DOCS]
+            cached_batch: dict[str, _DocumentMatrix] = {}
+            missing_batch: list[str] = []
+            with cache.lock:
+                for sha in batch_shas:
+                    doc = cache.scope_by_sha.get(sha)
+                    if doc is not None:
+                        cache.scope_by_sha.move_to_end(sha)
+                        cached_batch[sha] = doc
+                    elif sha not in cache.empty_docs:
+                        missing_batch.append(sha)
+
+            loaded_batch: dict[str, _DocumentMatrix] = {}
+            if missing_batch:
+                with read_generation(self.path) as con:
+                    rows = con.execute(
+                        "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
+                        "WHERE sha256 IN (SELECT value FROM json_each(?)) "
+                        "AND sha256 NOT IN (SELECT value FROM json_each(?)) "
+                        "ORDER BY sha256, page_no, chunk_id",
+                        (json.dumps(missing_batch), dead_json),
+                    )
+                    for sha, group in groupby(rows, key=lambda row: str(row[0])):
+                        positions: list[tuple[int, int, int]] = []
+                        vectors: list[bytes] = []
+                        for _, page, start, end, vector in group:
+                            positions.append((int(page), int(start), int(end)))
+                            vectors.append(bytes(vector))
+                        pos_arr = np.asarray(positions, dtype=np.int32).reshape(-1, 3)
+                        matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(
+                            -1, model.DIM
+                        )
+                        loaded_batch[sha] = _build_document_matrix(pos_arr, matrix)
+                with cache.lock:
+                    if not cache.using_mmap:
+                        for sha in missing_batch:
+                            doc = loaded_batch.get(sha)
+                            if doc is None:
+                                cache.empty_docs.add(sha)
+                                cache.loaded.add(sha)
+                            else:
+                                cache.put_sqlite_doc(sha, doc, max_bytes=max_bytes)
+
+            for sha in batch_shas:
+                doc = cached_batch.get(sha)
+                if doc is None:
+                    doc = loaded_batch.get(sha)
+                if doc is not None:
+                    yield sha, doc
 
     def dense_pages(
         self, allowed: set[str], dead: set[str], query: NDArray[np.float32], k: int = 50,
