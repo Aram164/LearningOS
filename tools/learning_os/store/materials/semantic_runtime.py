@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
 from learning_os.store.materials import semantic_model as _semantic_model
 from learning_os.store.materials.embedding_cache import (
     CanonicalEmbeddingItem,
@@ -215,6 +216,9 @@ def invalidate_runtime_caches() -> None:
     _runtime.cache_clear()
     _semantic_model._pinned_digest.cache_clear()
     clear_embedding_cache()
+
+
+_register_cache_clear("semantic_runtime", invalidate_runtime_caches)
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:

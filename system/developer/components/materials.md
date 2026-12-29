@@ -25,7 +25,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `diagnostics`, `domain`, `loading`, `transactions`.
+Depends on: `contracts`, `derived-store`, `diagnostics`, `domain`, `loading`, `transactions`.
 
 Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`, `derived-store`, `learner-derivations`, `legacy-archive`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `practice`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
 <!-- system-map:end -->

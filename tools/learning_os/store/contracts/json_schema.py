@@ -17,6 +17,8 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 from referencing.exceptions import Unresolvable
 
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
+
 _StatEntry = tuple[str, int, int, int, int, int]
 _SchemaDirStatKey = tuple[_StatEntry, ...]
 _REQUEST_SCHEMA_STAT_MEMO: contextvars.ContextVar[dict[str, _SchemaDirStatKey] | None] = (
@@ -274,6 +276,16 @@ def _cached_definition_validator(
         registry=registry,
         format_checker=core_format_checker() if use_format else None,
     )
+
+
+def clear_validator_caches() -> None:
+    """Clear compiled JSON-Schema registries and validator LRUs."""
+    _cached_registry.cache_clear()
+    _cached_contract_validator.cache_clear()
+    _cached_definition_validator.cache_clear()
+
+
+_register_cache_clear("json_schema", clear_validator_caches)
 
 
 def load_standalone_validator(

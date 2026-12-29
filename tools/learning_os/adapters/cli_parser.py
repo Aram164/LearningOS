@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from learning_os.adapters.cli_types import CONVERTERS
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
 
 _LOS_DESCRIPTION = """Learning OS CLI — the stable machine gateway for interface layers (ADR-006).
 
@@ -311,6 +312,14 @@ def _parsed_request_schemas(sources: tuple[tuple[str, str], ...]
         extra = sorted(set(by_name) - set(_SUBCOMMAND_ORDER))
         raise ValueError(f"subcommand order mismatch: missing={missing} extra={extra}")
     return by_name
+
+
+def clear_parser_caches() -> None:
+    """Clear cached parsed request schemas."""
+    _parsed_request_schemas.cache_clear()
+
+
+_register_cache_clear("cli_parser", clear_parser_caches)
 
 
 def invocation_parser(argv: list[str]) -> argparse.ArgumentParser:

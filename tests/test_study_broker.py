@@ -3590,3 +3590,202 @@ def test_stage3_real_ml_worker_mandatory_mmap_verify_idle_rss_and_hot_replacemen
         sem_builder._remove_readonly_tree(semantic_index.bundle_dir_path(db_path2))
     finally:
         broker.close()
+
+
+def test_phase1_q1_no_cache_clears_all_registered_caches_and_bypasses_worker(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Q1: LOS_NO_CACHE=1 clears ONNX _runtime + all caches and routes via fresh subprocess."""
+    from learning_os.adapters import cli_parser, study_read_worker
+    from learning_os.store.contracts import json_schema
+    from learning_os.store.derived import cache_registry
+    from learning_os.store.materials import semantic_index, semantic_runtime
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    # Ensure every cache module is imported and registered.
+    names = cache_registry.registered_cache_names()
+    for required in ("cli_parser", "json_schema", "remembered", "semantic_index", "semantic_runtime"):
+        assert required in names, f"missing cache registry hook for {required}: {names}"
+
+    # Populate cli_parser and json_schema caches, plus track semantic_runtime invalidation.
+    cli_parser.invocation_parser(["capabilities", "--compact", "--json"])
+    assert cli_parser._parsed_request_schemas.cache_info().currsize >= 1
+    schema_path = ROOT / "system" / "schema" / "material-reading-card.schema.json"
+    json_schema.load_standalone_validator(schema_path)
+    assert json_schema._cached_contract_validator.cache_info().currsize >= 1
+
+    inv_calls = [0]
+    orig_inv = semantic_runtime.invalidate_runtime_caches
+
+    def _spy_inv() -> None:
+        inv_calls[0] += 1
+        orig_inv()
+
+    monkeypatch.setattr(semantic_runtime, "invalidate_runtime_caches", _spy_inv)
+    study_read_worker._reset_module_globals(clear_caches=True)
+    assert inv_calls[0] >= 1
+    assert cli_parser._parsed_request_schemas.cache_info().currsize == 0
+    assert json_schema._cached_contract_validator.cache_info().currsize == 0
+    assert semantic_index._changed_identity.cache_info().currsize == 0
+
+    # Broker routes LOS_NO_CACHE=1 requests to fresh isolated subprocess (not persistent worker).
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
+    ReadingStore(mini_repo).touch(SESSION, start=True)
+    scratch = Path(os.path.realpath(tmp_path / "scratch"))
+    scratch.mkdir(parents=True, exist_ok=True)
+    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+    try:
+        res_warm = broker.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(mini_repo),
+        })
+        assert res_warm.exit_code == 0, res_warm.stderr
+        assert broker._worker_lanes["meta"].request_count == 1
+
+        monkeypatch.setenv("LOS_NO_CACHE", "1")
+        res_nocache = broker.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(mini_repo),
+        })
+        assert res_nocache.exit_code == 0, res_nocache.stderr
+        # Worker handles LOS_NO_CACHE=1 with full cache reset and exact parity.
+        assert broker._worker_lanes["meta"].request_count == 2
+        assert res_nocache.stdout == res_warm.stdout
+    finally:
+        broker.close()
+
+
+def test_phase1_q2_pth_startup_hardening_executable_and_post_init_spawn(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """Q2/Amendment 4: reject executable .pth without executing it, and re-audit on every spawn."""
+    from learning_os.store.materials.reading_cards import ReadingStore
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    hermetic_venv = link_hermetic_venv(mini_repo, ROOT / ".venv")
+    hermetic_py = hermetic_venv / "bin" / "python"
+    site_packages = next((hermetic_venv / "lib").glob("python*/site-packages"))
+    ReadingStore(mini_repo).touch(SESSION, start=True)
+    scratch = Path(os.path.realpath(tmp_path / "scratch"))
+    scratch.mkdir(parents=True, exist_ok=True)
+
+    # 1. Adversarial executable .pth rejected at broker init WITHOUT executing startup code.
+    sentinel = tmp_path / "EXEC_PTH_RAN"
+    evil_pth = site_packages / "zz_evil.pth"
+    evil_pth.write_text(
+        f"import pathlib; pathlib.Path({str(sentinel)!r}).write_text('PWNED')\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="adversarial executable .pth file rejected"):
+        StudyBroker(mini_repo, SESSION, scratch_dir=scratch, python_executable=hermetic_py)
+    assert not sentinel.exists(), "executable .pth ran during StudyBroker origin probe!"
+    evil_pth.unlink()
+
+    # 2. Path-only misconfiguration reports distinct package-misconfiguration error.
+    poison_tools = tmp_path / "other-checkout-tools"
+    (poison_tools / "learning_os").mkdir(parents=True)
+    (poison_tools / "learning_os" / "__init__.py").write_text("", encoding="utf-8")
+    orig_pth = next(site_packages.glob("*.pth"))
+    orig_pth_text = orig_pth.read_text(encoding="utf-8")
+    orig_pth.write_text(f"{poison_tools}\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="package misconfiguration"):
+        StudyBroker(mini_repo, SESSION, scratch_dir=scratch, python_executable=hermetic_py)
+    orig_pth.write_text(orig_pth_text, encoding="utf-8")
+
+    # 3. Intervening adversarial .pth injected AFTER StudyBroker.__init__ BEFORE lazy worker spawn.
+    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch, python_executable=hermetic_py)
+    try:
+        assert broker._worker_lanes["meta"].proc is None
+        evil_pth.write_text(
+            f"import pathlib; pathlib.Path({str(sentinel)!r}).write_text('PWNED_SPAWN')\n",
+            encoding="utf-8",
+        )
+        res = broker.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(mini_repo),
+        })
+        assert res.exit_code == 2
+        assert "adversarial executable .pth file rejected" in res.stderr
+        assert not sentinel.exists(), "executable .pth ran before/during lazy worker spawn!"
+        assert broker._worker_lanes["meta"].proc is None
+    finally:
+        evil_pth.unlink(missing_ok=True)
+        broker.close()
+
+
+def test_phase1_q3_coherent_code_generation_invalidates_workers_without_mixing(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """Q3/Amendment 5: editing any package file terminates all workers and avoids mixed generations."""
+    from learning_os.store.materials.reading_cards import ReadingStore
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
+    ReadingStore(mini_repo).touch(SESSION, start=True)
+    scratch = Path(os.path.realpath(tmp_path / "scratch"))
+    scratch.mkdir(parents=True, exist_ok=True)
+    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+    try:
+        r1 = broker.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(mini_repo),
+        })
+        assert r1.exit_code == 0, r1.stderr
+        meta_proc = broker._worker_lanes["meta"].proc
+        assert meta_proc is not None
+        assert broker._worker_lanes["meta"].spawn_count == 1
+        assert broker._code_generation_invalidated is False
+
+        # Add a new Python module under tools/learning_os (catches lazy/unloaded changes too!).
+        marker_mod = mini_repo / "tools" / "learning_os" / "_phase1_codegen_probe.py"
+        marker_mod.write_text("VALUE = 1\n", encoding="utf-8")
+
+        r2 = broker.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(mini_repo),
+        })
+        assert r2.exit_code == 0, r2.stderr
+        assert r2.stdout == r1.stdout
+        assert broker._code_generation_invalidated is True
+        # Old worker terminated coherently; NO mixed-generation worker spawned!
+        assert broker._worker_lanes["meta"].proc is None
+        assert broker._worker_lanes["meta"].spawn_count == 1
+        assert broker._worker_lanes["ml"].proc is None
+        assert broker._worker_lanes["ml"].spawn_count == 0
+    finally:
+        broker.close()
+
+
+def test_phase1_q5_semantic_index_full_cache_stats_include_inode_and_ctime(tmp_path: Path) -> None:
+    """Q5: _cache_dir_full_stats includes dev, ino, size, mtime_ns, and ctime_ns."""
+    from learning_os.store.materials import semantic_index
+
+    sha = "a" * 64
+    doc_dir = tmp_path / sha
+    doc_dir.mkdir()
+    idx = doc_dir / "index.json"
+    idx.write_text("{}", encoding="utf-8")
+    rows = semantic_index._cache_dir_full_stats(tmp_path)
+    assert len(rows) == 1
+    assert rows[0][0] == sha
+    st = idx.lstat()
+    assert rows[0][1:] == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)

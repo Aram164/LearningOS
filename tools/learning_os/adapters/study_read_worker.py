@@ -33,6 +33,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
+from learning_os.store.derived.cache_registry import (
+    clear_all_caches,
+    code_tree_generation,
+)
 from learning_os.store.strict_json import loads_strict
 
 MODULE = "learning_os.adapters.study_read_worker"
@@ -42,6 +46,7 @@ CORE_ROOT_ENV = "LOS_WORKER_CORE_ROOT"
 SESSION_ID_ENV = "LOS_WORKER_SESSION_ID"
 PROFILE_ENV = "LOS_WORKER_PROFILE"
 EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
+SITE_PATHS_ENV = "LOS_WORKER_SITE_PATHS"
 
 MAX_STDOUT_BYTES = 8 * 1024 * 1024
 MAX_STDERR_BYTES = 1024 * 1024
@@ -165,21 +170,15 @@ def _reset_module_globals(*, clear_caches: bool = False) -> None:
         semantic_runtime.clear_public_embedding_caches()
 
     if clear_caches:
-        from learning_os.store.derived import remembered
-
-        remembered.clear_in_memory()
+        # Clear every registered process-local cache uniformly (including ONNX
+        # _runtime, pinned model digests, embedding LRUs, semantic_index caches
+        # + _changed_identity, json_schema validators, cli_parser schemas,
+        # remembered tables, and any incremental representation caches).
+        clear_all_caches()
         if "learning_os.store.materials.semantic_runtime" in sys.modules:
             from learning_os.store.materials import semantic_runtime
 
-            semantic_runtime.clear_embedding_cache()
-        if "learning_os.store.materials.semantic_model" in sys.modules:
-            from learning_os.store.materials import semantic_model
-
-            semantic_model._pinned_digest.cache_clear()
-        if "learning_os.store.materials.semantic_index" in sys.modules:
-            from learning_os.store.materials import semantic_index
-
-            semantic_index.clear_semantic_index_caches()
+            semantic_runtime.invalidate_runtime_caches()
 
 
 def _restore_environment(
@@ -378,9 +377,30 @@ def _serve_stdio() -> int:
         or hs.get("profile") != profile
     ):
         return 2
+    expected_code_gen = hs.get("code_generation")
+    if expected_code_gen is not None:
+        if not isinstance(expected_code_gen, str) or not expected_code_gen:
+            return 2
+        if code_tree_generation(core_root) != expected_code_gen:
+            _write_frame(
+                proto_out,
+                {
+                    "ok": False,
+                    "code_generation_changed": True,
+                    "error": "code generation mismatch during worker handshake",
+                },
+            )
+            return 2
 
     # Strip spawn-only handshake markers before snapshotting baseline env.
-    for key in (HANDSHAKE_ENV, LANE_ENV, CORE_ROOT_ENV, SESSION_ID_ENV, PROFILE_ENV):
+    for key in (
+        HANDSHAKE_ENV,
+        LANE_ENV,
+        CORE_ROOT_ENV,
+        SESSION_ID_ENV,
+        PROFILE_ENV,
+        SITE_PATHS_ENV,
+    ):
         os.environ.pop(key, None)
     if lane == "ml":
         # Stage 1G-2 / Stage 3 mandatory invariant: ml_worker ALWAYS enforces full
@@ -412,6 +432,17 @@ def _serve_stdio() -> int:
         if op != "run":
             _write_frame(proto_out, {"ok": False, "error": f"unknown op {op!r}"})
             return 2
+        if expected_code_gen is not None and code_tree_generation(core_root) != expected_code_gen:
+            _reset_module_globals(clear_caches=True)
+            _write_frame(
+                proto_out,
+                {
+                    "ok": False,
+                    "code_generation_changed": True,
+                    "error": "code generation changed during computational session",
+                },
+            )
+            return 0
 
         raw_argv = req.get("argv")
         raw_cwd = req.get("cwd")

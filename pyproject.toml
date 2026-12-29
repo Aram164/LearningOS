@@ -162,6 +162,7 @@ files = [
   "tools/learning_os/store/receipt_chain.py",
   "tools/learning_os/derive/validation/revision_ledger.py",
   "tools/learning_os/store/contracts/by_parts.py",
+  "tools/learning_os/store/derived/cache_registry.py",
   "tools/learning_os/store/derived/code_files.py",
   "tools/learning_os/store/derived/remembered.py",
   "tools/learning_os/derive/projection/projection/records_aliases.py",

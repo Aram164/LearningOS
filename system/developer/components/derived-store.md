@@ -20,7 +20,7 @@ Persist disposable projections and caches under their dependency pins.
 <!-- system-map:begin name=edges -->
 Depends on: `contracts`, `domain`, `loading`, `materials`, `package-root`, `session-ledger`, `transactions`.
 
-Used by: `cli-adapter`, `contracts`, `learner-derivations`, `loading`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `search`, `semantics`, `transactions`, `validation`.
+Used by: `cli-adapter`, `contracts`, `learner-derivations`, `loading`, `materials`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `search`, `semantics`, `transactions`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
 from learning_os.store.materials import semantic_chunks as policy
 from learning_os.store.materials import semantic_model as model
 from learning_os.store.materials.pdf_text import (
@@ -821,8 +822,10 @@ def clear_semantic_index_caches() -> None:
     _matrix_cache.cache_clear()
     _index_header.cache_clear()
     _embedded_pages.cache_clear()
+    _changed_identity.cache_clear()
 
 
+_register_cache_clear("semantic_index", clear_semantic_index_caches)
 atexit.register(clear_semantic_index_caches)
 
 
@@ -1081,11 +1084,35 @@ def generation_metadata(path: Path) -> Mapping[str, str]:
     return meta
 
 
+def _cache_dir_full_stats(
+    cache_dir: Path,
+) -> tuple[tuple[str, int, int, int, int, int], ...]:
+    if not cache_dir.is_dir():
+        return ()
+    rows: list[tuple[str, int, int, int, int, int]] = []
+    for entry in cache_dir.iterdir():
+        if not _SHA.fullmatch(entry.name) or entry.is_symlink() or not entry.is_dir():
+            continue
+        record = entry / "index.json"
+        try:
+            st = record.lstat()
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                continue
+            rows.append((entry.name, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+        except OSError:
+            rows.append((entry.name, -1, -1, -1, -1, -1))
+    rows.sort()
+    return tuple(rows)
+
+
 @lru_cache(maxsize=1)
 def _changed_identity(
-    cache_dir: Path, stats: tuple[tuple[str, tuple[int, int]], ...], model_chunk: str,
+    cache_dir: Path,
+    full_stats: tuple[tuple[str, int, int, int, int, int], ...],
+    model_chunk: str,
 ) -> str:
-    return index_identity(cache_documents(cache_dir, dict(stats))).sha256
+    compact = {sha: (size, mtime_ns) for sha, _dev, _ino, size, mtime_ns, _ctime in full_stats}
+    return index_identity(cache_documents(cache_dir, compact)).sha256
 
 
 def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex | None]:
@@ -1104,7 +1131,7 @@ def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex 
             return "stale", None
         cache_dir = text_cache_dir(repo_root)
         live = cache_stats(cache_dir)
-        if live != recorded and _changed_identity(cache_dir, tuple(sorted(live.items())), model_chunk) != identity:
+        if live != recorded and _changed_identity(cache_dir, _cache_dir_full_stats(cache_dir), model_chunk) != identity:
             return "stale", None
         if GenerationStat.read(path) != stamp:
             return "stale", None

@@ -30,6 +30,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from learning_os.domain.failures import TransactionFailure
+from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
 from learning_os.store.derived.code_files import (
     digest_code_behind,
     digest_executing_code_tree,
@@ -165,6 +166,9 @@ _MAX_OPEN_MEMORIES = 64
 def clear_in_memory() -> None:
     """Drop in-memory remembered tables (used on LOS_NO_CACHE=1 inside workers)."""
     _OPEN.clear()
+
+
+_register_cache_clear("remembered", clear_in_memory)
 
 
 #: The program file each kind of question is answered by. An answer outlives a

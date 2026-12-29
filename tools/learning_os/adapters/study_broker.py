@@ -54,6 +54,7 @@ from learning_os.adapters.study_policies import (
 )
 from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.gateway import KEEPER_CHANNEL
+from learning_os.store.derived.cache_registry import code_tree_generation
 from learning_os.store.strict_json import loads_strict
 from learning_os.store.study_fence import (
     MAX_STUDY_JSON_BYTES,
@@ -754,15 +755,150 @@ def _cleanup_worker_lanes(
         lane.kill_now()
 
 
-def _verify_python_learning_os_origin(
+#: Known non-LearningOS venv/packaging .pth shims that use `import` lines in
+#: standard Python installations. Even these are NEVER executed under `-I -S`
+#: worker startup; any other executable `.pth` line is rejected fail-closed.
+_BENIGN_SYSTEM_EXEC_PTH_NAMES: frozenset[str] = frozenset({
+    "_virtualenv.pth",
+    "distutils-precedence.pth",
+})
+
+#: Stdlib-only worker bootstrap executed under ``python -I -S`` so ZERO ``.pth``
+#: files run during interpreter startup.  Verifies ``learning_os`` resolves
+#: strictly inside ``LOS_EXPECTED_CORE_ROOT/tools/learning_os`` before importing
+#: any package code.
+_WORKER_BOOTSTRAP_CODE = (
+    "import importlib.util, json, os, pathlib, runpy, sys; "
+    "core = pathlib.Path(os.environ['LOS_EXPECTED_CORE_ROOT']).resolve(); "
+    "expected_pkg = (core / 'tools' / 'learning_os').resolve(); "
+    "raw_paths = os.environ.pop('LOS_WORKER_SITE_PATHS', '[]'); "
+    "paths = json.loads(raw_paths); "
+    "assert expected_pkg.is_dir(), f'missing expected package {expected_pkg}'; "
+    "assert isinstance(paths, list) and all(isinstance(p, str) for p in paths); "
+    "sys.path.extend(paths); "
+    "spec = importlib.util.find_spec('learning_os'); "
+    "origin = pathlib.Path(spec.origin).resolve() if (spec and spec.origin) else None; "
+    "assert origin is not None and origin.parent == expected_pkg, "
+    "f'worker pre-import identity mismatch: expected {expected_pkg}, got {origin}'; "
+    "runpy.run_module('learning_os.adapters.study_read_worker', run_name='__main__')"
+)
+
+
+def _audit_site_packages_pth(
+    root_site_dirs: Sequence[Path],
+    *,
+    expected_pkg: Path,
+) -> tuple[Path | None, tuple[str, ...]]:
+    """Audit ``*.pth`` files without executing them and resolve ``learning_os`` origin.
+
+    Distinguishes adversarial executable ``.pth`` startup modifications from
+    accidental path-only package misconfiguration.  Returns
+    ``(resolved_learning_os_origin, ordered_verified_sys_paths)``.
+    """
+    ordered: list[str] = []
+    seen_dirs: set[Path] = set()
+    queue: list[tuple[Path, int]] = []
+    for raw_dir in root_site_dirs:
+        if raw_dir.is_dir():
+            resolved = raw_dir.resolve()
+            if resolved not in seen_dirs:
+                seen_dirs.add(resolved)
+                ordered.append(str(resolved))
+                queue.append((resolved, 0))
+
+    max_depth = 4
+    while queue:
+        site_dir, depth = queue.pop(0)
+        if depth >= max_depth:
+            continue
+        try:
+            with os.scandir(site_dir) as scan:
+                pth_files = sorted(
+                    (entry for entry in scan if entry.name.endswith(".pth")),
+                    key=lambda entry: entry.name,
+                )
+        except OSError as exc:
+            raise RuntimeError(
+                f"study broker: cannot scan site-packages directory {site_dir}: {exc}"
+            ) from exc
+        for entry in pth_files:
+            pth_path = Path(entry.path)
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"study broker: unreadable .pth file {pth_path}: {exc}"
+                ) from exc
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                raise RuntimeError(
+                    f"study broker: unsafe non-regular or symlink .pth file rejected: {pth_path}"
+                )
+            if stat.S_IMODE(st.st_mode) & 0o002:
+                raise RuntimeError(
+                    f"study broker: world-writable .pth file rejected: {pth_path}"
+                )
+            try:
+                raw_text = pth_path.read_text(encoding="utf-8", errors="strict")
+            except (OSError, UnicodeError) as exc:
+                raise RuntimeError(
+                    f"study broker: unreadable .pth file {pth_path}: {exc}"
+                ) from exc
+            for line_no, raw_line in enumerate(raw_text.splitlines(), 1):
+                stripped = raw_line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped.startswith(("import ", "import\t")):
+                    if (
+                        entry.name in _BENIGN_SYSTEM_EXEC_PTH_NAMES
+                        and "learning_os" not in stripped
+                    ):
+                        continue
+                    raise RuntimeError(
+                        f"study broker: adversarial executable .pth file rejected "
+                        f"({entry.name}:{line_no}): executable import statements in "
+                        ".pth startup files are forbidden"
+                    )
+                candidate = Path(stripped)
+                if not candidate.is_absolute():
+                    candidate = site_dir / candidate
+                if candidate.is_dir():
+                    resolved_cand = candidate.resolve()
+                    cand_str = str(resolved_cand)
+                    if cand_str not in ordered:
+                        ordered.append(cand_str)
+                    if (
+                        resolved_cand.name in ("site-packages", "dist-packages")
+                        and resolved_cand not in seen_dirs
+                    ):
+                        seen_dirs.add(resolved_cand)
+                        queue.append((resolved_cand, depth + 1))
+
+    # Resolve the exact first learning_os origin under this ordered path list.
+    resolved_origin: Path | None = None
+    for dir_str in ordered:
+        base = Path(dir_str)
+        pkg_init = base / "learning_os" / "__init__.py"
+        mod_file = base / "learning_os.py"
+        if pkg_init.is_file():
+            resolved_origin = pkg_init.resolve()
+            break
+        if mod_file.is_file():
+            resolved_origin = mod_file.resolve()
+            break
+    del expected_pkg
+    return resolved_origin, tuple(ordered)
+
+
+def _audit_python_site_packages_and_origin(
     python_executable: Path,
     core_root: Path,
-) -> Path | None:
-    """Verify ``python_executable -I`` resolves ``learning_os`` inside ``core_root/tools/learning_os``.
+) -> tuple[Path, tuple[str, ...]] | None:
+    """Verify ``python_executable`` via ``-I -S`` without executing any ``.pth`` file.
 
-    Uses stdlib-only ``importlib.util.find_spec("learning_os")`` so zero code
-    from a wrong package can execute during the probe. Raises ``RuntimeError``
-    fail-closed on mismatch.
+    Returns ``(resolved_learning_os_origin, verified_site_paths)`` or ``None``
+    when ``core_root`` has no ``tools/learning_os`` package and no local venv.
+    Raises ``RuntimeError`` fail-closed on adversarial executable ``.pth`` files
+    or path-only package misconfiguration.
     """
     expected_pkg = (core_root / "tools" / "learning_os").resolve()
     if not expected_pkg.is_dir():
@@ -772,11 +908,13 @@ def _verify_python_learning_os_origin(
                 "refusing to start"
             )
         return None
+
     probe_code = (
-        "import importlib.util, json, pathlib, sys; "
-        "spec = importlib.util.find_spec('learning_os'); "
-        "origin = str(pathlib.Path(spec.origin).resolve()) if (spec and spec.origin) else None; "
-        "sys.stdout.write(json.dumps({'origin': origin}))"
+        "import json, sys, sysconfig; "
+        "dirs = []; "
+        "[dirs.append(p) for p in (sysconfig.get_path('purelib'), sysconfig.get_path('platlib')) "
+        "if isinstance(p, str) and p and p not in dirs]; "
+        "sys.stdout.write(json.dumps({'site_dirs': dirs}))"
     )
     probe_env = {
         key: os.environ[key]
@@ -785,7 +923,7 @@ def _verify_python_learning_os_origin(
     }
     try:
         rc, out, err = _run_subprocess_bounded(
-            [str(python_executable), "-I", "-c", probe_code],
+            [str(python_executable), "-I", "-S", "-c", probe_code],
             core_root,
             probe_env,
             None,
@@ -796,7 +934,7 @@ def _verify_python_learning_os_origin(
     except OSError as exc:
         raise RuntimeError(
             f"study broker: execution identity probe failed to run "
-            f"{python_executable} -I: {exc}"
+            f"{python_executable} -I -S: {exc}"
         ) from exc
     if rc != 0:
         raise RuntimeError(
@@ -809,16 +947,31 @@ def _verify_python_learning_os_origin(
         raise RuntimeError(
             f"study broker: execution identity probe returned invalid output: {out!r}"
         ) from exc
-    raw_origin = parsed.get("origin") if isinstance(parsed, dict) else None
-    resolved_origin = (
-        Path(raw_origin).resolve() if isinstance(raw_origin, str) and raw_origin else None
+    raw_dirs = parsed.get("site_dirs") if isinstance(parsed, dict) else None
+    if not isinstance(raw_dirs, list) or not all(isinstance(d, str) for d in raw_dirs):
+        raise RuntimeError(
+            f"study broker: execution identity probe returned invalid site_dirs: {raw_dirs!r}"
+        )
+    site_dirs = [Path(d) for d in raw_dirs]
+    resolved_origin, verified_paths = _audit_site_packages_pth(
+        site_dirs, expected_pkg=expected_pkg
     )
     if resolved_origin is None or resolved_origin.parent != expected_pkg:
         raise RuntimeError(
-            f"study broker: execution identity mismatch under {python_executable} -I: "
-            f"expected {expected_pkg}, resolved {resolved_origin}; refusing to start"
+            f"study broker: execution identity mismatch (package misconfiguration) "
+            f"under {python_executable} -I: expected {expected_pkg}, "
+            f"resolved {resolved_origin}; refusing to start"
         )
-    return resolved_origin
+    return resolved_origin, verified_paths
+
+
+def _verify_python_learning_os_origin(
+    python_executable: Path,
+    core_root: Path,
+) -> Path | None:
+    """Verify ``python_executable`` resolves ``learning_os`` inside ``core_root/tools/learning_os``."""
+    audited = _audit_python_site_packages_and_origin(python_executable, core_root)
+    return audited[0] if audited is not None else None
 
 
 class StudyBroker:
@@ -918,6 +1071,12 @@ class StudyBroker:
             self._watchdog_wake,
             self._cancelled_event,
         )
+        self._code_generation: str | None = (
+            code_tree_generation(self.core_root)
+            if (self.core_root / "tools" / "learning_os").is_dir()
+            else None
+        )
+        self._code_generation_invalidated = False
         if self._custom_runner is None:
             _verify_python_learning_os_origin(self.python_executable, self.core_root)
         self._los_parser = cli_parser.build_parser()
@@ -1072,9 +1231,28 @@ class StudyBroker:
                 return f"session status {status!r} not active"
         return None
 
+    def _check_code_generation_coherent(self) -> bool:
+        """Ensure broker and all workers still share the startup code generation.
+
+        On any change to ``tools/learning_os/**/*.py`` or CLI entrypoints,
+        coherently terminate every worker lane and latch worker bypass for the
+        remainder of this broker instance so mixed code generations cannot arise.
+        """
+        if self._code_generation_invalidated:
+            return False
+        if self._code_generation is None:
+            return True
+        if code_tree_generation(self.core_root) != self._code_generation:
+            self._code_generation_invalidated = True
+            self._terminate_all_workers()
+            return False
+        return True
+
     def _worker_lane_for(self, target_cmd: str, ns: argparse.Namespace) -> str | None:
         """Return ``'meta'``, ``'ml'``, or ``None`` (fresh isolated subprocess)."""
         if self.profile != "study" or self._custom_runner is not None:
+            return None
+        if self._code_generation_invalidated:
             return None
         if not (self.core_root / "tools" / "learning_os").is_dir():
             return None
@@ -1097,7 +1275,7 @@ class StudyBroker:
 
     def _worker_command(self, lane_name: str) -> list[str]:
         del lane_name
-        return [str(self.python_executable), "-I", "-m", study_read_worker.MODULE]
+        return [str(self.python_executable), "-I", "-S", "-c", _WORKER_BOOTSTRAP_CODE]
 
     def _per_request_worker_env(self) -> dict[str, str]:
         full = self._child_env()
@@ -1113,8 +1291,17 @@ class StudyBroker:
         argv: list[str],
         *,
         cwd: Path,
-    ) -> BrokerResult:
-        """Execute one read-only command on the pinned study worker lane."""
+    ) -> BrokerResult | None:
+        """Execute one read-only command on the pinned study worker lane.
+
+        Returns ``None`` only when a coherent code-generation change invalidated
+        all workers and the caller should fall back cleanly to a fresh isolated
+        subprocess.
+        """
+        # Point 0: Coherent code-generation check across broker and all workers.
+        if not self._check_code_generation_coherent():
+            return None
+
         # Point 1: Pre-dispatch revocation check.
         revoked = self._session_revocation_reason()
         if revoked is not None:
@@ -1128,6 +1315,9 @@ class StudyBroker:
                 f"{self.lock_wait_s:g}s; retry the request"
             )
         try:
+            if not self._check_code_generation_coherent():
+                return None
+
             revoked = self._session_revocation_reason()
             if revoked is not None:
                 self._terminate_all_workers()
@@ -1140,6 +1330,19 @@ class StudyBroker:
                 proc = None
 
             if proc is None:
+                # Re-audit site-packages .pth files and package origin immediately
+                # before every worker spawn or respawn (zero .pth execution).
+                try:
+                    audited = _audit_python_site_packages_and_origin(
+                        self.python_executable, self.core_root
+                    )
+                except RuntimeError as exc:
+                    return _refuse(str(exc))
+                if audited is None:
+                    return _refuse(
+                        "study broker: cannot verify worker package origin before spawn"
+                    )
+                _, verified_site_paths = audited
                 token, digest = study_read_worker.new_handshake()
                 spawn_env = self._child_env(
                     extra={
@@ -1148,15 +1351,17 @@ class StudyBroker:
                         study_read_worker.CORE_ROOT_ENV: str(self.core_root),
                         study_read_worker.SESSION_ID_ENV: self.session_id,
                         study_read_worker.PROFILE_ENV: self.profile,
+                        study_read_worker.SITE_PATHS_ENV: json.dumps(list(verified_site_paths)),
                     }
                 )
-                handshake = {
+                handshake: dict[str, object] = {
                     "op": "handshake",
                     "token": token,
                     "lane": lane_name,
                     "core_root": str(self.core_root),
                     "session_id": self.session_id,
                     "profile": self.profile,
+                    "code_generation": self._code_generation,
                 }
                 try:
                     proc = lane.start(
@@ -1224,6 +1429,10 @@ class StudyBroker:
                     lane.kill_now()
                     return _refuse(f"study broker: malformed {lane_name} worker reply: {exc}")
                 if not isinstance(reply, dict) or reply.get("ok") is not True:
+                    if isinstance(reply, dict) and reply.get("code_generation_changed") is True:
+                        self._code_generation_invalidated = True
+                        self._terminate_all_workers()
+                        return None
                     lane.kill_now()
                     err_msg = (
                         str(reply.get("error"))
@@ -1742,7 +1951,9 @@ class StudyBroker:
         if child_stdin is None:
             worker_lane = self._worker_lane_for(target_cmd, ns)
             if worker_lane is not None:
-                return self._run_in_worker(worker_lane, rewritten, cwd=cwd)
+                worker_res = self._run_in_worker(worker_lane, rewritten, cwd=cwd)
+                if worker_res is not None:
+                    return worker_res
 
         if target_cmd == "capabilities":
             return self._run_command(
