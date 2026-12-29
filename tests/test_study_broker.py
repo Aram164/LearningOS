@@ -2847,7 +2847,15 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
                     now=dt.datetime(2026, 12, 29, 12, 30, tzinfo=dt.UTC),
                 )
 
-            lane_used = "ml" if argv[0] == "material-search" else "meta"
+            is_non_ml = (
+                argv[0] == "material-search"
+                and (
+                    "--mode" in argv and argv[argv.index("--mode") + 1] == "lexical"
+                    or "--pages-only" in argv and "--mode" not in argv
+                    or "--navigation" in argv and "--mode" not in argv
+                )
+            )
+            lane_used = "ml" if (argv[0] == "material-search" and not is_non_ml) else "meta"
             count_before = broker._worker_lanes[lane_used].request_count
             w_res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
             if step in (12, 27):
@@ -2876,11 +2884,12 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
         assert saw_card_v2
         if has_model:
             assert hybrid_steps == 5
-        # Verify both worker lanes actually served requests and stayed alive.
+        # Verify worker lanes actually served requests and stayed alive.
         assert broker._worker_lanes["meta"].request_count >= 15
-        assert broker._worker_lanes["ml"].request_count >= 10
         assert broker._worker_lanes["meta"].spawn_count == 1
-        assert broker._worker_lanes["ml"].spawn_count == 1
+        if has_model:
+            assert broker._worker_lanes["ml"].request_count >= 5
+            assert broker._worker_lanes["ml"].spawn_count == 1
 
         # Verify 48 distinct trace_ids across the 48 worker-routed requests (2 LOS_NO_CACHE=1 bypassed).
         assert len(worker_trace_ids) == 48
@@ -3275,7 +3284,7 @@ def test_stage3_event_driven_idle_ttl_reclaims_rss_and_respawns(
     try:
         r1 = broker.handle_request({
             "tool": "los",
-            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "argv": ["material-search", "Chebyshev", "--json"],
             "cwd": str(root),
         })
         assert r1.exit_code == 0
@@ -3300,7 +3309,7 @@ def test_stage3_event_driven_idle_ttl_reclaims_rss_and_respawns(
         # Subsequent request lazily respawns a new PID with exact parity!
         r2 = broker.handle_request({
             "tool": "los",
-            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "argv": ["material-search", "Chebyshev", "--json"],
             "cwd": str(root),
         })
         assert r2.exit_code == 0
@@ -3325,7 +3334,7 @@ def test_stage3_sigkill_stdout_overflow_and_hot_replacement_recovery(
     try:
         r1 = broker.handle_request({
             "tool": "los",
-            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "argv": ["material-search", "Chebyshev", "--json"],
             "cwd": str(root),
         })
         assert r1.exit_code == 0
@@ -3337,7 +3346,7 @@ def test_stage3_sigkill_stdout_overflow_and_hot_replacement_recovery(
         # Next request detects dead worker, respawns transparently, exact parity.
         r2 = broker.handle_request({
             "tool": "los",
-            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "argv": ["material-search", "Chebyshev", "--json"],
             "cwd": str(root),
         })
         assert r2.exit_code == 0
@@ -3943,4 +3952,93 @@ def test_phase3_verb_catalogue_stat_cache_invalidation_and_isolation(
     assert calls["count"] == 4
     assert fifth.verbs == first.verbs
     verb_catalogue.clear_verb_catalogue_cache()
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage3_non_ml_material_search_routing_and_ml_idle_reap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Provably non-ML material-search forms route to meta without importing ONNX or pinning ml."""
+    from learning_os.adapters import study_read_worker
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    _seed_stage3_card(root, SESSION)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    monkeypatch.setenv("LOS_WORKER_IDLE_TTL_S", "1.5")
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    try:
+        # 1. Broker/worker lane classification truth table across all material-search forms.
+        cases = [
+            (["material-search", "Chebyshev", "--pages-only", "--json"], "meta"),
+            (["material-search", "Chebyshev", "--pages-only", "--mode", "lexical", "--json"], "meta"),
+            (["material-search", "Chebyshev", "--mode", "lexical", "--json"], "meta"),
+            (["material-search", "Chebyshev", "--explore", "memory", "--mode", "lexical", "--json"], "meta"),
+            (["material-search", "Chebyshev", "--hypotheses", '["variance"]', "--mode", "lexical", "--json"], "meta"),
+            (["material-search", "a" * 12 + ":1", "--navigation", "chapters", "--json"], "meta"),
+            (["material-search", "Chebyshev", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--mode", "hybrid", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--mode", "semantic", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--pages-only", "--mode", "hybrid", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--pages-only", "--mode", "semantic", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--explore", "memory", "--json"], "ml"),
+            (["material-search", "Chebyshev", "--offset", "5", "--json"], "ml"),
+            (["material-search", "a" * 12 + ":1", "--navigation", "chapters", "--mode", "hybrid", "--json"], "ml"),
+        ]
+        for argv, expected_lane in cases:
+            ns, code, _out, _err = study_broker_parse_quiet(broker, argv)
+            assert ns is not None and code is None, argv
+            assert broker._worker_lane_for("material-search", ns) == expected_lane, argv
+            assert study_read_worker.is_non_ml_material_search(ns) == (expected_lane == "meta"), argv
+
+        # 2. Non-ML session never spawns ml_worker and keeps meta free of onnxruntime.
+        for argv in (
+            ["material-search", "Chebyshev", "--pages-only", "--json"],
+            ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            ["material-search", "Chebyshev", "--explore", "memory", "--mode", "lexical", "--json"],
+            ["material-search", "Chebyshev", "--hypotheses", '["variance"]', "--mode", "lexical", "--json"],
+        ):
+            r = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
+            assert r.exit_code == 0, (argv, r.stderr)
+        assert broker._worker_lanes["ml"].spawn_count == 0
+        assert broker._worker_lanes["meta"].spawn_count == 1
+        assert broker._worker_lanes["meta"].proc is not None
+
+        # 3. Hybrid -> lexical train: lexical requests on meta do NOT pin ml_worker past TTL!
+        r_hyb1 = broker.handle_request({
+            "tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root),
+        })
+        assert r_hyb1.exit_code == 0, r_hyb1.stderr
+        assert broker._worker_lanes["ml"].spawn_count == 1
+        ml_pid1 = broker._worker_lanes["ml"].proc.pid  # type: ignore[union-attr]
+
+        # Keep sending non-ML searches across 2.2s (> 1.5s TTL) — ml_worker MUST reap to 0 MiB!
+        reaped = False
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            r_lex = broker.handle_request({
+                "tool": "los",
+                "argv": ["material-search", "Chebyshev", "--pages-only", "--json"],
+                "cwd": str(root),
+            })
+            assert r_lex.exit_code == 0
+            if broker._worker_lanes["ml"].proc is None:
+                try:
+                    os.kill(ml_pid1, 0)
+                except ProcessLookupError:
+                    reaped = True
+                    break
+            time.sleep(0.25)
+        assert reaped, "ml_worker stayed pinned by non-ML material-search traffic past TTL!"
+        assert broker._worker_lanes["meta"].spawn_count == 1
+
+        # 4. Subsequent ML request lazily respawns ml_worker with byte-identical output.
+        r_hyb2 = broker.handle_request({
+            "tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root),
+        })
+        assert r_hyb2.exit_code == 0
+        assert r_hyb2.stdout == r_hyb1.stdout
+        assert broker._worker_lanes["ml"].spawn_count == 2
+    finally:
+        broker.close()
 

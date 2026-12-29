@@ -1267,6 +1267,8 @@ class StudyBroker:
         if getattr(ns, "as_of", None):
             return None
         if target_cmd in study_read_worker.ML_WORKER_COMMANDS:
+            if target_cmd == "material-search" and study_read_worker.is_non_ml_material_search(ns):
+                return "meta"
             return "ml"
         if target_cmd in study_read_worker.META_WORKER_COMMANDS:
             if target_cmd == "material-span" and (

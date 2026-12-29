@@ -66,6 +66,21 @@ ML_WORKER_COMMANDS: frozenset[str] = frozenset({
     "material-search",
 })
 
+
+def is_non_ml_material_search(ns: object) -> bool:
+    """Return True only for material-search forms provably free of ONNX/tokenizer work.
+
+    Shared by StudyBroker dispatch and the meta worker admission check so broker
+    and worker always agree on parsed forms; ambiguous or ML-capable forms stay
+    on the ``ml`` lane.
+    """
+    mode = getattr(ns, "mode", None)
+    if mode == "lexical":
+        return True
+    if getattr(ns, "navigation", None) and mode in (None, "lexical"):
+        return True
+    return getattr(ns, "pages_only", False) is True and mode in (None, "lexical")
+
 PER_REQUEST_ENV_KEYS: frozenset[str] = frozenset({
     "LOS_NO_CACHE",
     "LOS_NO_PREPARED_STATE",
@@ -275,7 +290,13 @@ def _dispatch_one(
                 cap_err.write("study worker: --as-of is not allowed in worker mode\n")
                 return 2, cap_out.getvalue(), cap_err.getvalue(), None
             if lane == "meta":
-                if command not in META_WORKER_COMMANDS:
+                if command == "material-search":
+                    if not is_non_ml_material_search(args):
+                        cap_err.write(
+                            "study worker: ML-capable material-search is not allowed in meta lane\n"
+                        )
+                        return 2, cap_out.getvalue(), cap_err.getvalue(), None
+                elif command not in META_WORKER_COMMANDS:
                     cap_err.write(
                         f"study worker: command {command!r} is not allowed in meta lane\n"
                     )
