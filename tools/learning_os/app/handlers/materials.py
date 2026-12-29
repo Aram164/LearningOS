@@ -3441,7 +3441,8 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             batch.reader_error = exc
         with timed_phase("prepared_state_load"):
             lookup = (lookup_prepared_search_context(
-                root, reader=batch.reader, observed_repo_snapshot=snapshot_val.removeprefix("sha256:"),
+                root, reader=batch.reader, observations=batch.observations,
+                observed_repo_snapshot=snapshot_val.removeprefix("sha256:"),
             ) if batch.reader else None)
         if lookup is not None and lookup.context is not None:
             prepared_context = lookup.context
@@ -3451,7 +3452,9 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             if lookup is not None and lookup.expected_fingerprint is not None:
                 try:
                     with timed_phase("record_construction/serialization"):
-                        context_data = build_search_context_data(repo, batch.reader)
+                        context_data = build_search_context_data(
+                            repo, batch.reader, observations=batch.observations,
+                        )
                         prepared_context = PreparedSearchContext.from_dict(context_data)
                     if prepared_context is not None:
                         publish_prepared = (lookup.expected_fingerprint, context_data, repo.concepts)

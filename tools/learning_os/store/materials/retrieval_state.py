@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
+    from learning_os.store.material_observations import LiveMaterialObservations
     from learning_os.store.materials.search_index import IndexReader
 
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
@@ -1034,9 +1035,12 @@ def material_index_identity(core_root: Path, *, reader: IndexReader | None = Non
             reader.close()
 
 
-def build_search_context_data(repo: object, reader: object) -> dict[str, object]:
+def build_search_context_data(
+    repo: object, reader: object, *, observations: LiveMaterialObservations | None = None,
+) -> dict[str, object]:
     """Serialize repo-derived search facts exactly as execute_search uses them."""
     from learning_os.domain.snapshot import Repo
+    from learning_os.store.material_observations import LiveMaterialObservations
     from learning_os.store.materials.registry import registered_pdf_claims
     from learning_os.store.materials.search_index import (
         IndexReader,
@@ -1046,10 +1050,11 @@ def build_search_context_data(repo: object, reader: object) -> dict[str, object]
 
     repo_obj = cast(Repo, repo)
     reader_obj = cast(IndexReader, reader)
-    claims = registered_pdf_claims(repo_obj)
+    pins = observations or LiveMaterialObservations(repo_obj.root)
+    claims = registered_pdf_claims(repo_obj, observe_path=pins.observe_binding)
     bibliography = bibliography_index(repo_obj, claims=claims)
     bindings_by_sha, route_sha_to_path = material_bindings_with_paths(
-        repo_obj, files=reader_obj.files)
+        repo_obj, files=reader_obj.files, observations=pins)
     concepts: dict[str, Mapping[str, object]] = {}
     for cid, concept in sorted(repo_obj.concepts.items()):
         if not isinstance(concept, Mapping):
@@ -1066,6 +1071,7 @@ def build_search_context_data(repo: object, reader: object) -> dict[str, object]
         }
     return {
         "concepts": concepts,
+        "binding_entries": pins.binding_entries(),
         "units": sorted(repo_obj.units),
         "modules": sorted(repo_obj.modules),
         "sources": sorted(repo_obj.sources),
@@ -1138,8 +1144,11 @@ def lookup_prepared_search_context(
     profile: str = "default",
     reader: IndexReader | None = None,
     observed_repo_snapshot: str | None = None,
+    observations: LiveMaterialObservations | None = None,
 ) -> PreparedSearchLookup:
-    """Load validated prepared search facts or report a fail-closed cache miss."""
+    """Check the static key, then renew live source and route dependencies."""
+    from learning_os.store.material_observations import LiveMaterialObservations
+
     root = Path(core_root).resolve()
     try:
         fingerprint = compute_fingerprint(
@@ -1165,6 +1174,9 @@ def lookup_prepared_search_context(
     data = store.get_section("search_context", expected)
     if data is None:
         return PreparedSearchLookup(None, expected, snapshot_hex, profile, None)
+    pins = observations or LiveMaterialObservations(root)
+    if not pins.renew_bindings(data.get("binding_entries")):
+        return PreparedSearchLookup(None, expected, snapshot_hex, profile, "material bindings changed")
     context = PreparedSearchContext.from_dict(data)
     if context is None:
         return PreparedSearchLookup(

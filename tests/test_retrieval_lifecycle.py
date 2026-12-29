@@ -1147,3 +1147,121 @@ def test_warm_batch_uses_one_ranking_load_and_only_dossier_owners(world, monkeyp
     assert {path.name for path in curriculum_reads} == {"module.yaml", "source-map.yaml", "unit.yaml",
                                                        "material-synthesis.yaml"}
     assert [path.parent.name for path in curriculum_reads if path.name == "unit.yaml"] == ["unit-demo-l01"]
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+@pytest.mark.parametrize("during_delivery", [False, True])
+@pytest.mark.parametrize("pages_only", [False, True])
+def test_prepared_route_tracks_logical_alias(
+    world: Path, monkeypatch: pytest.MonkeyPatch, during_delivery: bool, pages_only: bool,
+) -> None:
+    from repo_builders import _sliced_route, _sliced_unit, write_minimal_pdf
+
+    from learning_os.store.material_observations import LiveMaterialObservations
+
+    _sliced_unit(world, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    materials = world.parent / "materials"
+    other = materials / "other" / "lecture-01.pdf"
+    other.parent.mkdir()
+    write_minimal_pdf(other, ["Expected value is the mean of this other distribution."])
+    _refresh_world(world)
+    alias = materials / ".flat" / "source-demo-book"
+    alias.parent.mkdir(exist_ok=True)
+    # Retarget the second link, leaving the .flat entry itself untouched.
+    alias.symlink_to("../links/current", target_is_directory=True)
+    target = materials / "links" / "current"
+    target.parent.mkdir()
+    target.symlink_to("../source-demo-book", target_is_directory=True)
+    request = dict(query="expected value", mode="lexical", unit="unit-demo-l01", pages_only=pages_only)
+
+    def paths(result):
+        return [hit["material"] for hit in result["hits"]]
+
+    before = _search(world, **request)
+    assert paths(before) == ["source-demo-book/lecture-01.pdf"]
+    assert lookup_prepared_search_context(world).context is not None
+    assert _search(world, **request) == before
+
+    def retarget():
+        target.unlink()
+        target.symlink_to("../other", target_is_directory=True)
+
+    validate = LiveMaterialObservations.validate
+    checks = []
+
+    def change_at_delivery(observations):
+        if not checks:
+            retarget()
+        checks.append(validate(observations))
+        return checks[-1]
+
+    with monkeypatch.context() as change:
+        if during_delivery:
+            change.setattr(LiveMaterialObservations, "validate", change_at_delivery)
+        else:
+            retarget()
+        warm = _search(world, **request)
+    if during_delivery:
+        assert checks == [False, True]
+    with monkeypatch.context() as fresh:
+        fresh.setenv("LOS_NO_PREPARED_STATE", "1")
+        uncached = _search(world, **request)
+    assert paths(uncached) == ["other/lecture-01.pdf"]
+    assert paths(warm) == paths(uncached)
+    assert warm == uncached
+    assert lookup_prepared_search_context(world).context is not None
+    assert _search(world, **request) == uncached
+    assert before["observations_sha256"] != warm["observations_sha256"]
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_bibliography_renews_a_missing_registered_file(world: Path, monkeypatch) -> None:
+    from repo_builders import write_minimal_pdf, write_yaml
+
+    materials = world.parent / "materials"
+    target = materials / "alternate" / "book.pdf"
+    target.parent.mkdir()
+    write_minimal_pdf(target, ["Riemannexample illustrates a measure."])
+    _refresh_world(world)
+    alias = materials / "shelf" / "missing.pdf"
+    alias.parent.mkdir()
+    registry = world / "sources/sources.yaml"
+    sources = yaml.safe_load(registry.read_text())
+    sources["sources"][0]["material"] = "material://shelf/missing.pdf"
+    write_yaml(registry, sources)
+    request = dict(query="Riemannexample", mode="lexical")
+    before = _search(world, **request)
+    assert lookup_prepared_search_context(world).context is not None
+    alias.symlink_to("../alternate/book.pdf")
+    assert lookup_prepared_search_context(world).context is None
+    warm = _search(world, **request)
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    assert warm == _search(world, **request)
+    assert warm["hits"][0]["bibliographic"]["source_ids"] == ["source-demo-book"]
+    assert before["observations_sha256"] != warm["observations_sha256"]
+
+
+def test_prepared_binding_entries_do_not_follow_cached_links(tmp_path, monkeypatch):
+    from learning_os.store.material_observations import LiveMaterialObservations
+
+    materials = tmp_path / "materials"
+    materials.mkdir()
+    link = materials / "alias"
+    link.symlink_to("../other", target_is_directory=True)
+    pins = LiveMaterialObservations(tmp_path / "repository")
+    pins.observe_binding(materials / ".flat")
+    pins.observe_binding(link)
+    entries = pins.binding_entries()
+    assert set(entries) == {".", ".flat", "alias"}
+    assert pins.renew_bindings(entries)
+    real_stat = pins._instance
+
+    def inside(path):
+        assert link not in path.parents
+        assert path.is_relative_to(materials) and ".." not in path.parts
+        return real_stat(path)
+
+    monkeypatch.setattr(pins, "_instance", inside)
+    for path in ("../other", "alias/book.pdf", "/absolute", "sub/../book.pdf"):
+        assert not pins.renew_bindings({**entries, path: None})
+    assert not pins.renew_bindings(None)

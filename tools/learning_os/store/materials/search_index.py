@@ -1080,7 +1080,8 @@ def material_bindings_with_paths(
             if not route_id:
                 continue
             resolved_files = resolve_route_material_files(
-                repo, route, location_cache=location_cache
+                repo, route, location_cache=location_cache,
+                observe_link=observations.observe_binding if observations is not None else None,
             )
             if not resolved_files:
                 continue
@@ -3138,7 +3139,10 @@ def execute_search(
         if batch is not None:
             batch.claims, batch.bibliography = source_claims, bibliography
     else:
-        source_claims = _registered_pdf_claims(loaded_repo) if loaded_repo is not None else {}
+        pins = batch.observations if batch is not None else None
+        source_claims = _registered_pdf_claims(
+            loaded_repo, observe_path=pins.observe_binding if pins is not None else None,
+        ) if loaded_repo is not None else {}
         bibliography = (
             bibliography_index(loaded_repo, claims=source_claims) if loaded_repo is not None else {}
         )

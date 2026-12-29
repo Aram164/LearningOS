@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -73,9 +73,13 @@ def relative_materials_path(materials_root: Path, target: Path) -> str | None:
         return None
 
 
-def registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
+def registered_pdf_claims(
+    repo: Repo, *, observe_path: Callable[[Path], object] | None = None,
+) -> dict[str, list[tuple[str, str]]]:
     """Observe the source registry's exact-file, folder, route, and source-root claims once."""
     boundary = repo.learningos_root / "materials"
+    if observe_path is not None:
+        observe_path(boundary / ".flat")
     materials_root = boundary.resolve()
     resolution_root = repo.materials_root
     claims: dict[str, list[tuple[str, str]]] = {}
@@ -86,13 +90,13 @@ def registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
             continue
         try:
             target = resolve_material_target(
-                material, resolution_root=resolution_root, boundary_root=boundary,
+                material, resolution_root=resolution_root, boundary_root=boundary, observe_link=observe_path,
             ).resolve(strict=True)
         except (OSError, ValueError):
             continue
         is_folder = target.is_dir()
         binding = "folder" if is_folder else "exact-file"
-        files = iter_non_symlink_files(target) if is_folder else [target]
+        files = iter_non_symlink_files(target, visit_directory=observe_path) if is_folder else [target]
         for path in files:
             if path.suffix.lower() == ".pdf" and path.is_file():
                 relative = relative_materials_path(materials_root, path)
@@ -103,7 +107,7 @@ def registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
                 source_root = resolve_material_target(
                     f"material://{source_id}",
                     resolution_root=resolution_root,
-                    boundary_root=boundary,
+                    boundary_root=boundary, observe_link=observe_path,
                 ).resolve(strict=True)
             except (OSError, ValueError):
                 source_root = None
@@ -120,7 +124,7 @@ def registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
             if not isinstance(route_source, str) or route_source not in repo.sources:
                 continue
             for resolved_file in resolve_route_material_files(
-                repo, route, location_cache=location_cache,
+                repo, route, location_cache=location_cache, observe_link=observe_path,
             ):
                 path = resolved_file.path.resolve()
                 if path.suffix.lower() != ".pdf" or not path.is_file():
@@ -135,7 +139,7 @@ def registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
     # (e.g. exercise-slides/ and bonus-exercises/ beside lecture-slides/ for the same course).
     fallback_claims: dict[str, set[str]] = {}
     for source_id, source_root in subfolder_roots:
-        for path in iter_non_symlink_files(source_root):
+        for path in iter_non_symlink_files(source_root, visit_directory=observe_path):
             if path.suffix.lower() != ".pdf" or not path.is_file():
                 continue
             relative = relative_materials_path(materials_root, path)

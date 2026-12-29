@@ -78,6 +78,7 @@ class LiveMaterialObservations:
         self._negative: dict[tuple[Path, str], FileInstance | None] = {}
         self._byte_digests: dict[tuple[Path, FileInstance], str] = {}
         self._directories: dict[Path, FileInstance | None] = {}
+        self._binding_paths: set[Path] = set()
         self._authored: dict[Path, FileInstance | None] = {}
         self._revisions: dict[str, int] | None = None
         self._changed = False
@@ -150,6 +151,56 @@ class LiveMaterialObservations:
         if path not in self._directories:
             self._directories[path] = self._instance(path)
         return self._directories[path]
+
+    def observe_binding(self, path: Path) -> None:
+        """Pin a resolved source/route entry and every physical parent."""
+        root = self.materials_root
+        relative = path.relative_to(root)
+        current = root
+        self._binding_paths.add(root)
+        for part in relative.parts:
+            parent = self.observe_directory(current)
+            if parent is None or not stat.S_ISDIR(parent.mode):
+                return
+            current = current / part
+            self._binding_paths.add(current)
+        self.observe_directory(current)
+
+    def binding_entries(self) -> dict[str, list[int] | None]:
+        """Capture the material entries visited while building the public context."""
+        root = self.materials_root
+        return {
+            path.relative_to(root).as_posix(): self._stamp(self._directories[path])
+            for path in self._binding_paths
+        }
+
+    @staticmethod
+    def _stamp(proof: FileInstance | None) -> list[int] | None:
+        if proof is None:
+            return None
+        return [proof.device, proof.inode, proof.mode, proof.size, proof.modified, proof.changed]
+
+    def renew_bindings(self, entries: object) -> bool:
+        """Check cached entries parent-first. Never follow a cached path through a link."""
+        if not isinstance(entries, dict) or "." not in entries:
+            return False
+        root = self.materials_root
+        directories: set[Path] = set()
+        # "." precedes even entries whose names start with punctuation.
+        for name in sorted(entries, key=lambda key: (key != ".", key)):
+            relative = Path(name)
+            if (not name or "\x00" in name or relative.is_absolute() or ".." in relative.parts
+                    or relative.as_posix() != name):
+                return False
+            path = root / relative
+            if path != root and path.parent not in directories:
+                return False
+            proof = self.observe_directory(path)
+            if self._stamp(proof) != entries[name]:
+                return False
+            if proof is not None and stat.S_ISDIR(proof.mode):
+                directories.add(path)
+        return root not in directories or ".flat" in entries
 
     def _checked_instance(self, root: Path, physical: Path) -> FileInstance:
         for directory in physical.parents:

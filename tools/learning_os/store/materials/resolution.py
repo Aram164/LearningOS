@@ -484,6 +484,8 @@ def material_location(
         resolved = resolve_symlinks_inside(
             repo.learningos_root / "materials", target, strict=False, observe_link=observe_link,
         )
+        if observe_link is not None:
+            observe_link(resolved)
         base_resolved = (
             learningos_resolved
             if learningos_resolved is not None
