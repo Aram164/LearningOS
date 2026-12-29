@@ -2317,3 +2317,183 @@ def test_phase2_single_pass_fingerprint_and_scandir_store_parity(tmp_path: Path)
     settled_link.symlink_to(rm / "cards")
     assert rs.card_membership_fingerprint(rm) != fp_mod_card
 
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_phase4_card_validation_cache_hits_isolates_and_invalidates(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 4: ReadingStore caches schema validation by content digest while isolating dicts."""
+    from learning_os.store.contracts import json_schema
+    from learning_os.store.derived import cache_registry
+    from learning_os.store.materials import reading_cards as rc
+
+    _save_cards(world)
+    rc.clear_validated_card_cache()
+    store = ReadingStore(world)
+
+    validate_calls = {"count": 0}
+    orig_validate = json_schema.validate_contract
+
+    def counted_validate(*args, **kwargs):
+        validate_calls["count"] += 1
+        return orig_validate(*args, **kwargs)
+
+    monkeypatch.setattr(json_schema, "validate_contract", counted_validate)
+
+    # First read validates every active card once.
+    first = store.all_cards()
+    assert len(first) >= 2
+    assert validate_calls["count"] == len(first)
+
+    # Mutate returned dicts -> must NOT pollute cached JSON.
+    first[0]["paraphrase"] = "CALLER_MUTATION_LEAK"
+
+    # Second read hits _VALIDATED_CARD_CACHE with zero schema re-validations and fresh dicts.
+    validate_calls["count"] = 0
+    second = store.all_cards()
+    assert validate_calls["count"] == 0
+    assert second[0]["paraphrase"] != "CALLER_MUTATION_LEAK"
+
+    # LOS_NO_CACHE=1 forces fresh validation.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    third = store.all_cards()
+    assert validate_calls["count"] == len(third)
+    assert third == second
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # Editing one schema file invalidates the validation cache immediately.
+    validate_calls["count"] = 0
+    schema_path = world / "system" / "schema" / rc.SCHEMA_NAME
+    schema_path.write_text(schema_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    fourth = store.all_cards()
+    assert validate_calls["count"] == len(fourth)
+    assert fourth == second
+
+    # Central cache_registry clears the card validation cache cleanly.
+    validate_calls["count"] = 0
+    cache_registry.clear_all_caches()
+    fifth = store.all_cards()
+    assert validate_calls["count"] == len(fifth)
+    assert fifth == second
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_phase4_incremental_lexical_note_and_zero_ulp_dense_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 4: incremental note/lexical/doc caches achieve 1-edit incrementalism and 0.0 ULP parity."""
+    import numpy as np
+
+    from learning_os.derive.search import incremental_store as inc
+    from learning_os.derive.search import t1_ranking
+    from learning_os.store.derived import cache_registry
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials import semantic_runtime
+    from learning_os.store.materials.search_index import open_index
+
+    _save_cards(world)
+    notes_dir = world / "knowledge" / "notes"
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    for idx in range(5):
+        (notes_dir / f"note-inc-{idx}.md").write_text(
+            f"---\nid: note-inc-{idx}\ntitle: Incremental Note {idx}\n"
+            f"concepts: [concept-expected-value]\n---\n\n"
+            f"# Theorem {idx}\n\nChebyshev bound incremental test note {idx}.\n",
+            encoding="utf-8",
+        )
+    fake = _deterministic_embedder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _d: fake)
+    cache_registry.clear_all_caches()
+
+    reader = open_index(world)
+    docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    reader.close()
+    store = ReadingStore(world)
+    cards = store.all_cards()
+    repo = load_repo(world)
+
+    # 1. Cold run populates caches.
+    inc.cache_stats(reset=True)
+    first = t1_ranking.rank_records(
+        repo, docs, "Chebyshev incremental", study=True, card_rows=cards, hybrid=True,
+    )
+    st1 = inc.cache_stats(reset=True)
+    assert st1["population_misses"] == 1
+    assert st1["record_lexical_misses"] >= 5
+
+    # 2. Warm unchanged run hits population, note templates, lexical features, and docs with 0 misses.
+    second = t1_ranking.rank_records(
+        repo, docs, "Chebyshev incremental", study=True, card_rows=cards, hybrid=True,
+    )
+    st2 = inc.cache_stats(reset=True)
+    assert st2["population_hits"] == 1 and st2["population_misses"] == 0
+    assert st2["record_lexical_misses"] == 0 and st2["record_lexical_hits"] >= 5
+    assert st2["note_template_misses"] == 0 and st2["note_template_hits"] >= 5
+    assert st2["record_doc_misses"] == 0
+    assert second == first
+
+    # 3. Bit-exact parity against LOS_NO_CACHE=1.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    uncached = t1_ranking.rank_records(
+        repo, docs, "Chebyshev incremental", study=True, card_rows=cards, hybrid=True,
+    )
+    monkeypatch.delenv("LOS_NO_CACHE")
+    assert first == uncached
+
+    # 4. Edit ONE single note -> ONLY 1 record_lexical_miss, all unchanged notes hit!
+    (notes_dir / "note-inc-0.md").write_text(
+        "---\nid: note-inc-0\ntitle: Incremental Note 0\n"
+        "concepts: [concept-expected-value]\n---\n\n"
+        "# Theorem 0\n\nUpdated Markov Chebyshev inequality proof.\n",
+        encoding="utf-8",
+    )
+    repo_edited = load_repo(world)
+    inc.cache_stats(reset=True)
+    after_edit = t1_ranking.rank_records(
+        repo_edited, docs, "Markov Chebyshev", study=True, card_rows=cards, hybrid=True,
+    )
+    st_edit = inc.cache_stats(reset=True)
+    assert st_edit["record_lexical_misses"] == 1
+    assert st_edit["record_lexical_hits"] >= 4
+    assert st_edit["note_template_misses"] == 1
+    assert st_edit["note_template_hits"] >= 4
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    after_edit_uncached = t1_ranking.rank_records(
+        repo_edited, docs, "Markov Chebyshev", study=True, card_rows=cards, hybrid=True,
+    )
+    monkeypatch.delenv("LOS_NO_CACHE")
+    assert after_edit == after_edit_uncached
+
+    # 5. Relabel concept -> invalidates note templates/features and matches uncached bit-for-bit.
+    concepts_path = world / "knowledge" / "concepts.yaml"
+    concepts_path.write_text(
+        concepts_path.read_text(encoding="utf-8").replace("Expected Value", "Expected Value Renamed"),
+        encoding="utf-8",
+    )
+    repo_relabeled = load_repo(world)
+    relabeled = t1_ranking.rank_records(
+        repo_relabeled, docs, "Expected Value Renamed", study=True, card_rows=cards, hybrid=True,
+    )
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    relabeled_uncached = t1_ranking.rank_records(
+        repo_relabeled, docs, "Expected Value Renamed", study=True, card_rows=cards, hybrid=True,
+    )
+    monkeypatch.delenv("LOS_NO_CACHE")
+    assert relabeled == relabeled_uncached
+
+    # 6. Zero-copy view helper produces 0.0 ULP bit-exact equality vs np.stack.
+    rng = np.random.default_rng(42)
+    big = rng.standard_normal((10, 384)).astype(np.float32)
+    q = rng.standard_normal(384).astype(np.float32)
+    for indices in ([0], [2, 3, 4], [7, 1, 5]):
+        mat_new = t1_ranking._slice_or_stack_record_vectors(big, indices)
+        mat_old = np.stack([big[i] for i in indices])
+        assert np.array_equal(mat_new @ q, mat_old @ q)
+
+    # 7. Authority partitioning: public and private domains never share cache keys.
+    assert inc.authority_domain_for("/repo", origin="canonical_note") != (
+        inc.authority_domain_for("/repo", origin="private_card")
+    )
+    cache_registry.clear_all_caches()
+
+

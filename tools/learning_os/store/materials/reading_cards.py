@@ -47,7 +47,10 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import os
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,12 +61,28 @@ if TYPE_CHECKING:
 
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import path_segment
+from learning_os.store.derived.cache_registry import (
+    register_cache_clear as _register_cache_clear,
+)
 from learning_os.store.materials.record_sections import ENHANCED_CARD_FIELDS
 from learning_os.store.private_journal import (
     PrivateJournalError,
     PrivateJournalStore,
 )
 from learning_os.store.study_fence import READING_MEMORY_DIRNAME as STORE_DIRNAME
+
+_VALIDATED_CARD_LOCK = threading.Lock()
+_VALIDATED_CARD_CACHE: OrderedDict[tuple[object, ...], str] = OrderedDict()
+_VALIDATED_CARD_MAX_ENTRIES = 4096
+
+
+def clear_validated_card_cache() -> None:
+    """Clear the content-addressed in-memory validated reading-card cache."""
+    with _VALIDATED_CARD_LOCK:
+        _VALIDATED_CARD_CACHE.clear()
+
+
+_register_cache_clear("reading_cards_validated", clear_validated_card_cache)
 
 #: The stored-data schema every record validates against before it is written (C6).
 SCHEMA_NAME = "material-reading-card.schema.json"
@@ -445,13 +464,48 @@ class ReadingStore:
             raise ReadingStoreError(str(exc)) from exc
 
     def _parse_stored(self, path: Path, raw: bytes) -> dict[str, object]:
+        no_cache = os.environ.get("LOS_NO_CACHE") == "1"
+        cache_key: tuple[object, ...] | None = None
+        if not no_cache:
+            from learning_os.store.contracts.json_schema import (
+                ContractValidationError,
+                schema_dir_stat_key,
+            )
+
+            try:
+                schema_stat = schema_dir_stat_key(self.core_root, strict=True)
+            except ContractValidationError:
+                schema_stat = ()
+            if schema_stat:
+                raw_sha256 = hashlib.sha256(raw).hexdigest()
+                cache_key = (
+                    str(self.core_root),
+                    str(self.root),
+                    str(path),
+                    raw_sha256,
+                    schema_stat,
+                )
+                with _VALIDATED_CARD_LOCK:
+                    cached_text = _VALIDATED_CARD_CACHE.get(cache_key)
+                    if cached_text is not None:
+                        _VALIDATED_CARD_CACHE.move_to_end(cache_key)
+                if cached_text is not None:
+                    # Parse fresh isolated dict so caller mutations never alias cache state.
+                    return cast(dict[str, object], json.loads(cached_text))
         try:
-            value = json.loads(raw.decode("utf-8"))
+            decoded_text = raw.decode("utf-8")
+            value = json.loads(decoded_text)
         except (UnicodeDecodeError, ValueError) as exc:
             raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
         if not isinstance(value, dict):
             raise ReadingStoreError(f"reading-store record is not an object: {path}")
         self._validate_record(value, reading=True)
+        if cache_key is not None:
+            with _VALIDATED_CARD_LOCK:
+                _VALIDATED_CARD_CACHE[cache_key] = decoded_text
+                _VALIDATED_CARD_CACHE.move_to_end(cache_key)
+                while len(_VALIDATED_CARD_CACHE) > _VALIDATED_CARD_MAX_ENTRIES:
+                    _VALIDATED_CARD_CACHE.popitem(last=False)
         return value
 
     def _load(self, path: Path) -> dict[str, object]:

@@ -31,15 +31,24 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from learning_os.derive.material_synthesis import (
     approved_dossier_membership,
     resolve_dossier_pdf_obligations,
 )
 from learning_os.derive.retention import STOPWORDS, comparable_notes, note_beliefs, note_pieces
+from learning_os.derive.search.incremental_store import (
+    CanonicalNoteTemplate,
+    PreparedLexicalPopulation,
+    authority_domain_for,
+    get_or_build_lexical_population,
+    get_or_build_note_template,
+    get_or_build_record_document,
+    get_or_build_section_tokens,
+)
 from learning_os.domain.failures import TransactionFailure
-from learning_os.domain.snapshot import Repo
+from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import names as concept_names
 from learning_os.store import digests
 from learning_os.store.layout import PathBoundaryError, read_bytes_inside
@@ -130,7 +139,13 @@ class CorpusDF:
     """Exact corpus-wide document frequency from the live PDF FTS5 + notes."""
 
     def __init__(
-        self, repo_root: Path, note_token_sets: Sequence[set[str]], *, reader: IndexReader | None = None,
+        self,
+        repo_root: Path,
+        note_token_sets: Sequence[set[str]] = (),
+        *,
+        reader: IndexReader | None = None,
+        precomputed_note_df: Mapping[str, int] | None = None,
+        note_doc_count: int | None = None,
     ) -> None:
         from learning_os.store.materials.search_index import GenerationError, open_index
 
@@ -195,11 +210,16 @@ class CorpusDF:
                 self.close()
                 if borrowed:
                     raise
-        self.n_notes = len(note_token_sets)
-        self.n_total = self.n_pdf_pages + self.n_notes
-        self.note_df: Counter[str] = Counter(
-            word for token_set in note_token_sets for word in token_set
-        )
+        if precomputed_note_df is not None and note_doc_count is not None:
+            self.n_notes = note_doc_count
+            self.n_total = self.n_pdf_pages + self.n_notes
+            self.note_df: Mapping[str, int] = precomputed_note_df
+        else:
+            self.n_notes = len(note_token_sets)
+            self.n_total = self.n_pdf_pages + self.n_notes
+            self.note_df = Counter(
+                word for token_set in note_token_sets for word in token_set
+            )
         self._cache: dict[str, int] = {}
 
     def df(self, term: str) -> int:
@@ -335,34 +355,48 @@ class LexicalEngine:
     """Corpus-wide DF + field-weighted BM25F + bigram proximity."""
 
     def __init__(
-        self, records: Sequence[UnifiedRecord], corpus_df: CorpusDF,
+        self,
+        records: Sequence[UnifiedRecord],
+        corpus_df: CorpusDF,
         bodies: Mapping[str, list[str]] | None = None,
+        *,
+        snapshot: PreparedLexicalPopulation | None = None,
+        core_root: str | None = None,
     ) -> None:
         self.records = list(records)
         self.cdf = corpus_df
-        self.field_tf: list[dict[str, Counter[str]]] = []
-        self.field_bg: list[set[str]] = []
-        self.sec_toks: dict[int, list[Counter[str]]] = {}
-        self.field_lens: dict[str, list[int]] = {"title": [], "shows": [], "body": []}
-        for rec in self.records:
-            t_toks = tokenize(rec.title + " " + rec.concept_text)
-            s_toks = tokenize(rec.shows + " " + rec.headings)
-            b_toks = bodies[rec.id] if bodies is not None else tokenize(rec.body)
-            self.field_tf.append({
-                "title": Counter(t_toks),
-                "shows": Counter(s_toks),
-                "body": Counter(b_toks),
-            })
-            self.field_lens["title"].append(len(t_toks))
-            self.field_lens["shows"].append(len(s_toks))
-            self.field_lens["body"].append(len(b_toks))
-            self.field_bg.append(
-                set(bigrams(t_toks)) | set(bigrams(s_toks)) | set(bigrams(b_toks))
-            )
-        self.avg_len = {
-            name: max(1.0, sum(lens) / max(1, len(lens)))
-            for name, lens in self.field_lens.items()
-        }
+        self._core_root = core_root
+        self._snapshot = snapshot
+        self.sec_toks: dict[int, list[Mapping[str, int]]] = {}
+        self.field_tf: list[dict[str, Mapping[str, int]]] = []
+        self.field_bg: list[set[str] | frozenset[str]] = []
+        self.field_lens: Mapping[str, Sequence[int]]
+        self.avg_len: Mapping[str, float]
+        if snapshot is not None:
+            self.field_lens = snapshot.field_lens
+            self.avg_len = snapshot.avg_len
+        else:
+            lens_mut: dict[str, list[int]] = {"title": [], "shows": [], "body": []}
+            for rec in self.records:
+                t_toks = tokenize(rec.title + " " + rec.concept_text)
+                s_toks = tokenize(rec.shows + " " + rec.headings)
+                b_toks = bodies[rec.id] if bodies is not None else tokenize(rec.body)
+                self.field_tf.append({
+                    "title": Counter(t_toks),
+                    "shows": Counter(s_toks),
+                    "body": Counter(b_toks),
+                })
+                lens_mut["title"].append(len(t_toks))
+                lens_mut["shows"].append(len(s_toks))
+                lens_mut["body"].append(len(b_toks))
+                self.field_bg.append(
+                    set(bigrams(t_toks)) | set(bigrams(s_toks)) | set(bigrams(b_toks))
+                )
+            self.field_lens = lens_mut
+            self.avg_len = {
+                name: max(1.0, sum(lens) / max(1, len(lens)))
+                for name, lens in lens_mut.items()
+            }
 
     def score_all(self, query: str) -> list[LexRow]:
         q_toks = tokenize(query)
@@ -372,31 +406,62 @@ class LexicalEngine:
         q_idfs = {word: self.cdf.idf(word) for word in q_unique}
         total_q_idf = sum(q_idfs.values())
         q_bgs = set(bigrams(q_toks))
-        weights = {"title": 3.0, "shows": 2.0, "body": 1.0}
-        b_param = {"title": 0.4, "shows": 0.5, "body": 0.65}
+        weights = (("title", 3.0, 0.4), ("shows", 2.0, 0.5), ("body", 1.0, 0.65))
         k1 = 1.5
         out: list[LexRow] = []
+        snapshot = self._snapshot
+        title_lens = self.field_lens["title"]
+        shows_lens = self.field_lens["shows"]
+        body_lens = self.field_lens["body"]
+        avg_title = self.avg_len["title"]
+        avg_shows = self.avg_len["shows"]
+        avg_body = self.avg_len["body"]
         for idx, rec in enumerate(self.records):
-            tfs = self.field_tf[idx]
             matched: list[str] = []
             bm25f = 0.0
-            for word, idf in q_idfs.items():
-                pseudo_tf = 0.0
-                for name, weight in weights.items():
-                    count = tfs[name].get(word, 0)
-                    if count:
-                        norm = (
-                            1.0 - b_param[name]
-                            + b_param[name] * (self.field_lens[name][idx] / self.avg_len[name])
-                        )
-                        pseudo_tf += weight * (count / max(0.25, norm))
-                if pseudo_tf > 0:
-                    matched.append(word)
-                    bm25f += idf * (pseudo_tf * (k1 + 1.0)) / (pseudo_tf + k1)
+            if snapshot is not None:
+                feat = snapshot.features[idx]
+                t_tf = feat.title_tf
+                s_tf = feat.shows_tf
+                b_tf = feat.body_tf
+                t_norm = max(0.25, 0.6 + 0.4 * (title_lens[idx] / avg_title))
+                s_norm = max(0.25, 0.5 + 0.5 * (shows_lens[idx] / avg_shows))
+                b_norm = max(0.25, 0.35 + 0.65 * (body_lens[idx] / avg_body))
+                for word, idf in q_idfs.items():
+                    pseudo_tf = 0.0
+                    c_t = t_tf.get(word, 0)
+                    if c_t:
+                        pseudo_tf += 3.0 * (c_t / t_norm)
+                    c_s = s_tf.get(word, 0)
+                    if c_s:
+                        pseudo_tf += 2.0 * (c_s / s_norm)
+                    c_b = b_tf.get(word, 0)
+                    if c_b:
+                        pseudo_tf += 1.0 * (c_b / b_norm)
+                    if pseudo_tf > 0:
+                        matched.append(word)
+                        bm25f += idf * (pseudo_tf * (k1 + 1.0)) / (pseudo_tf + k1)
+                rec_bgs: set[str] | frozenset[str] = feat.bigrams
+            else:
+                tfs = self.field_tf[idx]
+                for word, idf in q_idfs.items():
+                    pseudo_tf = 0.0
+                    for name, weight, b_val in weights:
+                        count = tfs[name].get(word, 0)
+                        if count:
+                            norm = (
+                                1.0 - b_val
+                                + b_val * (self.field_lens[name][idx] / self.avg_len[name])
+                            )
+                            pseudo_tf += weight * (count / max(0.25, norm))
+                    if pseudo_tf > 0:
+                        matched.append(word)
+                        bm25f += idf * (pseudo_tf * (k1 + 1.0)) / (pseudo_tf + k1)
+                rec_bgs = self.field_bg[idx]
             if not matched:
                 out.append(LexRow(idx, rec.id, 0.0, (), 0.0, 0.0, 0, 0))
                 continue
-            bg_hits = len(q_bgs & self.field_bg[idx])
+            bg_hits = len(q_bgs & rec_bgs)
             if bg_hits:
                 bm25f += 1.5 * bg_hits * (
                     sum(q_idfs[word] for word in matched) / len(matched)
@@ -406,11 +471,24 @@ class LexicalEngine:
             best_sec = 0
             best_val = -1.0
             if idx not in self.sec_toks:
-                self.sec_toks[idx] = [Counter(tokenize(text)) for _h, text in rec.sections]
+                if self._core_root is not None:
+                    domain = authority_domain_for(self._core_root, origin=rec.origin)
+                    self.sec_toks[idx] = [
+                        get_or_build_section_tokens(
+                            authority_domain=domain,
+                            section_text=text,
+                            tokenize_fn=tokenize,
+                        )
+                        for _h, text in rec.sections
+                    ]
+                else:
+                    self.sec_toks[idx] = [Counter(tokenize(text)) for _h, text in rec.sections]
             for sec_idx, counts in enumerate(self.sec_toks[idx]):
-                val = sum(
-                    q_idfs[word] * min(counts[word], 3) for word in matched if counts[word]
-                )
+                val = 0.0
+                for word in matched:
+                    cnt = counts.get(word, 0)
+                    if cnt:
+                        val += q_idfs[word] * (cnt if cnt < 3 else 3)
                 if val > best_val:
                     best_val = val
                     best_sec = sec_idx
@@ -603,23 +681,12 @@ def build_canonical_records(
         str(item["note_id"]): item for item in promoted_summaries(repo, documents)
         if item.get("note_id")
     }
+    resolved_root = str(repo.root.resolve())
     canonical: list[UnifiedRecord] = []
     for note in comp:
         if note.meta.get("superseded_by"):
             continue
-        title = str(note.meta.get("title") or note.id)
-        shows, needs, _leaves_out = note_beliefs(note.body or "")
-        pieces = note_pieces(note)
-        headings = " ".join(
-            str(piece["heading"]) for piece in pieces if piece["heading"]
-        )
-        c_ids = [
-            c for c in (note.meta.get("concepts") or [])
-            if isinstance(c, str) and c in repo.concepts
-        ]
-        c_labels = _concept_labels(repo, c_ids)
         summary = summaries.get(note.id)
-        sum_text = str(summary["text"]) if summary else ""
         binding = _note_binding(note)
         if binding is None and note.meta.get("material_analysis") is not None:
             continue
@@ -632,14 +699,51 @@ def build_canonical_records(
             # Scoped search names materials; untethered synthesis notes cannot
             # cite an in-scope page.
             continue
-        header_text = (
-            f"{title}. {shows} {needs} {c_labels} {sum_text[:600]}".strip()
+        title = str(note.meta.get("title") or note.id)
+        c_ids = [
+            c for c in (note.meta.get("concepts") or [])
+            if isinstance(c, str) and c in repo.concepts
+        ]
+        c_labels = _concept_labels(repo, c_ids)
+        sum_text = str(summary["text"]) if summary else ""
+        raw_body = note.body or ""
+
+        def _build_note_template(
+            _note: Note = note,
+            _title: str = title,
+            _raw_body: str = raw_body,
+            _c_labels: str = c_labels,
+            _sum_text: str = sum_text,
+        ) -> CanonicalNoteTemplate:
+            n_shows, n_needs, _leaves_out = note_beliefs(_raw_body)
+            pieces = note_pieces(_note)
+            n_headings = " ".join(
+                str(piece["heading"]) for piece in pieces if piece["heading"]
+            )
+            header_text = (
+                f"{_title}. {n_shows} {n_needs} {_c_labels} {_sum_text[:600]}".strip()
+            )
+            secs: list[tuple[str, str]] = [(_title, header_text[:1200])]
+            for piece in pieces:
+                sec_text = f"{_title} > {piece['heading']}: {piece['text']}".strip()
+                secs.append((str(piece["heading"] or _title), sec_text[:1200]))
+            full_body = _raw_body + (" " + _sum_text if _sum_text else "")
+            return CanonicalNoteTemplate(
+                shows=n_shows,
+                headings=n_headings,
+                body=full_body,
+                sections=tuple(secs),
+            )
+
+        tpl = get_or_build_note_template(
+            core_root=resolved_root,
+            note_id=note.id,
+            title=title,
+            note_body=raw_body,
+            concept_labels=c_labels,
+            summary_text=sum_text,
+            builder=_build_note_template,
         )
-        sections: list[tuple[str, str]] = [(title, header_text[:1200])]
-        for piece in pieces:
-            sec_text = f"{title} > {piece['heading']}: {piece['text']}".strip()
-            sections.append((str(piece["heading"] or title), sec_text[:1200]))
-        body = (note.body or "") + (" " + sum_text if sum_text else "")
         sha = binding[0] if binding else ""
         start = binding[1] if binding else 0
         end = binding[2] if binding else 0
@@ -659,12 +763,12 @@ def build_canonical_records(
             id=note.id,
             origin="promoted_summary_note" if summary else "canonical_note",
             title=title,
-            shows=shows,
-            headings=headings,
+            shows=tpl.shows,
+            headings=tpl.headings,
             concepts=tuple(c_ids),
             concept_text=c_labels,
-            body=body,
-            sections=sections,
+            body=tpl.body,
+            sections=list(tpl.sections),
             material=str(note.meta.get("material_analysis", {}).get("material", ""))
             if isinstance(note.meta.get("material_analysis"), dict) else "",
             sha=sha,
@@ -850,9 +954,30 @@ def build_unified_records(
     return canonical, [rec for rec in private if counts[rec.id] == 1]
 
 
-def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocument]:
+def _record_documents(
+    records: Sequence[UnifiedRecord], *, core_root: str | None = None,
+) -> dict[str, RecordDocument]:
     docs: dict[str, RecordDocument] = {}
+    root_tag = core_root or ""
     for rec in records:
+        kind: Literal["card", "note"] = "card" if rec.record_kind == "card" else "note"
+        source_digest = (
+            rec.sha if re.fullmatch(r"[0-9a-f]{64}", rec.sha or "") else None
+        )
+        if core_root is not None:
+            docs[rec.id] = get_or_build_record_document(
+                authority_domain=authority_domain_for(root_tag, origin=rec.origin),
+                record_kind=kind,
+                record_id=rec.id,
+                version=rec.version,
+                title=rec.title,
+                concepts=rec.concepts,
+                sections=rec.sections,
+                fields=rec.fields,
+                material=rec.material or None,
+                source_digest=source_digest,
+            )
+            continue
         sections = tuple(
             RecordSection(
                 section_id=f"s{index}",
@@ -868,7 +993,7 @@ def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocum
             "sections": [[heading, text] for heading, text in rec.sections],
         })
         docs[rec.id] = RecordDocument(
-            record_kind="card" if rec.record_kind == "card" else "note",
+            record_kind=kind,
             record_id=rec.id,
             version=rec.version,
             content_digest=digest,
@@ -876,12 +1001,36 @@ def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocum
             fields=rec.fields,
             material=rec.material or None,
             page=None,
-            source_digest=rec.sha if re.fullmatch(r"[0-9a-f]{64}", rec.sha or "") else None,
+            source_digest=source_digest,
         )
     return docs
 
 
-DenseVectors = tuple[list[list["NDArray[np.float32]"]], "NDArray[np.float32]"]
+type RecordVectors = NDArray[np.float32] | Sequence[NDArray[np.float32]]
+type DenseVectors = tuple[Sequence[RecordVectors], NDArray[np.float32]]
+
+
+def _slice_or_stack_record_vectors(
+    matrix: NDArray[np.float32],
+    indices: list[int],
+) -> NDArray[np.float32]:
+    """Return a zero-copy contiguous float32 view when indices form a slice, else stack.
+
+    Preserves the exact row layout of ``np.stack([matrix[i] for i in indices])``
+    so per-record ``rec_matrix @ query_vector`` executes with 0.0 ULP drift.
+    """
+    import numpy as np
+
+    start = indices[0]
+    if len(indices) == 1:
+        view = np.asarray(matrix[start : start + 1], dtype=np.float32)
+        if view.flags.c_contiguous:
+            return view
+    elif indices == list(range(start, start + len(indices))):
+        view = np.asarray(matrix[start : start + len(indices)], dtype=np.float32)
+        if view.flags.c_contiguous:
+            return view
+    return np.stack([np.asarray(matrix[i], dtype=np.float32) for i in indices])
 
 
 def _dense_vectors(
@@ -919,11 +1068,12 @@ def _dense_batch(
     try:
         encoder = query_embedder(model_dir())
         doc_identity = replace(default_identity(), max_tokens=320)
+        resolved_root = str(repo.root.resolve())
         canonical_recs = [r for r in records if r.origin != "private_card"]
         private_recs = [r for r in records if r.origin == "private_card"]
-        vectors_by_id: dict[str, list[NDArray[np.float32]]] = {}
+        vectors_by_id: dict[str, NDArray[np.float32]] = {}
         if canonical_recs:
-            canonical_docs = _record_documents(canonical_recs)
+            canonical_docs = _record_documents(canonical_recs, core_root=resolved_root)
             canonical_provenances: dict[str, CanonicalInputProvenance] = {}
             for rec in canonical_recs:
                 if rec.provenance is None:
@@ -944,20 +1094,16 @@ def _dense_batch(
                 or len(canonical_outcome.vector_order) != len(canonical_outcome.vectors)
             ):
                 return {}
-            by_key = {
-                key: np.asarray(row, dtype=np.float32)
-                for key, row in zip(
-                    canonical_outcome.vector_order, canonical_outcome.vectors, strict=True
-                )
-            }
+            canon_mat = np.asarray(canonical_outcome.vectors, dtype=np.float32)
+            canon_idx = {key: i for i, key in enumerate(canonical_outcome.vector_order)}
             for rec in canonical_recs:
                 keys = canonical_outcome.vectors_by_record.get(rec.id, ())
-                vectors = [by_key[key] for key in keys if key in by_key]
-                if not vectors:
+                indices = [canon_idx[key] for key in keys if key in canon_idx]
+                if not indices:
                     return {}
-                vectors_by_id[rec.id] = vectors
+                vectors_by_id[rec.id] = _slice_or_stack_record_vectors(canon_mat, indices)
         if private_recs:
-            private_docs = _record_documents(private_recs)
+            private_docs = _record_documents(private_recs, core_root=resolved_root)
             private_outcome = prepare_private_card_records(
                 repo.root,
                 encoder,
@@ -972,24 +1118,20 @@ def _dense_batch(
                 or len(private_outcome.vector_order) != len(private_outcome.vectors)
             ):
                 return {}
-            by_key_priv = {
-                key: np.asarray(row, dtype=np.float32)
-                for key, row in zip(
-                    private_outcome.vector_order, private_outcome.vectors, strict=True
-                )
-            }
+            priv_mat = np.asarray(private_outcome.vectors, dtype=np.float32)
+            priv_idx = {key: i for i, key in enumerate(private_outcome.vector_order)}
             for rec in private_recs:
                 keys = private_outcome.vectors_by_record.get(rec.id, ())
-                vectors = [by_key_priv[key] for key in keys if key in by_key_priv]
-                if not vectors:
+                indices = [priv_idx[key] for key in keys if key in priv_idx]
+                if not indices:
                     return {}
-                vectors_by_id[rec.id] = vectors
-        per_record: list[list[NDArray[np.float32]]] = []
+                vectors_by_id[rec.id] = _slice_or_stack_record_vectors(priv_mat, indices)
+        per_record: list[NDArray[np.float32]] = []
         for rec in records:
-            rec_vectors = vectors_by_id.get(rec.id)
-            if not rec_vectors:
+            rec_matrix = vectors_by_id.get(rec.id)
+            if rec_matrix is None or len(rec_matrix) == 0:
                 return {}
-            per_record.append(rec_vectors)
+            per_record.append(rec_matrix)
         identity = replace(default_identity(), max_tokens=128)
         unique = list(dict.fromkeys(queries))
         try:
@@ -1205,12 +1347,39 @@ def rank_records(
         if not any(returnable):
             return RankOutcome((), False, None, default_floor, exhaustive_candidates=cards_only)
         with timed_phase("lexical_index_prep"):
-            bodies = {rec.id: tokenize(rec.body) for rec in records}
-            note_token_sets = [
-                set(tokenize(rec.title)).union(bodies[rec.id]) for rec in canonical or records
-            ]
-            cdf = CorpusDF(repo.root, note_token_sets, reader=page_reader)
-            lexical = LexicalEngine(records, cdf, bodies)
+            resolved_root = str(repo.root.resolve())
+            lex_snapshot = get_or_build_lexical_population(
+                core_root=resolved_root,
+                study=study,
+                cards_only=cards_only,
+                records_fields=[
+                    (
+                        rec.id,
+                        rec.origin,
+                        rec.title,
+                        rec.concept_text,
+                        rec.shows,
+                        rec.headings,
+                        rec.body,
+                    )
+                    for rec in records
+                ],
+                canonical_count=len(canonical) if not cards_only else 0,
+                tokenize_fn=tokenize,
+                bigrams_fn=bigrams,
+            )
+            cdf = CorpusDF(
+                repo.root,
+                reader=page_reader,
+                precomputed_note_df=lex_snapshot.note_df,
+                note_doc_count=lex_snapshot.note_doc_count,
+            )
+            lexical = LexicalEngine(
+                records,
+                cdf,
+                snapshot=lex_snapshot,
+                core_root=resolved_root,
+            )
         if batch is not None:
             batch.corpus = cdf
             batch.records = records
@@ -1240,7 +1409,7 @@ def rank_records(
             per_record, query_vector = dense_result
             cosine_rows: list[float] = []
             for rec, vectors in zip(records, per_record, strict=True):
-                matrix = np.stack(vectors)
+                matrix = vectors if isinstance(vectors, np.ndarray) else np.stack(vectors)
                 sims = matrix @ query_vector
                 best_idx = int(np.argmax(sims))
                 rec.dense_best_sec = best_idx

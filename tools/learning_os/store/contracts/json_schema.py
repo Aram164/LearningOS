@@ -364,6 +364,11 @@ def schema_registry(schema_dir: Path) -> Registry:
     return _cached_registry(str(schema_dir.resolve()), stat_key, strict=True)
 
 
+def schema_dir_stat_key(root: Path, *, strict: bool = True) -> _SchemaDirStatKey:
+    """Return the current stat signature of ``root/system/schema`` (request-memoized)."""
+    return _schema_dir_stat_key(Path(root) / "system" / "schema", strict=strict)
+
+
 def validate_contract(
     root: Path,
     schema_name: str,
