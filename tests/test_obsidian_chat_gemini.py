@@ -637,7 +637,10 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     with pytest.raises(ReadRefusal, match="Unknown chat proposal"):
         endpoint.read({"operation": "proposal-schema", "argument": "stage.note.write"})
     schema_ep = ReadEndpoint(Path(gemini.__file__).parents[3], "module-demo", "unit-demo", "")
-    assert '"unit_id"' in schema_ep.read({"operation": "proposal-schema", "argument": "unit.note.append"})
+    schema = schema_ep.read({"operation": "proposal-schema", "argument": "unit.note.append"})
+    source = (SCHEMA.parent / "obsidian_chat_proposals/unit.note.append.schema.json").read_text()
+    assert '"unit_id"' in schema
+    assert schema == source
 
     # research-context uses --qualified --page-guide --budget-chars 8000 and harvests passage digests.
     endpoint.read({"operation": "research-context", "argument": "evidence", "mode": "hybrid", "include": "passages,observations"})

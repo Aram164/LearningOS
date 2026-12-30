@@ -273,3 +273,42 @@ def test_text_renderer_switch_flags_env_and_purity(mini_repo, monkeypatch):
     )
     with pytest.raises(RenderPurityError):
         pipeline_module.run_cli(mini_repo, "inspect", ns)
+
+
+def test_same_reply_material_titles_keep_every_hit_and_source_boundary():
+    from learning_os.app.study_replies import material_search_text
+
+    title = "A comprehensive introduction to the theory of data systems"
+    rows = [
+        {"rank": i, "book": book, "sha256": sha, "page": i, "snippet": f"proof {i}",
+         "handle": f"{sha[:12]}:{i}", "section_title": f"Chapter {i}"}
+        for i, (book, sha) in enumerate([
+            (title, "a" * 64), (title, "a" * 63 + "b"), (title, "a" * 64),
+            (title + " II", "a" * 64), (title, ""), (title, ""),
+            ("Short", "b" * 64), ("Short", "b" * 64),
+        ], 1)
+    ]
+    rows[2].update(machine_read=True, alternatives=[2])
+    view = {"query": "systems", "rows": rows, "digest16": "f" * 16,
+            "completeness": {"continuation": {"next_offset": 8}}}
+    rendered = material_search_text(view)
+    plain = material_search_text({**view, "rows": [{**r, "sha256": ""} for r in rows]})
+    assert len(rendered) < len(plain)
+    assert rendered.replace("same title as rank 1", title) == plain
+    assert "3 same title as rank 1 · pdf p. 3 · Chapter 3 · read by machine" in rendered
+    assert "same section by rank 2" in rendered and "--offset 8 --expected-observations" in rendered
+    assert rows[2]["book"] == title
+    assert material_search_text({"hypotheses": [view, view]}).count("same title as rank 1") == 2
+
+
+def test_same_reply_topic_commands_keep_each_target_and_budget():
+    from learning_os.app.study_replies import render_lookup, render_topic
+
+    topics = [{"id": f"concept-{i}", "label": f"Topic {i}"} for i in range(3)]
+    result, shown = render_lookup({"topics": topics})
+    assert shown == [topic["id"] for topic in topics]
+    assert result.count("material-span ROUTE-ID") == result.count("material-search") == 1
+    for topic in topics:
+        assert f'practice-context "{topic["label"]}"' in result
+        assert render_topic(topic).split("\nNext:")[0] in result
+    assert render_lookup({"topics": topics[:1]})[0] == render_topic(topics[0])

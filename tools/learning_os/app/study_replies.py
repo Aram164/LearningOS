@@ -204,11 +204,17 @@ def _render_topic_step(
         pr_count = _as_int(view.get("practice_place_count"))
         lines.append(f"Exercises: no single task names it; {pr_count} practice places above.")
 
-    next_span = format_command("material-span ROUTE-ID", ctx)
-    next_practice = format_command(f'practice-context "{label}"', ctx)
-    next_search = format_command('material-search "…" --also "…"', ctx)
-    lines.append(f"Next: `{next_span}` · `{next_practice}` · `{next_search}`")
+    lines.append(_topic_commands(label, ctx))
     return "\n".join(lines)
+
+
+def _topic_commands(label: str, ctx: Mapping[str, object], *, practice_only: bool = False) -> str:
+    practice = format_command(f'practice-context "{label}"', ctx)
+    if practice_only:
+        return f"Next: `{practice}`"
+    span = format_command("material-span ROUTE-ID", ctx)
+    search = format_command('material-search "…" --also "…"', ctx)
+    return f"Next: `{span}` · `{practice}` · `{search}`"
 
 
 def render_topic(
@@ -653,13 +659,23 @@ def material_search_text(view: dict[str, object]) -> str:
     rows = _mapping_list(view.get("rows"))
     if not rows:
         lines.append("No page found.")
+    # Each hypothesis is a separate reply. Only reuse a displayed title
+    # when both the full digest and the exact label match in this one.
+    first_rank: dict[tuple[str, str], int] = {}
     for row in rows:
+        book = str(row.get("book"))
+        sha, rank = row.get("sha256"), row.get("rank")
+        if (isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}", sha)
+                and isinstance(rank, int) and len(book) >= 32):
+            first = first_rank.setdefault((sha, book), rank)
+            if first < rank:
+                book = f"same title as rank {first}"
         sec = row.get("section_title")
         sec_part = f" · {cut(sec, 48)}" if sec else ""
         if row.get("machine_read"):
             sec_part += " · read by machine"
         lines.append(
-            f"{row.get('rank')} {row.get('book')} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
+            f"{row.get('rank')} {book} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
         )
         alternatives = row.get("alternatives")
         if isinstance(alternatives, list) and alternatives:
@@ -1013,6 +1029,10 @@ def render_lookup(view: Mapping[str, object]) -> tuple[str, list[str]]:
             parts.append(lec_text)
 
     shown_topics: list[str] = []
+    # Budget the original blocks first so compression cannot change which
+    # topics or evidence fit. Share only the two literal generic commands.
+    commands_shown = False
+    replacements: dict[int, str] = {}
     for tv in _mapping_list(view.get("topics")):
         cid = str(tv["id"])
         full = render_topic(tv, ctx)
@@ -1022,9 +1042,20 @@ def render_lookup(view: Mapping[str, object]) -> tuple[str, list[str]]:
         if len(full.encode("utf-8")) > left:
             head = full.split("\nPlaces that")[0] + f'\nMore: `inspect "{tv["label"]}"`'
             full = head if len(head.encode("utf-8")) <= left else ""
+        elif commands_shown:
+            label = str(tv["label"])
+            footer = _topic_commands(label, ctx)
+            if full.endswith(footer):
+                replacements[len(parts)] = full.removesuffix(footer) + _topic_commands(
+                    label, ctx, practice_only=True,
+                )
+        else:
+            commands_shown = True
         if full:
             parts.append(full)
             shown_topics.append(cid)
+    for index, replacement in replacements.items():
+        parts[index] = replacement
     return "\n\n".join(parts), shown_topics
 
 

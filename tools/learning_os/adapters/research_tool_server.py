@@ -407,7 +407,7 @@ class ResearchToolServer:
                 else:
                     payload_dict = outcome.to_dict()
                     is_error = outcome.state is not OutcomeState.COMPLETED
-                payload = json.dumps(payload_dict, ensure_ascii=False, sort_keys=True)
+                payload = json.dumps(payload_dict, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
                 result: dict[str, object] = {
                     "content": [{"type": "text", "text": payload}],
                     "isError": is_error,

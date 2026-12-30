@@ -1112,6 +1112,9 @@ def test_evidence_v1_server_completed_failure_and_cancellation(tmp_path: Path) -
         assert completed["content"][0]["type"] == "text"
         payload = json.loads(completed["content"][0]["text"])
         assert set(payload) == {"format", "state", "result"}
+        assert completed["content"][0]["text"] == json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
         assert payload == {
             "format": "evidence-v1",
             "state": "completed",

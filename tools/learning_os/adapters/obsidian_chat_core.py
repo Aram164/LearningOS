@@ -9,6 +9,7 @@ import json
 import os
 import pwd
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -78,6 +79,24 @@ class ChatContext:
     open_view: dict[str, str | None] | None = None
     #: False only when the request context omitted ``open_view`` entirely (old add-on).
     open_view_sent: bool = True
+
+
+def mark_note_selection(prefix: str, selection: str | None) -> tuple[str, str | None]:
+    """Mark a unique selection inside the delivered note, never across turns.
+
+    Short, absent or ambiguous selections keep their own verbatim block.
+    Search again one character later to catch overlapping occurrences.
+    """
+    if not selection or len(selection) < 256 or len(selection.split(None, 31)) < 32:
+        return prefix, None
+    start = prefix.find(selection)
+    if start < 0 or prefix.find(selection, start + 1) >= 0:
+        return prefix, None
+    tag = f"selection_{secrets.token_hex(8)}"
+    if tag in prefix:
+        return prefix, None
+    end = start + len(selection)
+    return f"{prefix[:start]}<{tag}>{selection}</{tag}>{prefix[end:]}", tag
 
 
 @dataclass(frozen=True)

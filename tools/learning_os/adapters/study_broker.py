@@ -2295,7 +2295,7 @@ def _rewrite_saved_report_stdout(
         return stdout_text
     if isinstance(parsed, dict) and isinstance(parsed.get("saved_report"), dict):
         parsed["saved_report"]["path"] = str(client_report_path)
-        return json.dumps(parsed, ensure_ascii=False, indent=2) + "\n"
+        return json.dumps(parsed, ensure_ascii=False, separators=(",", ":")) + "\n"
     return stdout_text
 
 
