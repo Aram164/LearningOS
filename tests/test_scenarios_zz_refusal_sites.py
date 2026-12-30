@@ -2032,6 +2032,36 @@ def _prove_search_bad_encoding(mini_repo: Path, tmp_path: Path,
     assert exit_for(WriteRefused("a9-proof", exit_code=2),
                     "cli") == 2
 
+def _prove_search_bad_projection_guarded(mini_repo: Path, tmp_path: Path,
+                                         monkeypatch) -> None:
+    """The --projection enum guards refuse ``bogus`` before the handler (R-A9-3).
+
+    ``note.search`` is a query: it never routes through the gateway, so the
+    schema-generated CLI choices are the only admission guard (the same
+    shape as ``material.search.bad-navigation``). The request schema's enum
+    pins the same refusal: it admits the valid payload and rejects the
+    bogus projection at ``projection``; the real parser refuses the bogus
+    argv (exit 2) while the valid argv parses; no witness line names the
+    unreachable handler site.
+    """
+    from jsonschema import Draft202012Validator
+
+    from learning_os.store.contracts.requests import request_schema
+
+    schema = request_schema(mini_repo, "note.search")
+    valid = {"query": "demo", "projection": "full"}
+    bogus = {"query": "demo", "projection": "bogus"}
+    assert list(Draft202012Validator(schema).iter_errors(valid)) == []
+    errors = list(Draft202012Validator(schema).iter_errors(bogus))
+    assert errors and any(list(error.path) == ["projection"]
+                          for error in errors), errors
+    _prove_cli_guarded(
+        tmp_path, monkeypatch,
+        site="note.search.bad-form",
+        cli_argv=["search", "demo", "--projection", "bogus"],
+        valid_argv=["search", "demo", "--projection", "full"],
+    )
+
 def _prove_goal_malformed_ledger(mini_repo: Path, tmp_path: Path,
                                  monkeypatch) -> None:
     """A corrupt goal ledger fires the site (R-A9-2).
@@ -2232,6 +2262,7 @@ _PROOF_FNS.update({
     'note.content.bad-encoding': _prove_note_read_bad_encoding,
     'note.search.read-failed': _prove_search_read_failed,
     'note.search.bad-encoding': _prove_search_bad_encoding,
+    'note.search.bad-form': _prove_search_bad_projection_guarded,
     'goal.decide.malformed-ledger': _prove_goal_malformed_ledger,
     'goal.decide.unreadable-ledger': _prove_goal_unreadable_ledger,
     'goal.decide.unreadable-session': _prove_goal_unreadable_session,

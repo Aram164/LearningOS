@@ -151,6 +151,71 @@ cases:
   - sha256:0000000000000000000000000000000000000000000000000000000000000000
   expect:
     site: note.content.stale-snapshot
+- id: toc-with-section
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --toc
+  - --section
+  - '0'
+  expect:
+    site: note.content.conflicting-selectors
+- id: section-with-query
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --section
+  - '0'
+  - --query
+  - demo
+  expect:
+    site: note.content.conflicting-selectors
+- id: empty-section-query
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --query
+  - ''
+  expect:
+    site: note.content.empty-query
+- id: invalid-context-section-count
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --section
+  - '0'
+  - --context-sections
+  - '6'
+  expect:
+    site: note.content.bad-context-sections
+- id: invalid-section-index
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --section
+  - '99999'
+  expect:
+    site: note.content.bad-section
+- id: context-without-section-selector
+  kind: refusal
+  transport: cli
+  argv:
+  - note-read
+  - note-demo
+  - --context-sections
+  - '1'
+  expect:
+    site: note.content.context-without-selector
 untriggered:
 - site: note.content.read-failed
   reason: os-error-only

@@ -42,6 +42,15 @@ cases:
   - unit-nope
   expect:
     site: dossier.read.unknown-unit
+- id: include-evidence-without-agent-projection
+  kind: refusal
+  transport: cli
+  argv:
+  - dossier
+  - unit-demo-l01
+  - --include-evidence
+  expect:
+    site: dossier.read.bad-form
 untriggered:
 - where: tools/learning_os/app/handlers/reads.py:177
   reason: 'unreadable canonical records: the fixture parses cleanly, and no step can

@@ -327,3 +327,5 @@ untriggered:
   reason: os-error-only
 - site: note.search.bad-encoding
   reason: fixture-inexpressible
+- site: note.search.bad-form
+  reason: guarded-before-handler
