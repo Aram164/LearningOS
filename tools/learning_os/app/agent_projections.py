@@ -271,9 +271,23 @@ class NoteHeadingSection:
             "section_sha256": self.section_sha256,
         }
 
+    def toc_outline_line(self) -> str:
+        """Compact single-line outline entry for inline TOC inside ``note-section-read-v1``."""
+        prefix = "#" * max(1, self.level) if self.level > 0 else "§"
+        return (
+            f"{self.index}:{prefix} {self.heading} "
+            f"(L{self.start_line}-{self.end_line}, {self.end_byte - self.start_byte}B)"
+        )
+
     def content_entry(self) -> dict[str, object]:
         return {
-            **self.toc_entry(),
+            "index": self.index,
+            "heading_path": self.heading_path,
+            "start_line": self.start_line,
+            "end_line": self.end_line,
+            "start_byte": self.start_byte,
+            "end_byte": self.end_byte,
+            "section_sha256": self.section_sha256,
             "text": self.text,
         }
 
@@ -398,6 +412,17 @@ def rank_note_sections_for_query(
     for idx, (bc, hc, doc_len) in enumerate(
         zip(body_counts, head_counts, lengths, strict=True)
     ):
+        sec = sections[idx]
+        # Skip short transition/container headings (<300 B) that immediately precede
+        # deeper child subsections: their heading text is already inherited via
+        # heading_path on every child, so spending a top-k slot on a stub wastes budget.
+        is_stub_parent = (
+            (sec.end_byte - sec.start_byte) < 300
+            and idx + 1 < n_docs
+            and sections[idx + 1].level > sec.level
+        )
+        if is_stub_parent:
+            continue
         score = 0.0
         for term in q_terms:
             tf = bc.get(term, 0) + 2.5 * hc.get(term, 0)
@@ -504,8 +529,9 @@ def build_note_section_payload(
     include_preamble: bool = True,
     omit_frontmatter: bool = True,
     selection_basis: str = "explicit-section",
+    query: str | None = None,
 ) -> dict[str, object]:
-    """Build a section-selective note read with exact line/byte ranges, TOC, and expansion."""
+    """Build a compact section-selective note read with exact provenance, TOC, and expansion."""
     fm, sections = split_note_sections(content)
     chosen: set[int] = set()
     for idx in selected_indices:
@@ -516,7 +542,15 @@ def build_note_section_payload(
                     chosen.add(idx - delta)
                 if idx + delta < len(sections):
                     chosen.add(idx + delta)
-    if include_preamble and sections and sections[0].level <= 1:
+    # Include a compact top-level preamble (<=600 B) automatically; larger preambles
+    # remain directly addressable as section 0 in the inline TOC while `beliefs`
+    # always conveys shows/needs/leaves_out framing without duplicating 1.5-2 KB.
+    if (
+        include_preamble
+        and sections
+        and sections[0].level <= 1
+        and (sections[0].end_byte - sections[0].start_byte) <= 600
+    ):
         chosen.add(0)
     ordered_indices = sorted(chosen)
     selected_rows = [sections[idx].content_entry() for idx in ordered_indices]
@@ -538,20 +572,28 @@ def build_note_section_payload(
         "note_id": note_id,
         "path": path,
         "content_sha256": content_sha256,
-        "total_chars": len(content),
         "total_bytes": len(content.encode("utf-8")),
         "frontmatter_omitted": bool(omit_frontmatter and fm),
         "frontmatter_bytes": len(fm.encode("utf-8")),
-        "beliefs": beliefs,
         "sections_total": len(sections),
         "sections_returned": ordered_indices,
-        "toc": [sec.toc_entry() for sec in sections],
+        "toc": [sec.toc_outline_line() for sec in sections],
         "sections": selected_rows,
-        "expand": {
-            "section": f"note-read {note_id} --section <index> --expected-snapshot {snapshot_id}",
-            "full": f"note-read {note_id} --expected-snapshot {snapshot_id}",
-        },
+        "expand": f"note-read {note_id} --section <idx> [--context-sections N] (omit --section for full)",
     }
+    if beliefs:
+        out["beliefs"] = beliefs
+    if query is not None:
+        out["query"] = query
     if not omit_frontmatter and fm:
         out["frontmatter"] = fm
     return out
+
+
+def strip_note_frontmatter(content: str) -> tuple[str, int]:
+    """Return ``(body_without_frontmatter, frontmatter_bytes)``."""
+    fm_match = _FRONTMATTER_RE.match(content)
+    if fm_match is None:
+        return content, 0
+    fm = fm_match.group(0)
+    return content[fm_match.end():], len(fm.encode("utf-8"))

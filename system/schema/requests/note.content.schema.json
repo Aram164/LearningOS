@@ -112,6 +112,139 @@
         "transport_only": false,
         "envelope_owned": true
       }
+    },
+    "toc": {
+      "type": "boolean",
+      "description": "return the note beliefs preamble and heading table of contents with exact line/byte ranges and section digests without body prose",
+      "x-los-cli": {
+        "flags": [
+          "--toc"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "section": {
+      "type": "string",
+      "description": "read exact heading section(s) by 0-based index, comma-separated indices (e.g. '0,3'), or heading text; includes full TOC and expansion commands",
+      "x-los-cli": {
+        "flags": [
+          "--section"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "query": {
+      "type": "string",
+      "description": "select the most query-relevant heading sections at retrieval time (deterministic BM25 over headings and body) with full TOC and expansion commands",
+      "x-los-cli": {
+        "flags": [
+          "--query"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "context_sections": {
+      "type": "integer",
+      "description": "include N adjacent heading sections on each side of matched sections (0-5; requires --section or --query)",
+      "x-los-cli": {
+        "flags": [
+          "--context-sections"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": 0,
+        "type": "int",
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "omit_frontmatter": {
+      "type": "boolean",
+      "description": "omit raw YAML frontmatter from full note reads while keeping exact content_sha256 over the full file and disclosing frontmatter_bytes",
+      "x-los-cli": {
+        "flags": [
+          "--omit-frontmatter"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "projection": {
+      "type": "string",
+      "enum": [
+        "full",
+        "agent"
+      ],
+      "description": "response projection: 'full' (default authoritative note-content) or 'agent' (omits YAML frontmatter and appends a compact TOC outline when truncated)",
+      "x-los-cli": {
+        "flags": [
+          "--projection"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": "full",
+        "type": null,
+        "choices": [
+          "full",
+          "agent"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {

@@ -727,6 +727,52 @@ def test_generated_parser_matches_baseline_structure():
         "action": "store",
         "help": search_schema["properties"]["projection"]["description"],
     })
+    # Cognitive I/O Phase 3: additive section-selective & agent-projection flags on note-read.
+    note_read_schema = json.loads((REQUESTS_DIR / "note.content.schema.json").read_text(encoding="utf-8"))
+    expected["subparsers"]["note-read"]["actions"].extend([
+        {
+            "option_strings": ["--toc"], "dest": "toc", "nargs": 0,
+            "const_repr": "True", "default_repr": "False", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store_true",
+            "help": note_read_schema["properties"]["toc"]["description"],
+        },
+        {
+            "option_strings": ["--section"], "dest": "section", "nargs": None,
+            "const_repr": "None", "default_repr": "None", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store",
+            "help": note_read_schema["properties"]["section"]["description"],
+        },
+        {
+            "option_strings": ["--query"], "dest": "query", "nargs": None,
+            "const_repr": "None", "default_repr": "None", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store",
+            "help": note_read_schema["properties"]["query"]["description"],
+        },
+        {
+            "option_strings": ["--context-sections"], "dest": "context_sections", "nargs": None,
+            "const_repr": "None", "default_repr": "0", "type": "int",
+            "choices": None, "required": False, "metavar": None,
+            "action": "store",
+            "help": note_read_schema["properties"]["context_sections"]["description"],
+        },
+        {
+            "option_strings": ["--omit-frontmatter"], "dest": "omit_frontmatter", "nargs": 0,
+            "const_repr": "True", "default_repr": "False", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store_true",
+            "help": note_read_schema["properties"]["omit_frontmatter"]["description"],
+        },
+        {
+            "option_strings": ["--projection"], "dest": "projection", "nargs": None,
+            "const_repr": "None", "default_repr": "'full'", "type": None,
+            "choices": ["full", "agent"], "required": False, "metavar": None,
+            "action": "store",
+            "help": note_read_schema["properties"]["projection"]["description"],
+        },
+    ])
     # H4: root-level read-only --as-of flag.
     expected["root_options"].append({
         "option_strings": ["--as-of"],
@@ -917,6 +963,16 @@ def test_corpus_parity():
                 recorded["namespace"].setdefault("projection", "full")
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
+        if argv and argv[0] == "note-read":
+            if "namespace" in recorded:
+                recorded["namespace"].setdefault("toc", False)
+                recorded["namespace"].setdefault("section", None)
+                recorded["namespace"].setdefault("query", None)
+                recorded["namespace"].setdefault("context_sections", 0)
+                recorded["namespace"].setdefault("omit_frontmatter", False)
+                recorded["namespace"].setdefault("projection", "full")
+            elif "error" in recorded:
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
             if recorded["namespace"] != actual["namespace"]:
                 failures.append(f"case {index} argv={argv}: namespace differs")
@@ -977,16 +1033,18 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
                  "material-context": {"session": None},
                  # R07: canonical-only degraded backup flag.
                  "backup-manifest": {"skip_plugin_state": False},
-                 # Cognitive I/O Phase 1: additive --projection flags.
+                 # Cognitive I/O Phase 1 & 3: additive projection and section-selective flags.
                  "dossier": {"projection": "full", "include_evidence": False, "include_source_map": False},
-                 "search": {"projection": "full"}}
+                 "search": {"projection": "full"},
+                 "note-read": {"toc": False, "section": None, "query": None,
+                               "context_sections": 0, "omit_frontmatter": False, "projection": "full"}}
     if command not in additions:
         return result
     if "namespace" in result:
         for name, default in additions[command].items():
             assert name not in result["namespace"], (command, name)
             result["namespace"][name] = default
-    elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume", "dossier", "search"):
+    elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume", "dossier", "search", "note-read"):
         # Added options changed the usage line; the error body stays exact.
         _normalize_error_usage(parser, result, command)
     elif command == "goal":

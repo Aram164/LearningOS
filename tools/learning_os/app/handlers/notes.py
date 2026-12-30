@@ -13,7 +13,13 @@ from jsonschema import ValidationError
 from learning_os.app.agent_projections import (
     agent_note_content_search_payload,
     agent_record_search_payload,
+    build_note_section_payload,
+    build_note_toc_payload,
+    parse_section_spec,
+    rank_note_sections_for_query,
     resolve_heading_to_section_index,
+    split_note_sections,
+    strip_note_frontmatter,
 )
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
@@ -751,9 +757,145 @@ def _note_continuation(note_id: str, next_offset: object, limit: int, snapshot: 
         "--expected-snapshot", snapshot)}}
 
 
+def _render_note_read_payload(
+    *,
+    snapshot: str,
+    note_id: str,
+    rel_path: str,
+    raw: bytes,
+    content: str,
+    offset: int,
+    limit: int,
+    req: dict,
+) -> dict[str, object]:
+    """Render full, agent, TOC, or section-selective payload for one note/garden seed."""
+    want_toc = bool(req.get("toc"))
+    section_spec = req.get("section")
+    query_spec = req.get("query")
+    context_sections = int(req.get("context_sections") or 0)
+    omit_fm = bool(req.get("omit_frontmatter"))
+    projection = str(req.get("projection") or "full")
+
+    if context_sections < 0 or context_sections > 5:
+        raise WriteRefused(
+            "--context-sections must be between 0 and 5",
+            site="note.content.bad-context-sections",
+            prefixed=True,
+            exit_code=2,
+        )
+    if want_toc and (section_spec is not None or query_spec is not None):
+        raise WriteRefused(
+            "--toc cannot be combined with --section or --query",
+            site="note.content.conflicting-selectors",
+            prefixed=True,
+            exit_code=2,
+        )
+    if section_spec is not None and query_spec is not None:
+        raise WriteRefused(
+            "--section and --query cannot be combined",
+            site="note.content.conflicting-selectors",
+            prefixed=True,
+            exit_code=2,
+        )
+    if context_sections > 0 and section_spec is None and query_spec is None:
+        raise WriteRefused(
+            "--context-sections requires --section or --query",
+            site="note.content.context-without-selector",
+            prefixed=True,
+            exit_code=2,
+        )
+
+    content_sha256 = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+
+    if want_toc:
+        return build_note_toc_payload(
+            snapshot_id=snapshot,
+            note_id=note_id,
+            path=rel_path,
+            content_sha256=content_sha256,
+            content=content,
+        )
+
+    if section_spec is not None or query_spec is not None:
+        _fm, sections = split_note_sections(content)
+        if section_spec is not None:
+            try:
+                selected = parse_section_spec(sections, str(section_spec))
+            except ValueError as exc:
+                raise WriteRefused(
+                    str(exc),
+                    site="note.content.bad-section",
+                    prefixed=True,
+                    exit_code=2,
+                ) from exc
+            return build_note_section_payload(
+                snapshot_id=snapshot,
+                note_id=note_id,
+                path=rel_path,
+                content_sha256=content_sha256,
+                content=content,
+                selected_indices=selected,
+                context_sections=context_sections,
+                omit_frontmatter=True,
+                selection_basis="explicit-section",
+            )
+        query_text = str(query_spec or "").strip()
+        if not query_text:
+            raise WriteRefused(
+                "--query must be nonempty",
+                site="note.content.empty-query",
+                prefixed=True,
+                exit_code=2,
+            )
+        selected = rank_note_sections_for_query(sections, query_text, top_k=2)
+        return build_note_section_payload(
+            snapshot_id=snapshot,
+            note_id=note_id,
+            path=rel_path,
+            content_sha256=content_sha256,
+            content=content,
+            selected_indices=selected,
+            context_sections=context_sections,
+            omit_frontmatter=True,
+            selection_basis="query-bm25",
+            query=query_text,
+        )
+
+    if omit_fm or projection == "agent":
+        body_content, fm_bytes = strip_note_frontmatter(content)
+        payload = _content_envelope(
+            "note-content", "note_id", note_id, rel_path,
+            raw, body_content, offset, limit)
+        out: dict[str, object] = {
+            "schema_version": 1,
+            "snapshot_id": snapshot,
+            **payload,
+            "frontmatter_omitted": fm_bytes > 0,
+            "frontmatter_bytes": fm_bytes,
+            **_note_continuation(note_id, payload["next_offset"], limit, snapshot),
+        }
+        if projection == "agent" and payload["next_offset"] is not None:
+            _fm, sections = split_note_sections(content)
+            out["toc"] = [sec.toc_outline_line() for sec in sections]
+            out["expand"] = {
+                **(out.get("expand") if isinstance(out.get("expand"), dict) else {}),
+                "section": f"note-read {note_id} --section <idx> --expected-snapshot {snapshot}",
+            }
+        return out
+
+    payload = _content_envelope(
+        "note-content", "note_id", note_id, rel_path, raw, content, offset, limit)
+    return {
+        "schema_version": 1,
+        "snapshot_id": snapshot,
+        **payload,
+        **_note_continuation(note_id, payload["next_offset"], limit, snapshot),
+    }
+
+
 @register("note.content", kind="query", effects=OperationEffects.READ)
 def note_read(ctx: OpContext, req: dict) -> Result:
-    """Read a bounded segment of a durable note or garden seed by stable ID."""
+    """Read a bounded segment, TOC, or heading section(s) of a durable note or garden seed."""
     root = ctx.root
     try:
         offset, limit = _window_values(
@@ -779,28 +921,32 @@ def note_read(ctx: OpContext, req: dict) -> Result:
                 escape="garden path escapes its garden owner",
                 symlink="garden read refuses symlinks")
             content = raw.decode("utf-8")
-            payload = _content_envelope(
-                "note-content", "note_id", req["note_id"],
-                garden.path.relative_to(root).as_posix(),
-                raw, content, offset, limit)
-            _snapshot(root, snapshot)
-            return Result(
-                {"schema_version": 1, "snapshot_id": snapshot, **payload,
-                 **_note_continuation(req["note_id"], payload["next_offset"], limit, snapshot)},
-
+            result_body = _render_note_read_payload(
+                snapshot=snapshot,
+                note_id=req["note_id"],
+                rel_path=garden.path.relative_to(root).as_posix(),
+                raw=raw,
+                content=content,
+                offset=offset,
+                limit=limit,
+                req=req,
             )
+            _snapshot(root, snapshot)
+            return Result(result_body)
         raw = _note_bytes(root, note)
         content = raw.decode("utf-8")
-        payload = _content_envelope(
-            "note-content", "note_id", note.id,
-            note.path.relative_to(root).as_posix(),
-            raw, content, offset, limit)
-        _snapshot(root, snapshot)
-        return Result(
-            {"schema_version": 1, "snapshot_id": snapshot, **payload,
-             **_note_continuation(note.id, payload["next_offset"], limit, snapshot)},
-
+        result_body = _render_note_read_payload(
+            snapshot=snapshot,
+            note_id=note.id,
+            rel_path=note.path.relative_to(root).as_posix(),
+            raw=raw,
+            content=content,
+            offset=offset,
+            limit=limit,
+            req=req,
         )
+        _snapshot(root, snapshot)
+        return Result(result_body)
     except StaleSnapshot as exc:
         raise StaleSnapshot(
             str(exc),

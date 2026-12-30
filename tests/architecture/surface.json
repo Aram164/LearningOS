@@ -6953,6 +6953,19 @@
    {
     "action": "store",
     "choices": null,
+    "default_repr": "0",
+    "dest": "context_sections",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--context-sections"
+    ],
+    "required": false,
+    "type": "int"
+   },
+   {
+    "action": "store",
+    "choices": null,
     "default_repr": "None",
     "dest": "expected_snapshot",
     "metavar": null,
@@ -7015,6 +7028,74 @@
     ],
     "required": false,
     "type": "int"
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "omit_frontmatter",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--omit-frontmatter"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "agent",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "query",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--query"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "section",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--section"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "toc",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--toc"
+    ],
+    "required": false,
+    "type": null
    }
   ],
   "note-revise": [
@@ -12139,7 +12220,7 @@
   "module.status.update.schema.json": "84c8ce743be3ad5491da4cc52f0b7cf1e6fc48a32525c581ef5f36c8767d5a08",
   "note.analysis.prepare.schema.json": "88712a48a0a42fc1821d14e95f3d1417c4369e6b9338e389fad33ea3993abb0a",
   "note.analysis.save_batch.schema.json": "a3d43eb9d11cfb370c18319ff7894b54c432e87eb09c10d3562753d79f6088ac",
-  "note.content.schema.json": "6a4f00de0a56e1d6cce7d1ff804f41c0ff8d7f03488c9f9869e6dec5594c009f",
+  "note.content.schema.json": "759751013d601747c9cdbbeac7e688efa74539ba3f4f65a0d2ecfc3d8e1a087e",
   "note.create.schema.json": "c1c89be2ff4687a2ebe79386219dc1f1760a89e9ada7bc1f2419c014602cb3c5",
   "note.evidence.add.schema.json": "56bd55687e147edf5402296af8f3ad6a9083900b11e00f9a7998540015847790",
   "note.revise.schema.json": "ad749f5b3e53c32588fe2549b109643461fd3bc7e293c02122acaabe7fc37373",
