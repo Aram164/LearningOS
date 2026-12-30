@@ -31,6 +31,7 @@ except ModuleNotFoundError:
 TOOL_NAME = "los_read"
 OPERATIONS = (
     "bootstrap",
+    "claim-check",
     "inspect",
     "material-search",
     "material-span",
@@ -68,13 +69,21 @@ INPUT_SCHEMA: dict[str, object] = {
         "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
         "expected_observations": {"type": "string", "maxLength": 64},
         "pages_only": {"type": "boolean", "description": "Locate passages without searching knowledge or reading memory."},
+        "toc": {"type": "boolean", "description": "note-read: heading table of contents with ranges and digests, no body prose."},
+        "section": {"type": "string", "maxLength": 64, "description": "note-read: heading section index(es) or heading text."},
+        "query": {"type": "string", "maxLength": 500, "description": "note-read: most query-relevant heading sections."},
+        "context_sections": {"type": "integer", "minimum": 0, "maximum": 5, "description": "note-read: adjacent sections around a section or query match."},
+        "omit_frontmatter": {"type": "boolean", "description": "note-read: omit raw YAML frontmatter from a full note read."},
+        "expected_snapshot": {"type": "string", "maxLength": 128, "description": "note-read continuation token from the previous response."},
+        "projection": {"type": "string", "enum": ["full", "agent"], "description": "note-read and search: agent projection adds term_hits and routing guidance."},
     },
     "required": ["operation"],
     "additionalProperties": False,
 }
 _ALLOWED_ARG_KEYS = frozenset({
     "operation", "argument", "also", "mode", "pages", "layout", "picture", "include", "offset",
-    "expected_observations", "pages_only",
+    "expected_observations", "pages_only", "toc", "section", "query", "context_sections",
+    "omit_frontmatter", "expected_snapshot", "projection",
 })
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
@@ -352,10 +361,49 @@ class ReadEndpoint:
         offset = arguments.get("offset", 0)
         expected_observations = arguments.get("expected_observations")
         pages_only = arguments.get("pages_only", False)
+        toc = arguments.get("toc", False)
+        section = arguments.get("section")
+        query = arguments.get("query")
+        context_sections = arguments.get("context_sections")
+        omit_frontmatter = arguments.get("omit_frontmatter", False)
+        expected_snapshot = arguments.get("expected_snapshot")
+        projection = arguments.get("projection")
         if not isinstance(pages_only, bool):
             raise ReadRefusal("pages_only must be a boolean.")
         if pages_only and operation != "material-search":
             raise ReadRefusal(f"{operation} does not accept pages_only.")
+        if type(toc) is not bool or type(omit_frontmatter) is not bool:
+            raise ReadRefusal("toc and omit_frontmatter must be booleans.")
+        if section is not None and (
+            not isinstance(section, str) or not section.strip() or len(section) > 64 or "\0" in section
+        ):
+            raise ReadRefusal("section must name a heading index or heading text of at most 64 characters.")
+        if query is not None and (
+            not isinstance(query, str) or not query.strip() or len(query) > 500 or "\0" in query
+        ):
+            raise ReadRefusal("query must be a non-empty heading query of at most 500 characters.")
+        if context_sections is not None and (
+            type(context_sections) is not int or context_sections < 0 or context_sections > 5
+        ):
+            raise ReadRefusal("context_sections must be an integer between 0 and 5.")
+        if expected_snapshot is not None and (
+            not isinstance(expected_snapshot, str) or not expected_snapshot
+            or len(expected_snapshot) > 128 or "\0" in expected_snapshot
+        ):
+            raise ReadRefusal("expected_snapshot must be the snapshot token from the previous response.")
+        if projection is not None and projection not in ("full", "agent"):
+            raise ReadRefusal("projection must be full or agent.")
+        uses_note_options = (
+            toc or section is not None or query is not None or context_sections is not None
+            or omit_frontmatter or expected_snapshot is not None
+        )
+        if operation not in ("note-read", "search") and uses_note_options:
+            raise ReadRefusal(f"{operation} does not accept note-read options.")
+        if operation != "note-read" and (toc or omit_frontmatter or section is not None
+                                         or query is not None or context_sections is not None):
+            raise ReadRefusal(f"{operation} does not accept note-read selectors.")
+        if operation == "search" and expected_snapshot is not None:
+            raise ReadRefusal("search does not accept expected_snapshot.")
 
         if operation not in OPERATIONS or mode not in ("lexical", "hybrid"):
             raise ReadRefusal("Unknown read operation or retrieval mode.")
@@ -439,9 +487,11 @@ class ReadEndpoint:
         if operation == "search":
             if pages is not None or layout or include is not None or offset != 0:
                 raise ReadRefusal("search accepts only a query argument.")
-            return self._invoke(
-                ["search", "--json", "--type", "note", "--content", "--limit", "10", "--", argument.strip()]
-            )
+            cmd = ["search", "--json", "--type", "note", "--content", "--limit", "10"]
+            if projection is not None:
+                cmd.extend(["--projection", projection])
+            cmd.extend(["--", argument.strip()])
+            return self._invoke(cmd)
 
         if operation == "proposal-schema":
             if argument not in _ALLOWED_PROPOSALS or pages is not None or layout or include is not None or offset != 0:
@@ -450,12 +500,38 @@ class ReadEndpoint:
                 self.root / "tools/learning_os/adapters/obsidian_chat_proposals" / f"{argument}.schema.json"
             ).read_text(encoding="utf-8")
 
+        if operation == "claim-check":
+            if (not _NOTE_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None
+                    or offset != 0 or projection is not None):
+                raise ReadRefusal("Expected a valid canonical note id for claim-check.")
+            return self._invoke(["claim-check", "--note", argument, "--json"])
+
         if operation == "note-read":
             if not _NOTE_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None:
                 raise ReadRefusal("Expected a valid note or Garden seed id for note-read.")
+            if toc and (section is not None or query is not None):
+                raise ReadRefusal("note-read accepts only one of toc, section or query.")
+            if section is not None and query is not None:
+                raise ReadRefusal("note-read accepts only one of toc, section or query.")
+            if context_sections and section is None and query is None:
+                raise ReadRefusal("context_sections requires section or query.")
             cmd = ["note-read", "--json", "--limit", str(_NOTE_READ_LIMIT)]
             if offset:
                 cmd.extend(["--offset", str(offset)])
+            if expected_snapshot is not None:
+                cmd.extend(["--expected-snapshot", expected_snapshot])
+            if toc:
+                cmd.append("--toc")
+            if section is not None:
+                cmd.extend(["--section", section.strip()])
+            if query is not None:
+                cmd.extend(["--query", query.strip()])
+            if context_sections:
+                cmd.extend(["--context-sections", str(context_sections)])
+            if omit_frontmatter:
+                cmd.append("--omit-frontmatter")
+            if projection is not None:
+                cmd.extend(["--projection", projection])
             cmd.extend(["--", argument])
             return self._invoke(cmd)
 

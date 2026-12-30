@@ -1698,3 +1698,67 @@ def test_gemini_endpoint_real_material_search_prefers_own_slides_and_continues(
             "offset": 10,
             "expected_observations": "0" * 16,
         })
+
+
+def test_typed_read_endpoint_exposes_note_selectors_search_projection_and_claim_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = ReadEndpoint(tmp_path, "", "unit-demo", "")
+    invocations: list[list[str]] = []
+
+    def fake_run(argv: list[str], *, expect_json: bool = True) -> str:
+        invocations.append(list(argv))
+        return json.dumps({"ok": True})
+
+    monkeypatch.setattr(endpoint, "_invoke", fake_run)
+
+    endpoint.read({"operation": "note-read", "argument": "note-demo-1", "toc": True})
+    assert invocations[-1] == ["note-read", "--json", "--limit", "12000", "--toc", "--", "note-demo-1"]
+    endpoint.read({
+        "operation": "note-read", "argument": "note-demo-1", "section": "3",
+        "context_sections": 1, "omit_frontmatter": True,
+    })
+    assert invocations[-1] == [
+        "note-read", "--json", "--limit", "12000", "--section", "3",
+        "--context-sections", "1", "--omit-frontmatter", "--", "note-demo-1",
+    ]
+    endpoint.read({
+        "operation": "note-read", "argument": "note-demo-1", "query": "validity",
+        "context_sections": 2, "projection": "agent",
+    })
+    assert invocations[-1] == [
+        "note-read", "--json", "--limit", "12000", "--query", "validity",
+        "--context-sections", "2", "--projection", "agent", "--", "note-demo-1",
+    ]
+    endpoint.read({
+        "operation": "note-read", "argument": "note-demo-1", "offset": 12000,
+        "expected_snapshot": "snap-1",
+    })
+    assert invocations[-1] == [
+        "note-read", "--json", "--limit", "12000", "--offset", "12000",
+        "--expected-snapshot", "snap-1", "--", "note-demo-1",
+    ]
+    endpoint.read({"operation": "search", "argument": "gradient", "projection": "agent"})
+    assert invocations[-1] == [
+        "search", "--json", "--type", "note", "--content", "--limit", "10",
+        "--projection", "agent", "--", "gradient",
+    ]
+    endpoint.read({"operation": "claim-check", "argument": "note-demo-1"})
+    assert invocations[-1] == ["claim-check", "--note", "note-demo-1", "--json"]
+
+    before = len(invocations)
+    for arguments, match in [
+        ({"operation": "note-read", "argument": "note-demo-1", "toc": True, "section": "3"}, "only one of"),
+        ({"operation": "note-read", "argument": "note-demo-1", "section": "3", "query": "x"}, "only one of"),
+        ({"operation": "note-read", "argument": "note-demo-1", "context_sections": 1}, "requires section or query"),
+        ({"operation": "note-read", "argument": "note-demo-1", "context_sections": 9}, "between 0 and 5"),
+        ({"operation": "note-read", "argument": "note-demo-1", "projection": "raw"}, "full or agent"),
+        ({"operation": "note-read", "argument": "note-demo-1", "section": ""}, "heading index"),
+        ({"operation": "search", "argument": "x", "toc": True}, "does not accept note-read"),
+        ({"operation": "claim-check", "argument": "../secret.md"}, "valid canonical note id"),
+        ({"operation": "material-search", "argument": "x", "section": "1"}, "note-read"),
+        ({"operation": "resume", "toc": True}, "note-read"),
+    ]:
+        with pytest.raises(ReadRefusal, match=match):
+            endpoint.read(arguments)
+    assert len(invocations) == before
