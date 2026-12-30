@@ -69,8 +69,12 @@ from learning_os.store.materials.evidence_verify import (
 from learning_os.store.materials.handles import MaterialResolver
 from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
+    agent_memory_explore_payload,
+    agent_search_payload,
     compact_search_payload,
     compact_span_payload,
+    evidence_card_payload,
+    evidence_cards_payload,
     material_open_url,
 )
 from learning_os.store.materials.reading_cards import (
@@ -2397,12 +2401,21 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
         from learning_os.derive.claims_advisory import check_inline_card_claim_staleness
 
         served["claim_statuses"] = check_inline_card_claim_staleness(ctx.repo(), row)
-    return Result({
+    projection = req.get("projection") or "full"
+    if projection not in ("full", "evidence"):
+        raise WriteRefused(
+            "--projection must be full or evidence",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
+    full_payload: dict[str, object] = {
         "schema_version": 1,
         "contract": "material-card-read-v1",
         "session": session,
         "card": served,
-    })
+    }
+    if projection == "evidence":
+        return Result(evidence_card_payload(full_payload))
+    return Result(full_payload)
 
 
 MAX_CARDS_BATCH = 16
@@ -2419,9 +2432,9 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
     """
     session = _study_session(ctx, req, required=True)
     projection = req.get("projection") or "full"
-    if projection not in ("full", "compact"):
+    if projection not in ("full", "compact", "evidence"):
         raise WriteRefused(
-            "--projection must be full or compact",
+            "--projection must be full, compact or evidence",
             site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
         )
     raw_cards = req.get("cards")
@@ -2711,14 +2724,17 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
             "selector": selector,
             "card": card_payload,
         })
-    return Result({
+    batch_payload: dict[str, object] = {
         "schema_version": 1,
         "contract": "material-cards-read-v1",
         "session": session,
         "projection": projection,
         "count": len(results),
         "results": results,
-    })
+    }
+    if projection == "evidence":
+        return Result(evidence_cards_payload(batch_payload))
+    return Result(batch_payload)
 
 
 def _search_cards(root: Path) -> list[dict[str, object]] | None:
@@ -3261,6 +3277,8 @@ def _material_memory_explore(
             text_reply_payload(snapshot_val),
             text_view={"snapshot_id": snapshot_val, "reply": req.get("reply"), "memory_explore": payload},
         )
+    if req.get("projection") == "agent":
+        return Result(agent_memory_explore_payload(payload))
     return Result(payload)
 
 
@@ -3304,6 +3322,17 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     )
 
     root = ctx.root
+    projection = req.get("projection") or "full"
+    if projection not in ("full", "agent"):
+        raise WriteRefused(
+            "--projection must be full or agent",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
+    if projection == "agent" and req.get("compact"):
+        raise WriteRefused(
+            "--projection agent cannot be combined with --compact",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
     pages_only = req.get("pages_only") is True
     if pages_only and (req.get("navigation") is not None or req.get("explore") is not None
                        or req.get("associate") or req.get("alternatives")):
@@ -3818,6 +3847,8 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             # R3E-01: the same answer in the research-facing presentation; cards
             # and the study summary above travel through unchanged.
             payload = compact_search_payload(payload)
+        elif projection == "agent":
+            payload = agent_search_payload(payload)
 
         return Result(payload)
 

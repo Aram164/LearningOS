@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+from learning_os.app.agent_projections import agent_dossier_payload
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result
 from learning_os.app.question_lines import question_lines
@@ -238,12 +239,38 @@ def dossier(ctx: OpContext, req: dict) -> Result:
             payload["claims"] = claims_summary(observe_claims_with_audits(root, repo=repo, route_ids=[r["id"] for r in routes]))
         except ValueError as exc:
             raise WriteRefused(f"cannot read claim status: {exc}") from exc
-        if req.get("json"):
+        projection = req.get("projection") or "full"
+        include_evidence = bool(req.get("include_evidence"))
+        include_source_map = bool(req.get("include_source_map"))
+        if projection not in ("full", "agent"):
+            raise WriteRefused(
+                "--projection must be full or agent",
+                site=f"{ctx.operation}.bad-form",
+                prefixed=True,
+                exit_code=2,
+            )
+        if projection != "agent" and (include_evidence or include_source_map):
+            raise WriteRefused(
+                "--include-evidence and --include-source-map require --projection agent",
+                site=f"{ctx.operation}.bad-form",
+                prefixed=True,
+                exit_code=2,
+            )
+        if req.get("json") or projection == "agent":
             payload["content"] = {
                 section: value for section, value in fresh.content}
         _snapshot(root, snapshot)
+        full_result = {"schema_version": 1, "snapshot_id": snapshot, **payload}
+        if projection == "agent":
+            return Result(
+                agent_dossier_payload(
+                    full_result,
+                    include_evidence=include_evidence,
+                    include_source_map=include_source_map,
+                ),
+            )
         return Result(
-            {"schema_version": 1, "snapshot_id": snapshot, **payload},
+            full_result,
 
         )
     except StaleSnapshot as exc:

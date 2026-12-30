@@ -136,6 +136,35 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "projection": {
+      "type": "string",
+      "enum": [
+        "full",
+        "evidence"
+      ],
+      "default": "full",
+      "description": "full (default) returns material-card-read-v1; evidence returns material-card-evidence-v1 preserving full paraphrase, all pointers, concepts, record digest, review status and source status while omitting internal settlement and written bookkeeping",
+      "x-los-cli": {
+        "flags": [
+          "--projection"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": "full",
+        "type": null,
+        "choices": [
+          "full",
+          "evidence"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {

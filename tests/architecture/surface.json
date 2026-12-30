@@ -3473,11 +3473,53 @@
     "action": "store_true",
     "choices": null,
     "default_repr": "False",
+    "dest": "include_evidence",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--include-evidence"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "include_source_map",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--include-source-map"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
     "dest": "json",
     "metavar": null,
     "nargs": 0,
     "option_strings": [
      "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "agent",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
     ],
     "required": false,
     "type": null
@@ -4743,6 +4785,22 @@
    },
    {
     "action": "store",
+    "choices": [
+     "evidence",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
     "choices": null,
     "default_repr": "None",
     "dest": "session",
@@ -4984,6 +5042,7 @@
     "action": "store",
     "choices": [
      "compact",
+     "evidence",
      "full"
     ],
     "default_repr": "'full'",
@@ -5263,6 +5322,22 @@
     "nargs": 0,
     "option_strings": [
      "--pages-only"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "agent",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
     ],
     "required": false,
     "type": null
@@ -9019,6 +9094,22 @@
    },
    {
     "action": "store",
+    "choices": [
+     "agent",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
     "choices": null,
     "default_repr": "None",
     "dest": "type",
@@ -12012,7 +12103,7 @@
   "coordination.section.revise.schema.json": "b7f01e0f069a71b083461fd18f05c5b348f5ccf69bb84f69d78f7430c1f7d65e",
   "detour.create.schema.json": "987a5f262fafa717343ac4a0bbe62b157e99c3a9a0b9ddfa1a77cdf594e3c0ed",
   "detour.resolve.schema.json": "42bc0b2bdb3831e2bb4fdbb8ea3871236cff986e852792e92f6cd08939253840",
-  "dossier.read.schema.json": "58ee7a2ab8d9495e5179dc1de91696b0d3f651afe12038c5ee74e06191c7432b",
+  "dossier.read.schema.json": "78cc6d6ad2229fc6eb46cba429b3db8e48fb6a3bdf3f76c75faba7adc00112b4",
   "garden.seed.create.schema.json": "73721205546525250631b7baa282f3ca1401dddbdd8dd8b4c134e91f83511f03",
   "goal.decide.schema.json": "545f1e9e87d6209ac4e1451d29f6a35f18d2d78a018cd1dff39fa703e4153f1c",
   "health.report.schema.json": "1e571eeaa42a408ecbccf2cbbe16fc94165ceedca9290e193d3cde163c528c89",
@@ -12032,10 +12123,10 @@
   "masters-planning.catalog.update.schema.json": "b519bcb1fcde4121bed876bec0f55f28c99fda3643e4c9c19b89b2a68cd7acdd",
   "masters-planning.comparison.publish.schema.json": "56dac1a8f6363b888559e3fa3ce6faff0a290a0824e0136d416e343f89d47929",
   "masters-planning.dashboard.schema.json": "cfcebb7b281b0bb74eab31b816f32647f0e7b566b0eece2c752ec168836f9b74",
-  "material.card.read.schema.json": "1113ec6399ea5d1f93413909f97b71658fe40421f592b8ce1837f732cd664cec",
+  "material.card.read.schema.json": "18ffb0cf5f8d5d8e2fc6af1f44d3a15e1a5178881fd760d1e7dfb96a8c530fb6",
   "material.card.settle.schema.json": "9bdfdd384d847a807dcb05aa338cd58fcaf72fec06519e571891ceca57e400b1",
-  "material.cards.read.schema.json": "17b025c23f0f6a99667df54f6668640f4ab30d3ef91fbcb835b55b7d04100d88",
-  "material.search.schema.json": "b421b7f3454f28ab29cc3e1002c0a4297c2da486795d1e50ca5453121b930af6",
+  "material.cards.read.schema.json": "1e7f8928222d68e61d0f4fbb77eaba8b9374efc01a241c8f89e4b684e72a2b08",
+  "material.search.schema.json": "239618ad2653de1d07b31afed0463b424b2e91506a8fa2b4479a39e3efc22b2b",
   "material.span.schema.json": "3718606f0697405f7aec11a51acbfbd3b7714d41eeb0ad0c670739325f1f1c72",
   "material.study-span.schema.json": "4de3d9a429b76fd023a88d301dac6f42096cb49f892e93cb2daf3c4dff3589d4",
   "materials.manifest.sync.schema.json": "59921e2c85fe247291c565dc20727e28fbaf24d266dbc84ab5134df4b724d141",
@@ -12052,7 +12143,7 @@
   "note.create.schema.json": "c1c89be2ff4687a2ebe79386219dc1f1760a89e9ada7bc1f2419c014602cb3c5",
   "note.evidence.add.schema.json": "56bd55687e147edf5402296af8f3ad6a9083900b11e00f9a7998540015847790",
   "note.revise.schema.json": "ad749f5b3e53c32588fe2549b109643461fd3bc7e293c02122acaabe7fc37373",
-  "note.search.schema.json": "48ac41dbcf40876ea06710d38d42964604aea32fafed30f081070163297fcf1f",
+  "note.search.schema.json": "8c35e28b8320adb649e7432b3460c159dd763bc9e5df84dfdc3dc2681cc34f86",
   "operations.read.schema.json": "33264db3a519e839b700caf6564a9803cf7e028063523945dc215c89c57ee7d6",
   "operator.bootstrap.schema.json": "b8cddfd62d6f8073054b41e0c3b8868e9363704fa1bebb1454d2e089c3c8aaa7",
   "plan.edit-context.schema.json": "d99d1d9c43433d2e8c536b8d38184871f2d62387181a559d887f5ea3152c4526",

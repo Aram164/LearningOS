@@ -100,10 +100,11 @@
       "type": "string",
       "enum": [
         "full",
-        "compact"
+        "compact",
+        "evidence"
       ],
       "default": "full",
-      "description": "full (default) returns the complete single-card payload per selector; compact returns only bounded retrieval metadata (handle, label/title, concepts, pointer pages/count, record digest/version, provenance summary, settlement presence and source status) and never paraphrase or pointer prose",
+      "description": "full (default) returns the complete single-card payload per selector; compact returns only bounded discovery metadata without paraphrase or pointer prose; evidence returns source-interned material-cards-evidence-v1 preserving full paraphrase, all pointers, concepts, record digest, review status and source status while omitting internal settlement and written bookkeeping",
       "x-los-cli": {
         "flags": [
           "--projection"
@@ -116,7 +117,8 @@
         "type": null,
         "choices": [
           "full",
-          "compact"
+          "compact",
+          "evidence"
         ],
         "metavar": null,
         "required": false,

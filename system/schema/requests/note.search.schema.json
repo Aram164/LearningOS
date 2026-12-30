@@ -173,6 +173,35 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "projection": {
+      "type": "string",
+      "enum": [
+        "full",
+        "agent"
+      ],
+      "default": "full",
+      "description": "full (default) returns standard search output; agent returns note-content-search-agent-v1 or record-search-agent-v1 with structured literal-AND term_hits, routing guidance on empty results and section-indexed closest pointers",
+      "x-los-cli": {
+        "flags": [
+          "--projection"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": "full",
+        "type": null,
+        "choices": [
+          "full",
+          "agent"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {

@@ -10,6 +10,11 @@ from pathlib import Path
 
 from jsonschema import ValidationError
 
+from learning_os.app.agent_projections import (
+    agent_note_content_search_payload,
+    agent_record_search_payload,
+    resolve_heading_to_section_index,
+)
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
 from learning_os.app.handlers._shared import NOTES_PREFIX
@@ -1240,6 +1245,7 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
 
         def finish(matches) -> Result:
             notices = []
+            hint_hits = None
             payload = {
                 "schema_version": 1, "snapshot_id": snapshot,
                 "contract": "note-content-search",
@@ -1255,6 +1261,28 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
             if not matches or len(terms) > _SENTENCE_WORDS:
                 payload["closest"] = closest_passages(comparable_notes(repo), req["query"])
             _snapshot(root, snapshot)
+            if req.get("projection") == "agent":
+                section_indices: dict[tuple[str, str], int] = {}
+                for row in payload.get("closest") or []:
+                    nid = str(row.get("id") or "")
+                    sec_name = str(row.get("section") or "")
+                    note_obj = repo.notes.get(nid)
+                    if note_obj is not None and sec_name:
+                        raw_b = _search_note_bytes(root, note_obj, actual_bytes)
+                        idx = resolve_heading_to_section_index(
+                            raw_b.decode("utf-8"), sec_name,
+                        )
+                        if idx is not None:
+                            section_indices[(nid, sec_name)] = idx
+                return Result(
+                    agent_note_content_search_payload(
+                        payload,
+                        raw_terms=raw_terms,
+                        term_hits=hint_hits,
+                        closest_section_indices=section_indices,
+                    ),
+                    human_view=Presentation(notices=tuple(notices)),
+                )
             return Result(
                 payload,
                 human_view=Presentation(notices=tuple(notices)),
@@ -1311,6 +1339,14 @@ def search(ctx: OpContext, req: dict) -> Result:
     """Search records, garden seeds, and inbox filenames; empty query lists rows."""
     if req["type"] is not None and req["type"] not in VALID_RECORD_TYPES:
         raise WriteRefused(_unknown_record_type(req["type"]))
+    projection = req.get("projection") or "full"
+    if projection not in ("full", "agent"):
+        raise WriteRefused(
+            "--projection must be full or agent",
+            site="note.search.bad-form",
+            prefixed=True,
+            exit_code=2,
+        )
     if req.get("content"):
         if req.get("page"):
             raise WriteRefused(
@@ -1321,7 +1357,15 @@ def search(ctx: OpContext, req: dict) -> Result:
             )
         return _content_search(ctx, req)
     if req.get("page"):
-        return _metadata_search_page(ctx, req)
+        res = _metadata_search_page(ctx, req)
+        if projection == "agent" and isinstance(res.payload, dict):
+            return Result(
+                agent_record_search_payload(
+                    res.payload, snapshot_id=str(res.payload.get("snapshot_id") or ""),
+                ),
+                human_view=res.human_view,
+            )
+        return res
     root = ctx.root
     try:
         offset, limit = _array_window(req)
@@ -1351,6 +1395,11 @@ def search(ctx: OpContext, req: dict) -> Result:
             f"los: showing {len(shown)} of {len(matches)} matches; "
             f"continue with --offset {offset + limit}, or use --page for "
             "totals and a snapshot-bound continuation")
+    if projection == "agent":
+        return Result(
+            agent_record_search_payload(shown, snapshot_id=snapshot),
+            human_view=Presentation(notices=tuple(notices)),
+        )
     return Result(
         shown,
         human_view=Presentation(notices=tuple(notices)),

@@ -486,6 +486,35 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "projection": {
+      "type": "string",
+      "enum": [
+        "full",
+        "agent"
+      ],
+      "default": "full",
+      "description": "full (default) returns material-search-v1; agent returns source-interned material-search-agent-v1 (or material-memory-explore-agent-v1 with --explore memory) preserving all hits, snippets, cards, full SHA-256 source digests, snapshot_id and completeness/freshness verdicts",
+      "x-los-cli": {
+        "flags": [
+          "--projection"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": "full",
+        "type": null,
+        "choices": [
+          "full",
+          "agent"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {

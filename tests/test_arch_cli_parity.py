@@ -694,6 +694,39 @@ def test_generated_parser_matches_baseline_structure():
         **copy.deepcopy(text_action),
         "help": resume_schema["properties"]["reply"]["description"],
     })
+    # Cognitive I/O Phase 1: additive --projection agent flags on dossier and search.
+    dossier_schema = json.loads((REQUESTS_DIR / "dossier.read.schema.json").read_text(encoding="utf-8"))
+    search_schema = json.loads((REQUESTS_DIR / "note.search.schema.json").read_text(encoding="utf-8"))
+    expected["subparsers"]["dossier"]["actions"].extend([
+        {
+            "option_strings": ["--projection"], "dest": "projection", "nargs": None,
+            "const_repr": "None", "default_repr": "'full'", "type": None,
+            "choices": ["full", "agent"], "required": False, "metavar": None,
+            "action": "store",
+            "help": dossier_schema["properties"]["projection"]["description"],
+        },
+        {
+            "option_strings": ["--include-evidence"], "dest": "include_evidence", "nargs": 0,
+            "const_repr": "True", "default_repr": "False", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store_true",
+            "help": dossier_schema["properties"]["include_evidence"]["description"],
+        },
+        {
+            "option_strings": ["--include-source-map"], "dest": "include_source_map", "nargs": 0,
+            "const_repr": "True", "default_repr": "False", "type": None,
+            "choices": None, "required": False, "metavar": None,
+            "action": "store_true",
+            "help": dossier_schema["properties"]["include_source_map"]["description"],
+        },
+    ])
+    expected["subparsers"]["search"]["actions"].append({
+        "option_strings": ["--projection"], "dest": "projection", "nargs": None,
+        "const_repr": "None", "default_repr": "'full'", "type": None,
+        "choices": ["full", "agent"], "required": False, "metavar": None,
+        "action": "store",
+        "help": search_schema["properties"]["projection"]["description"],
+    })
     # H4: root-level read-only --as-of flag.
     expected["root_options"].append({
         "option_strings": ["--as-of"],
@@ -872,6 +905,18 @@ def test_corpus_parity():
                     recorded["namespace"].setdefault("lecture", None)
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
+        if argv and argv[0] == "dossier":
+            if "namespace" in recorded:
+                recorded["namespace"].setdefault("projection", "full")
+                recorded["namespace"].setdefault("include_evidence", False)
+                recorded["namespace"].setdefault("include_source_map", False)
+            elif "error" in recorded:
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
+        if argv and argv[0] == "search":
+            if "namespace" in recorded:
+                recorded["namespace"].setdefault("projection", "full")
+            elif "error" in recorded:
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
             if recorded["namespace"] != actual["namespace"]:
                 failures.append(f"case {index} argv={argv}: namespace differs")
@@ -931,14 +976,17 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
                  # Plan C: the hook-injected study scope.
                  "material-context": {"session": None},
                  # R07: canonical-only degraded backup flag.
-                 "backup-manifest": {"skip_plugin_state": False}}
+                 "backup-manifest": {"skip_plugin_state": False},
+                 # Cognitive I/O Phase 1: additive --projection flags.
+                 "dossier": {"projection": "full", "include_evidence": False, "include_source_map": False},
+                 "search": {"projection": "full"}}
     if command not in additions:
         return result
     if "namespace" in result:
         for name, default in additions[command].items():
             assert name not in result["namespace"], (command, name)
             result["namespace"][name] = default
-    elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume"):
+    elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume", "dossier", "search"):
         # Added options changed the usage line; the error body stays exact.
         _normalize_error_usage(parser, result, command)
     elif command == "goal":

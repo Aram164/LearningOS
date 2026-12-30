@@ -126,6 +126,7 @@ files = [
   "tools/learning_os/app/projection_readiness.py",
   "tools/learning_os/app/agent_reporting.py",
   "tools/learning_os/app/agent_plans.py",
+  "tools/learning_os/app/agent_projections.py",
   "tools/learning_os/app/study_replies.py",
   "tools/learning_os/app/question_lines.py",
   "tools/learning_os/store/chat_questions.py",

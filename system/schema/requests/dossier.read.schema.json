@@ -49,6 +49,77 @@
         "transport_only": true,
         "envelope_owned": false
       }
+    },
+    "projection": {
+      "type": "string",
+      "enum": [
+        "full",
+        "agent"
+      ],
+      "default": "full",
+      "description": "full (default) returns unit-dossier; agent returns unit-dossier-agent-v1 with full unit routes, knowledge map, claims, dependency hashes and concise module source summaries without other units' embedded route objects",
+      "x-los-cli": {
+        "flags": [
+          "--projection"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": "full",
+        "type": null,
+        "choices": [
+          "full",
+          "agent"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "include_evidence": {
+      "type": "boolean",
+      "description": "with --projection agent, include the full locator-to-digest evidence map instead of omitting it behind evidence_sha256",
+      "x-los-cli": {
+        "flags": [
+          "--include-evidence"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "include_source_map": {
+      "type": "boolean",
+      "description": "with --projection agent, include the full unfiltered module source-map instead of unit-summary module_sources",
+      "x-los-cli": {
+        "flags": [
+          "--include-source-map"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {
