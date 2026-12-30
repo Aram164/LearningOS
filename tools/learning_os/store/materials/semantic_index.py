@@ -815,7 +815,14 @@ class _MatrixCache:
             self.using_mmap = False
         self.mmap_rejected = reason
 
-    def put_sqlite_doc(self, sha: str, doc: _DocumentMatrix, *, max_bytes: int) -> bool:
+    def put_sqlite_doc(
+        self,
+        sha: str,
+        doc: _DocumentMatrix,
+        *,
+        max_bytes: int,
+        allow_evict: bool = True,
+    ) -> bool:
         """Insert a SQLite-decoded matrix under the byte budget, evicting LRU with loaded."""
         doc_bytes = _document_matrix_bytes(doc)
         if doc_bytes > max_bytes:
@@ -824,6 +831,11 @@ class _MatrixCache:
         prior = self.scope_by_sha.pop(sha, None)
         if prior is not None:
             self.sqlite_bytes = max(0, self.sqlite_bytes - _document_matrix_bytes(prior))
+        if not allow_evict and (self.sqlite_bytes + doc_bytes) > max_bytes:
+            if prior is not None:
+                self.scope_by_sha[sha] = prior
+                self.sqlite_bytes += _document_matrix_bytes(prior)
+            return False
         while self.scope_by_sha and (self.sqlite_bytes + doc_bytes) > max_bytes:
             evicted_sha, evicted_doc = self.scope_by_sha.popitem(last=False)
             self.loaded.discard(evicted_sha)
@@ -1028,7 +1040,17 @@ class SemanticIndex:
 
         # SQLite fallback: stream document-by-document through the byte-bounded LRU so
         # at most one uncached document matrix lives in local memory at a time.
+        # Scan-aware eviction guard: once this scan already has ``max_bytes`` resident
+        # in cache, stream tail documents without evicting the cached prefix so repeated
+        # oversized scans avoid LRU thrashing while small shifting scopes still evict.
         max_bytes = _sqlite_cache_byte_limit()
+        with cache.lock:
+            scan_resident_bytes = sum(
+                _document_matrix_bytes(cache.scope_by_sha[sha])
+                for sha in eligible_sorted
+                if sha in cache.scope_by_sha
+            )
+        scan_evict_budget = max(0, max_bytes - scan_resident_bytes)
         dead_json = json.dumps(sorted(dead))
         for batch_start in range(0, len(eligible_sorted), SQLITE_STREAM_BATCH_DOCS):
             batch_shas = eligible_sorted[batch_start : batch_start + SQLITE_STREAM_BATCH_DOCS]
@@ -1071,6 +1093,7 @@ class SemanticIndex:
                         -1, model.DIM
                     )
                     doc = _build_document_matrix(pos_arr, matrix)
+                    doc_bytes = _document_matrix_bytes(doc)
 
                     skipped_empty: list[str] = []
                     while batch_pos < len(batch_shas) and batch_shas[batch_pos] < sha:
@@ -1087,7 +1110,14 @@ class SemanticIndex:
                             for empty_sha in skipped_empty:
                                 cache.empty_docs.add(empty_sha)
                                 cache.loaded.add(empty_sha)
-                            cache.put_sqlite_doc(sha, doc, max_bytes=max_bytes)
+                            allow_evict = doc_bytes <= scan_evict_budget
+                            if (
+                                cache.put_sqlite_doc(
+                                    sha, doc, max_bytes=max_bytes, allow_evict=allow_evict
+                                )
+                                and allow_evict
+                            ):
+                                scan_evict_budget = max(0, scan_evict_budget - doc_bytes)
 
                     if batch_pos < len(batch_shas) and batch_shas[batch_pos] == sha:
                         batch_pos += 1

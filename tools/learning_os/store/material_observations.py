@@ -242,11 +242,14 @@ class LiveMaterialObservations:
                 directories.add(path)
         return root not in directories or ".flat" in entries
 
-    def _checked_instance(self, root: Path, physical: Path) -> FileInstance:
+    def _checked_instance(
+        self, root: Path, physical: Path, *, observe_dir=None
+    ) -> FileInstance:
+        observe = self.observe_directory if observe_dir is None else observe_dir
         for directory in physical.parents:
             if directory == root:
                 break
-            proof = self.observe_directory(directory)
+            proof = observe(directory)
             if proof is None:
                 raise MaterialPathError("missing", f"no directory at {directory}")
             if not stat.S_ISDIR(proof.mode):
@@ -367,6 +370,14 @@ class LiveMaterialObservations:
         checks, negative observations, and error precedence stay strictly on the
         coordinator thread.  At most ``max_workers`` (default 2) worker threads
         run stateless ``_hash_file_detached`` over deduplicated pinned reads.
+
+        Failure-equivalence boundary: Phase 1/1.5 perform read-only stat/hash
+        reads across the caller's authorized route batch, while staging per-route
+        and per-file directory observations so Phase 2 commits every observation
+        map (``_directories``, ``_paths``, ``_negative``, ``_byte_digests``,
+        ``_changed``, and counters) strictly in sequential route/file order.  If
+        an earlier route or file fails, no later route or file mutates any
+        observation state on ``self``.
         """
         logical_root = repo.learningos_root / "materials"
         self.observe_directory(logical_root)
@@ -374,36 +385,67 @@ class LiveMaterialObservations:
         resolved_root = logical_root.resolve()
         self.observe_directory(resolved_root)
 
-        planned: list[tuple[dict, list[tuple[str, str, Path, FileInstance]]]] = []
-        partial_tail: list[tuple[str, str, Path, FileInstance]] = []
+        staged_dirs: dict[Path, FileInstance | None] = {}
+
+        def _make_dir_recorder(bucket: list[tuple[Path, FileInstance | None]]):
+            def _record(path: Path) -> FileInstance | None:
+                if path in self._directories:
+                    return self._directories[path]
+                if path not in staged_dirs:
+                    staged_dirs[path] = self._instance(path)
+                val = staged_dirs[path]
+                bucket.append((path, val))
+                return val
+
+            return _record
+
+        planned: list[
+            tuple[
+                dict,
+                list[tuple[Path, FileInstance | None]],
+                list[tuple[str, str, Path, FileInstance, list[tuple[Path, FileInstance | None]]]],
+            ]
+        ] = []
+        partial_route_dirs: list[tuple[Path, FileInstance | None]] = []
+        partial_tail: list[
+            tuple[str, str, Path, FileInstance, list[tuple[Path, FileInstance | None]]]
+        ] = []
+        pre_dirs: list[tuple[Path, FileInstance | None]] = []
         unique_jobs: dict[tuple[Path, FileInstance], tuple[Path, str, Path, FileInstance]] = {}
         pre_error: tuple[str, tuple[Path, str] | None, Path | None, Exception] | None = None
 
         # Phase 1 (coordinator): resolve routes, validate boundaries, stat & deduplicate.
         for route in routes:
+            route_dirs: list[tuple[Path, FileInstance | None]] = []
             try:
                 resolved_files = resolve_route_material_files(
-                    repo, route, observe_link=self.observe_directory
+                    repo, route, observe_link=_make_dir_recorder(route_dirs)
                 )
             except Exception as exc:
+                partial_route_dirs = route_dirs
                 pre_error = ("resolve", None, None, exc)
                 break
-            entries: list[tuple[str, str, Path, FileInstance]] = []
+            entries: list[
+                tuple[str, str, Path, FileInstance, list[tuple[Path, FileInstance | None]]]
+            ] = []
             route_failed = False
             for file in resolved_files:
+                file_dirs: list[tuple[Path, FileInstance | None]] = []
                 relative = file.path.relative_to(logical_root).as_posix()
                 try:
                     pure = parse_material_relpath(relative, pdf_only=False)
                 except MaterialPathError as exc:
+                    pre_dirs = file_dirs
                     pre_error = ("parse", None, None, OSError(exc.message))
                     route_failed = True
                     break
-                self.observe_directory(logical_root)
-                self.observe_directory(resolved_root)
                 physical = resolved_root.joinpath(*pure.parts)
                 try:
-                    instance = self._checked_instance(resolved_root, physical)
+                    instance = self._checked_instance(
+                        resolved_root, physical, observe_dir=_make_dir_recorder(file_dirs)
+                    )
                 except MaterialPathError as exc:
+                    pre_dirs = file_dirs
                     pre_error = (
                         "checked",
                         (resolved_root, relative),
@@ -412,16 +454,17 @@ class LiveMaterialObservations:
                     )
                     route_failed = True
                     break
-                entries.append((file.material_uri, relative, physical, instance))
+                entries.append((file.material_uri, relative, physical, instance, file_dirs))
                 digest_key = (resolved_root, instance)
                 if digest_key not in self._byte_digests and digest_key not in unique_jobs:
                     unique_jobs[digest_key] = (logical_root, relative, physical, instance)
             if route_failed:
-                # Preserve earlier files of a failing multifile route so Phase 2 replays
-                # their hash errors and observations before raising pre_error.
+                # Preserve earlier files and staged dir observations of a failing
+                # multifile route so Phase 2 replays them before raising pre_error.
+                partial_route_dirs = route_dirs
                 partial_tail = entries
                 break
-            planned.append((route, entries))
+            planned.append((route, route_dirs, entries))
 
         # Execute unique BYTE_DIGEST reads (largest-first to minimize straggler tail).
         hashed: dict[tuple[Path, FileInstance], tuple[str | None, Exception | None]] = {}
@@ -463,9 +506,18 @@ class LiveMaterialObservations:
                     hashed[dk] = (dig, err)
 
         # Phase 2 (coordinator): deterministic merge & error replay in exact route order.
+        def _commit_dirs(dirs: list[tuple[Path, FileInstance | None]]) -> None:
+            for dpath, dinst in dirs:
+                if dpath not in self._directories:
+                    self._directories[dpath] = dinst
+
         def _commit_entry(
-            relative: str, physical: Path, instance: FileInstance
+            relative: str,
+            physical: Path,
+            instance: FileInstance,
+            file_dirs: list[tuple[Path, FileInstance | None]],
         ) -> FileObservation:
+            _commit_dirs(file_dirs)
             key = (resolved_root, relative)
             prior = self._paths.get(key)
             if key in self._paths and (prior is None or prior.instance != instance):
@@ -494,16 +546,20 @@ class LiveMaterialObservations:
             return observation
 
         results: list[tuple[dict, dict[str, FileObservation]]] = []
-        for route, entries in planned:
+        for route, route_dirs, entries in planned:
+            _commit_dirs(route_dirs)
             route_obs: dict[str, FileObservation] = {}
-            for uri, relative, physical, instance in entries:
-                route_obs[uri] = _commit_entry(relative, physical, instance)
+            for uri, relative, physical, instance, file_dirs in entries:
+                route_obs[uri] = _commit_entry(relative, physical, instance, file_dirs)
             results.append((route, route_obs))
 
-        for _, relative, physical, instance in partial_tail:
-            _commit_entry(relative, physical, instance)
+        if partial_route_dirs:
+            _commit_dirs(partial_route_dirs)
+        for _, relative, physical, instance, file_dirs in partial_tail:
+            _commit_entry(relative, physical, instance, file_dirs)
 
         if pre_error is not None:
+            _commit_dirs(pre_dirs)
             pre_kind, pre_key, pre_phys, pre_exc = pre_error
             if pre_kind == "checked" and pre_key is not None:
                 prior_fail = self._paths.get(pre_key)

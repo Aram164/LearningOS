@@ -11,7 +11,7 @@ import os
 import threading
 import weakref
 from collections import OrderedDict
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
@@ -242,28 +242,41 @@ class OnnxE5Embedder:
                                 max_workers=workers, thread_name_prefix="los-e5-bulk"
                             )
                             pool_workers = workers
-                        stop_event = threading.Event()
+                        err_lock = threading.Lock()
+                        min_failed_group: list[int | None] = [None]
 
                         def _run_one(
+                            group_idx: int,
                             indices: list[int],
                             _enc: Sequence[_EncodedRow] = encoded,
-                            _stop: threading.Event = stop_event,
+                            _err_lock: threading.Lock = err_lock,
+                            _min_failed: list[int | None] = min_failed_group,
                         ) -> tuple[list[int], NDArray[np.float32] | None]:
-                            if _stop.is_set():
+                            with _err_lock:
+                                failed_at = _min_failed[0]
+                            # Only skip groups strictly after an already-failed index so
+                            # every earlier group still executes and sequential first-error
+                            # precedence holds even under arbitrarily inverted scheduling.
+                            if failed_at is not None and group_idx >= failed_at:
                                 return indices, None
                             try:
                                 return indices, self._run_group([_enc[i] for i in indices])
                             except BaseException:
-                                _stop.set()
+                                with _err_lock:
+                                    cur = _min_failed[0]
+                                    if cur is None or group_idx < cur:
+                                        _min_failed[0] = group_idx
                                 raise
 
-                        futures = [pool.submit(_run_one, indices) for indices in groups]
+                        futures = [
+                            pool.submit(_run_one, group_idx, indices)
+                            for group_idx, indices in enumerate(groups)
+                        ]
                         first_error: BaseException | None = None
                         for fut in futures:
                             try:
                                 indices, mat = fut.result()
                             except BaseException as exc:
-                                stop_event.set()
                                 if first_error is None:
                                     first_error = exc
                                 continue
@@ -298,7 +311,7 @@ _RuntimeKey = tuple[Path, tuple[int, int, int, int, int], tuple[int, int, int, i
 
 
 class _RuntimeCache:
-    """Single-slot thread-safe cache matching ``functools.lru_cache(maxsize=1)``."""
+    """Single-slot thread-safe cache with monotonic lifecycle generation fencing."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -306,6 +319,11 @@ class _RuntimeCache:
         self._value: OnnxE5Embedder | None = None
         self._hits = 0
         self._misses = 0
+        self._generation = 0
+
+    def generation(self) -> int:
+        with self._lock:
+            return self._generation
 
     def get(self, key: _RuntimeKey) -> OnnxE5Embedder | None:
         with self._lock:
@@ -314,32 +332,64 @@ class _RuntimeCache:
                 return self._value
             return None
 
-    def put(self, key: _RuntimeKey, value: OnnxE5Embedder) -> None:
+    def put(
+        self,
+        key: _RuntimeKey,
+        value: OnnxE5Embedder,
+        *,
+        expected_generation: int | None = None,
+        on_publish: Callable[[], None] | None = None,
+    ) -> bool:
+        """Atomically publish ``value`` (and optional digest pins) if unfenced."""
         with self._lock:
+            if expected_generation is not None and self._generation != expected_generation:
+                return False
             self._key = key
             self._value = value
             self._misses += 1
+            self._generation += 1
+            if on_publish is not None:
+                on_publish()
+            return True
+
+    def invalidate(
+        self,
+        *,
+        expected_generation: int | None = None,
+        on_clear: Callable[[], None] | None = None,
+    ) -> bool:
+        """Clear slot (and optional digest cache) unconditionally or at ``expected_generation``."""
+        with self._lock:
+            if expected_generation is not None and self._generation != expected_generation:
+                return False
+            self._generation += 1
+            self._key = None
+            self._value = None
+            self._hits = 0
+            self._misses = 0
+            if on_clear is not None:
+                on_clear()
+            return True
 
     def __call__(
         self,
         directory: Path,
         model_stat_key: tuple[int, int, int, int, int],
         tokenizer_stat_key: tuple[int, int, int, int, int],
+        *,
+        expected_generation: int | None = None,
     ) -> OnnxE5Embedder:
         key: _RuntimeKey = (directory, model_stat_key, tokenizer_stat_key)
         cached = self.get(key)
         if cached is not None:
             return cached
+        gen = self.generation() if expected_generation is None else expected_generation
         fresh = OnnxE5Embedder(directory, threads=QUERY_THREADS, count_tokens=False)
-        self.put(key, fresh)
+        self.put(key, fresh, expected_generation=gen)
         return fresh
 
     def cache_clear(self) -> None:
-        with self._lock:
-            self._key = None
-            self._value = None
-            self._hits = 0
-            self._misses = 0
+        self.invalidate()
 
     def cache_info(self) -> _RuntimeCacheInfo:
         with self._lock:
@@ -353,9 +403,19 @@ _STAGED_INIT_LOCK = threading.Lock()
 
 def invalidate_runtime_caches() -> None:
     """Clear ONNX runtime session, pinned model digest cache, and embedder LRUs."""
-    _runtime.cache_clear()
-    _semantic_model.clear_pinned_digest_cache()
+    _runtime.invalidate(on_clear=_semantic_model.clear_pinned_digest_cache)
     clear_embedding_cache()
+
+
+def _invalidate_runtime_caches_if_generation(expected_generation: int) -> bool:
+    """Clear caches only when no newer publication or invalidation superseded ``expected_generation``."""
+    cleared = _runtime.invalidate(
+        expected_generation=expected_generation,
+        on_clear=_semantic_model.clear_pinned_digest_cache,
+    )
+    if cleared:
+        clear_embedding_cache()
+    return cleared
 
 
 _register_cache_clear("semantic_runtime", invalidate_runtime_caches)
@@ -367,54 +427,84 @@ def _staged_query_embedder(directory: Path) -> OnnxE5Embedder:
     Reads ``model.onnx`` into process-private anonymous memory (never file-backed
     ``mmap``) so concurrent truncation raises ``ModelUnavailable`` instead of
     ``SIGBUS``.  The tokenizer is verified completely before ``tokenizers`` parses
-    it, and ``model.onnx`` is verified completely (plus path/stat re-checked)
-    before ``ort.InferenceSession`` opens it.
+    it, and ``model.onnx`` is verified completely before ``ort.InferenceSession``
+    opens it.
+
+    Threat-model boundary: to avoid doubling peak RSS by +470 MiB, the anonymous
+    verification buffer is released before ``ort.InferenceSession`` opens
+    ``model.onnx`` by pathname, and path/stat identities of both artifacts are
+    re-verified before and after session construction.  Verified bytes and
+    ORT-parsed bytes therefore remain distinct pathname opens (an inherited
+    boundary shared with sequential ``verify_model_dir`` + pathname open); a
+    hostile swap-and-restore preserving exact ``(dev, ino, size, mtime_ns, ctime_ns)``
+    within the open window is outside this pathname-verification boundary.
     """
-    resolved_dir = directory.resolve()
-    model_path = (directory / MODEL_NAME).resolve()
-    tok_path = (directory / TOKENIZER_NAME).resolve()
-    model_key = _semantic_model._stat_verified_artifact(model_path, _semantic_model.MODEL_SIZE)
-    tok_key = _semantic_model._stat_verified_artifact(tok_path, _semantic_model.TOKENIZER_SIZE)
-    cache_key: _RuntimeKey = (resolved_dir, model_key, tok_key)
+    start_gen = _runtime.generation()
+    try:
+        resolved_dir = directory.resolve()
+        model_path = (directory / MODEL_NAME).resolve()
+        tok_path = (directory / TOKENIZER_NAME).resolve()
+        model_key = _semantic_model._stat_verified_artifact(model_path, _semantic_model.MODEL_SIZE)
+        tok_key = _semantic_model._stat_verified_artifact(tok_path, _semantic_model.TOKENIZER_SIZE)
+        cache_key: _RuntimeKey = (resolved_dir, model_key, tok_key)
 
-    # Lock-free fast path for already-initialized warm callers.
-    cached = _runtime.get(cache_key)
-    if (
-        cached is not None
-        and _semantic_model.is_digest_pinned(model_path, model_key, _semantic_model.MODEL_SHA256)
-        and _semantic_model.is_digest_pinned(tok_path, tok_key, _semantic_model.TOKENIZER_SHA256)
-    ):
-        _semantic_model.verify_artifact_identity_unchanged(
-            directory, MODEL_NAME, model_path, model_key
-        )
-        _semantic_model.verify_artifact_identity_unchanged(
-            directory, TOKENIZER_NAME, tok_path, tok_key
-        )
-        return cached
+        # Lock-free fast path for already-initialized warm callers.
+        cached = _runtime.get(cache_key)
+        if (
+            cached is not None
+            and _semantic_model.is_digest_pinned(
+                model_path, model_key, _semantic_model.MODEL_SHA256
+            )
+            and _semantic_model.is_digest_pinned(
+                tok_path, tok_key, _semantic_model.TOKENIZER_SHA256
+            )
+        ):
+            _semantic_model.verify_artifact_identity_unchanged(
+                directory, MODEL_NAME, model_path, model_key
+            )
+            _semantic_model.verify_artifact_identity_unchanged(
+                directory, TOKENIZER_NAME, tok_path, tok_key
+            )
+            return cached
 
-    # Serialize cold verification/initialization so concurrent cold callers share one
-    # anonymous verification buffer and construct at most one InferenceSession.
-    with _STAGED_INIT_LOCK:
-        try:
-            model_path = (directory / MODEL_NAME).resolve()
-            tok_path = (directory / TOKENIZER_NAME).resolve()
-            model_key = _semantic_model._stat_verified_artifact(
-                model_path, _semantic_model.MODEL_SIZE
-            )
-            tok_key = _semantic_model._stat_verified_artifact(
-                tok_path, _semantic_model.TOKENIZER_SIZE
-            )
-            cache_key = (resolved_dir, model_key, tok_key)
-            pinned = (
-                _semantic_model.is_digest_pinned(
-                    model_path, model_key, _semantic_model.MODEL_SHA256
+        # Serialize cold verification/initialization so concurrent cold callers share
+        # one anonymous verification buffer and construct at most one InferenceSession.
+        with _STAGED_INIT_LOCK:
+            init_gen = _runtime.generation()
+            start_gen = init_gen
+            try:
+                model_path = (directory / MODEL_NAME).resolve()
+                tok_path = (directory / TOKENIZER_NAME).resolve()
+                model_key = _semantic_model._stat_verified_artifact(
+                    model_path, _semantic_model.MODEL_SIZE
                 )
-                and _semantic_model.is_digest_pinned(
-                    tok_path, tok_key, _semantic_model.TOKENIZER_SHA256
+                tok_key = _semantic_model._stat_verified_artifact(
+                    tok_path, _semantic_model.TOKENIZER_SIZE
                 )
-            )
-            cached = _runtime.get(cache_key)
-            if cached is not None:
+                cache_key = (resolved_dir, model_key, tok_key)
+                pinned = (
+                    _semantic_model.is_digest_pinned(
+                        model_path, model_key, _semantic_model.MODEL_SHA256
+                    )
+                    and _semantic_model.is_digest_pinned(
+                        tok_path, tok_key, _semantic_model.TOKENIZER_SHA256
+                    )
+                )
+                cached = _runtime.get(cache_key)
+                if cached is not None:
+                    if pinned:
+                        _semantic_model.verify_artifact_identity_unchanged(
+                            directory, MODEL_NAME, model_path, model_key
+                        )
+                        _semantic_model.verify_artifact_identity_unchanged(
+                            directory, TOKENIZER_NAME, tok_path, tok_key
+                        )
+                        return cached
+                    verify_model_dir(directory)
+                    return _runtime(
+                        resolved_dir, model_key, tok_key, expected_generation=init_gen
+                    )
+
                 if pinned:
                     _semantic_model.verify_artifact_identity_unchanged(
                         directory, MODEL_NAME, model_path, model_key
@@ -422,94 +512,108 @@ def _staged_query_embedder(directory: Path) -> OnnxE5Embedder:
                     _semantic_model.verify_artifact_identity_unchanged(
                         directory, TOKENIZER_NAME, tok_path, tok_key
                     )
-                    return cached
-                verify_model_dir(directory)
-                return _runtime(resolved_dir, model_key, tok_key)
+                    return _runtime(
+                        resolved_dir, model_key, tok_key, expected_generation=init_gen
+                    )
 
-            if pinned:
-                _semantic_model.verify_artifact_identity_unchanged(
-                    directory, MODEL_NAME, model_path, model_key
+                if _semantic_model.MODEL_SIZE < _semantic_model._STAGED_MIN_BYTES:
+                    verified = verify_model_dir(directory)
+                    return _runtime(
+                        resolved_dir, verified[0], verified[1], expected_generation=init_gen
+                    )
+
+                # 1. Fully verify tokenizer without prematurely pinning digests so an
+                # external invalidation cannot be superseded before atomic publication.
+                tok_resolved, tok_verified_key = _semantic_model.verify_tokenizer_with_stat(
+                    directory, full=True
                 )
-                _semantic_model.verify_artifact_identity_unchanged(
-                    directory, TOKENIZER_NAME, tok_path, tok_key
+                # 2. Read model bytes into process-private anonymous memory (SIGBUS-free).
+                buf, model_verified_key = _semantic_model.read_artifact_into_anonymous_buffer(
+                    model_path, _semantic_model.MODEL_SIZE
                 )
-                return _runtime(resolved_dir, model_key, tok_key)
+                digest_box: list[str] = []
+                hash_err: list[BaseException] = []
 
-            if _semantic_model.MODEL_SIZE < _semantic_model._STAGED_MIN_BYTES:
-                verified = verify_model_dir(directory)
-                return _runtime(resolved_dir, verified[0], verified[1])
+                def _hash_worker() -> None:
+                    try:
+                        digest_box.append(hashlib.sha256(buf).hexdigest())
+                    except BaseException as exc:  # pragma: no cover - defensive
+                        hash_err.append(exc)
 
-            # 1. Fully verify tokenizer before any library touches it.
-            tok_resolved, tok_verified_key = _semantic_model.verify_tokenizer_with_stat(directory)
-            # 2. Read model bytes into process-private anonymous memory (SIGBUS-free).
-            buf, model_verified_key = _semantic_model.read_artifact_into_anonymous_buffer(
-                model_path, _semantic_model.MODEL_SIZE
-            )
-            digest_box: list[str] = []
-            hash_err: list[BaseException] = []
-
-            def _hash_worker() -> None:
+                tok_obj: _E5Tokenizer | None = None
+                tok_err: BaseException | None = None
+                hash_thread = threading.Thread(
+                    target=_hash_worker, name="los-model-sha256", daemon=True
+                )
+                hash_thread.start()
                 try:
-                    digest_box.append(hashlib.sha256(buf).hexdigest())
-                except BaseException as exc:  # pragma: no cover - defensive
-                    hash_err.append(exc)
+                    try:
+                        tok_obj = _load_e5_tokenizer(directory)
+                    except Exception as exc:
+                        tok_err = exc
+                finally:
+                    hash_thread.join()
+                    if isinstance(buf, mmap.mmap):
+                        buf.close()
 
-            tok_obj: _E5Tokenizer | None = None
-            tok_err: BaseException | None = None
-            hash_thread = threading.Thread(
-                target=_hash_worker, name="los-model-sha256", daemon=True
-            )
-            hash_thread.start()
-            try:
-                try:
-                    tok_obj = _load_e5_tokenizer(directory)
-                except Exception as exc:
-                    tok_err = exc
-            finally:
-                hash_thread.join()
-                if isinstance(buf, mmap.mmap):
-                    buf.close()
-
-            # 3. Always enforce model verification before constructing InferenceSession.
-            if hash_err:
-                raise ModelUnavailable(f"{MODEL_NAME}: {hash_err[0]}") from hash_err[0]
-            if not digest_box or digest_box[0] != _semantic_model.MODEL_SHA256:
-                raise ModelUnavailable(f"{MODEL_NAME}: SHA-256 does not match the pinned artifact")
-            _semantic_model.verify_artifact_identity_unchanged(
-                directory, MODEL_NAME, model_path, model_verified_key
-            )
-            _semantic_model.verify_artifact_identity_unchanged(
-                directory, TOKENIZER_NAME, tok_resolved, tok_verified_key
-            )
-            _semantic_model.record_verified_digest(model_path, model_verified_key, digest_box[0])
-
-            if tok_err is not None:
-                if isinstance(tok_err, RuntimeUnavailable):
-                    raise tok_err
-                raise RuntimeUnavailable(f"cannot initialize E5: {tok_err}") from tok_err
-
-            # 4. Both artifacts verified and unchanged; construct ONNX session.
-            embedder = OnnxE5Embedder(
-                directory,
-                threads=QUERY_THREADS,
-                count_tokens=False,
-                _preloaded_tokenizer=tok_obj,
-            )
-            try:
+                # 3. Always enforce model verification before constructing InferenceSession.
+                if hash_err:
+                    raise ModelUnavailable(f"{MODEL_NAME}: {hash_err[0]}") from hash_err[0]
+                if not digest_box or digest_box[0] != _semantic_model.MODEL_SHA256:
+                    raise ModelUnavailable(
+                        f"{MODEL_NAME}: SHA-256 does not match the pinned artifact"
+                    )
                 _semantic_model.verify_artifact_identity_unchanged(
                     directory, MODEL_NAME, model_path, model_verified_key
                 )
                 _semantic_model.verify_artifact_identity_unchanged(
                     directory, TOKENIZER_NAME, tok_resolved, tok_verified_key
                 )
-            except ModelUnavailable:
-                del embedder
+
+                if tok_err is not None:
+                    if isinstance(tok_err, RuntimeUnavailable):
+                        raise tok_err
+                    raise RuntimeUnavailable(f"cannot initialize E5: {tok_err}") from tok_err
+
+                # 4. Both artifacts verified and unchanged; construct ONNX session.
+                embedder = OnnxE5Embedder(
+                    directory,
+                    threads=QUERY_THREADS,
+                    count_tokens=False,
+                    _preloaded_tokenizer=tok_obj,
+                )
+                try:
+                    _semantic_model.verify_artifact_identity_unchanged(
+                        directory, MODEL_NAME, model_path, model_verified_key
+                    )
+                    _semantic_model.verify_artifact_identity_unchanged(
+                        directory, TOKENIZER_NAME, tok_resolved, tok_verified_key
+                    )
+                except ModelUnavailable:
+                    del embedder
+                    raise
+
+                def _pin_both() -> None:
+                    _semantic_model.record_verified_digest(
+                        model_path, model_verified_key, digest_box[0]
+                    )
+                    _semantic_model.record_verified_digest(
+                        tok_resolved, tok_verified_key, _semantic_model.TOKENIZER_SHA256
+                    )
+
+                _runtime.put(
+                    (resolved_dir, model_verified_key, tok_verified_key),
+                    embedder,
+                    expected_generation=init_gen,
+                    on_publish=_pin_both,
+                )
+                return embedder
+            except (ModelUnavailable, RuntimeUnavailable):
+                _invalidate_runtime_caches_if_generation(init_gen)
                 raise
-            _runtime.put((resolved_dir, model_verified_key, tok_verified_key), embedder)
-            return embedder
-        except (ModelUnavailable, RuntimeUnavailable):
-            invalidate_runtime_caches()
-            raise
+    except (ModelUnavailable, RuntimeUnavailable):
+        _invalidate_runtime_caches_if_generation(start_gen)
+        raise
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:
@@ -522,22 +626,24 @@ def query_embedder(directory: Path) -> OnnxE5Embedder:
             and _semantic_model._digest is _semantic_model._DEFAULT_DIGEST_FN
         )
         if use_staged:
-            try:
-                return _staged_query_embedder(directory)
-            except (ModelUnavailable, RuntimeUnavailable):
-                invalidate_runtime_caches()
-                raise
+            return _staged_query_embedder(directory)
+        start_gen = _runtime.generation()
         try:
             verified = verify_model_dir(directory)
         except ModelUnavailable:
-            invalidate_runtime_caches()
+            _invalidate_runtime_caches_if_generation(start_gen)
             raise
         if isinstance(verified, tuple) and len(verified) == 2:
             model_stat_key, tokenizer_stat_key = verified
         else:
             model_stat_key = (0, 0, 0, 0, 0)
             tokenizer_stat_key = (0, 0, 0, 0, 0)
-        return _runtime(directory.resolve(), model_stat_key, tokenizer_stat_key)
+        return _runtime(
+            directory.resolve(),
+            model_stat_key,
+            tokenizer_stat_key,
+            expected_generation=start_gen,
+        )
 
 
 _EMBEDDER_CACHES: weakref.WeakKeyDictionary[

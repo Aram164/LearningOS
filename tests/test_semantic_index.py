@@ -813,6 +813,57 @@ def test_live_e5_aligns_a_german_query_with_an_english_passage():
         embedder.encode("test offset counting")
 
 
+@pytest.mark.skipif(model.MODEL_DIR_ENV not in os.environ, reason="pinned local model was not enabled")
+def test_live_e5_concurrent_bulk_embed_is_byte_identical_to_sequential(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Real ONNX E5 concurrent bulk inference must match sequential output byte-for-byte."""
+    embedder = query_embedder(model.model_dir())
+    # Build 64 mixed-length German & English passages (including exact duplicates at
+    # separated positions) spanning >= MIN_PARALLEL_GROUPS inference groups.
+    base_frags = [
+        "Der Hauptsatz der Differential- und Integralrechnung verbindet Ableitung und Integral.",
+        "Eigenvalues and eigenvectors characterize invariant subspaces of linear operators.",
+        "Stochastische Konvergenz, Chebyshev-Ungleichung und das schwache Gesetz der großen Zahlen.",
+        "Memory paging, virtual address translation, and translation lookaside buffers reduce latency.",
+        "Convex optimization duality conditions relate primal feasibility to Karush-Kuhn-Tucker multipliers.",
+        "Bayes'sche Inferenz aktualisiert A-priori-Verteilungen mittels beobachteter Likelihoods.",
+    ]
+    passages: list[str] = []
+    for i in range(60):
+        repeat = 1 + (i % 9)  # spans short (~20 tok) through long (~260 tok)
+        body = " ".join(base_frags[(i + j) % len(base_frags)] for j in range(repeat))
+        passages.append(f"{model.PASSAGE_PREFIX}Section {i:02d}: {body}")
+    # Append exact duplicates at non-adjacent positions to exercise scatter parity.
+    passages.extend([passages[3], passages[17], passages[42], passages[3]])
+
+    encoded = embedder.tokenizer.encode_batch(passages)
+    sizes = [sum(row.attention_mask) for row in encoded]
+    order = sorted(range(len(encoded)), key=sizes.__getitem__, reverse=True)
+    group_count = 0
+    cursor = 0
+    while cursor < len(order):
+        longest = max(1, sizes[order[cursor]])
+        count = min(runtime.MAX_INFERENCE_ROWS, runtime.MAX_INFERENCE_TOKENS // longest)
+        group_count += 1
+        cursor += count
+    assert group_count >= runtime.MIN_PARALLEL_GROUPS
+
+    monkeypatch.setattr(runtime, "MAX_BULK_WORKERS", 1)
+    seq_vecs = embedder.embed(passages)
+    monkeypatch.setattr(runtime, "MAX_BULK_WORKERS", 4)
+    if (os.cpu_count() or 1) >= embedder._threads * 2:
+        assert embedder._bulk_worker_count(group_count) >= 2
+    par_vecs = embedder.embed(passages)
+
+    assert seq_vecs.dtype == par_vecs.dtype == np.float32
+    assert seq_vecs.shape == par_vecs.shape == (len(passages), model.DIM)
+    assert par_vecs.tobytes() == seq_vecs.tobytes()
+    assert par_vecs[3].tobytes() == par_vecs[60].tobytes() == par_vecs[63].tobytes()
+    assert par_vecs[17].tobytes() == par_vecs[61].tobytes()
+    np.testing.assert_allclose(np.linalg.norm(par_vecs, axis=1), 1.0, atol=1e-5)
+
+
 def test_query_runtime_uses_bounded_threads_and_omits_token_counter(tmp_path, monkeypatch):
     seen_threads: list[int] = []
     seen_counters: list[Path] = []
@@ -1690,6 +1741,160 @@ def test_staged_model_init_serializes_concurrent_cold_callers(tmp_path, monkeypa
         runtime.invalidate_runtime_caches()
 
 
+def test_staged_model_init_delayed_failure_cannot_invalidate_newer_success(tmp_path, monkeypatch):
+    """A delayed failing caller must not wipe a subsequently published healthy cache."""
+    import threading
+
+    directory, model_file, _, model_bytes, _, _, sessions, _ = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    fail_reached_cleanup = threading.Event()
+    allow_cleanup = threading.Event()
+    orig_inv_gen = runtime._invalidate_runtime_caches_if_generation
+
+    def paused_inv_gen(expected_gen: int) -> bool:
+        fail_reached_cleanup.set()
+        assert allow_cleanup.wait(timeout=5.0)
+        return orig_inv_gen(expected_gen)
+
+    monkeypatch.setattr(runtime, "_invalidate_runtime_caches_if_generation", paused_inv_gen)
+    # Trigger fast-path ModelUnavailable for Caller A via wrong file size.
+    model_file.write_bytes(model_bytes[:-1])
+    caller_a_errors: list[BaseException] = []
+
+    def caller_a() -> None:
+        try:
+            query_embedder(directory)
+        except BaseException as exc:
+            caller_a_errors.append(exc)
+
+    try:
+        t_a = threading.Thread(target=caller_a)
+        t_a.start()
+        assert fail_reached_cleanup.wait(timeout=5.0)
+
+        # Restore healthy model and let Caller B succeed before Caller A cleans up.
+        model_file.write_bytes(model_bytes)
+        emb_b = query_embedder(directory)
+        assert runtime._runtime.cache_info().currsize == 1
+
+        # Release Caller A's delayed cleanup; generation fence must protect Caller B.
+        allow_cleanup.set()
+        t_a.join(timeout=5.0)
+        assert len(caller_a_errors) == 1
+        assert isinstance(caller_a_errors[0], model.ModelUnavailable)
+        assert runtime._runtime.cache_info().currsize == 1
+        assert query_embedder(directory) is emb_b
+        assert len(sessions) == 1
+    finally:
+        allow_cleanup.set()
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_external_invalidation_prevents_stale_republication(tmp_path, monkeypatch):
+    """External invalidate_runtime_caches() during in-flight init blocks stale cache/digest publish."""
+    import threading
+
+    directory, model_file, tok_file, _, _, _, sessions, tok_hook = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    in_tok_load = threading.Event()
+    resume_tok_load = threading.Event()
+
+    def pause_in_tok(_path: str) -> None:
+        in_tok_load.set()
+        assert resume_tok_load.wait(timeout=5.0)
+
+    tok_hook.append(pause_in_tok)
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def caller_a() -> None:
+        try:
+            results.append(query_embedder(directory))
+        except BaseException as exc:
+            errors.append(exc)
+
+    try:
+        t_a = threading.Thread(target=caller_a)
+        t_a.start()
+        assert in_tok_load.wait(timeout=5.0)
+
+        # External invalidation runs while Caller A is mid-initialization.
+        runtime.invalidate_runtime_caches()
+        resume_tok_load.set()
+        t_a.join(timeout=5.0)
+
+        assert errors == []
+        assert len(results) == 1
+        assert len(sessions) == 1
+        # Neither _runtime nor _pinned_digest may be repopulated after superseding invalidation.
+        assert runtime._runtime.cache_info().currsize == 0
+        assert model._pinned_digest.get(model_file.resolve(), model._identity(model_file.stat())) is None
+        assert model._pinned_digest.get(tok_file.resolve(), model._identity(tok_file.stat())) is None
+    finally:
+        resume_tok_load.set()
+        runtime.invalidate_runtime_caches()
+
+
+def test_staged_model_init_rejects_replacement_during_session_open(tmp_path, monkeypatch):
+    """Replacing model.onnx or swapping its symlink during InferenceSession open must refuse."""
+    directory, model_file, _, model_bytes, _, _, sessions, _ = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    alt = tmp_path / "alt-session-open.onnx"
+    alt.write_bytes(b"S" + model_bytes[1:])
+
+    real_import = runtime.importlib.import_module
+    replace_action: list[str] = ["atomic"]
+
+    def hooked_import(name: str):
+        mod = real_import(name)
+        if name != "onnxruntime":
+            return mod
+
+        orig_session = mod.InferenceSession
+
+        class _HookedOrt:
+            SessionOptions = mod.SessionOptions
+
+            @staticmethod
+            def InferenceSession(path, sess_options, providers):
+                sess = orig_session(path, sess_options, providers)
+                if replace_action and replace_action[0] == "atomic":
+                    os.replace(alt, model_file)
+                elif replace_action and replace_action[0] == "symlink":
+                    tmp_link = tmp_path / "swap-session-link"
+                    tmp_link.symlink_to(tmp_path / "real-session-b.onnx")
+                    os.replace(tmp_link, model_file)
+                return sess
+
+        return _HookedOrt
+
+    monkeypatch.setattr(runtime.importlib, "import_module", hooked_import)
+    try:
+        # 1. Atomic file replacement during InferenceSession construction.
+        with pytest.raises(model.ModelUnavailable, match="changed during loading"):
+            query_embedder(directory)
+        assert runtime._runtime.cache_info().currsize == 0
+        assert model._pinned_digest.get(model_file.resolve(), model._identity(model_file.stat())) is None
+
+        # 2. Symlink identity swap during InferenceSession construction.
+        model_file.unlink()
+        real_a = tmp_path / "real-session-a.onnx"
+        real_b = tmp_path / "real-session-b.onnx"
+        real_a.write_bytes(model_bytes)
+        real_b.write_bytes(model_bytes)
+        model_file.symlink_to(real_a)
+        replace_action[0] = "symlink"
+        with pytest.raises(model.ModelUnavailable, match="path identity changed"):
+            query_embedder(directory)
+        assert runtime._runtime.cache_info().currsize == 0
+        assert model._pinned_digest.get(real_a.resolve(), model._identity(real_a.stat())) is None
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
 def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_parity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1801,4 +2006,41 @@ def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_p
     assert yielded_shas == expected_non_empty
     assert {empty_sha, empty_sha_2}.issubset(cache2.empty_docs)
     assert oversized_sha not in cache2.scope_by_sha
+
+    # 6. Scan-aware admission prevents LRU thrashing on repeated oversized multi-batch scans
+    # while still evicting stale entries when shifting to a smaller scope (<= cap).
+    normal_shas = sorted(s for s, _ in doc_specs)  # 6 docs (~6.2 KiB each), cap 20 KiB fits 3
+    ref_normal = idx2.dense_pages(set(normal_shas), set(), q, k=10)
+    semantic.clear_semantic_index_caches()
+    monkeypatch.setattr(semantic, "SQLITE_STREAM_BATCH_DOCS", 2)
+    put_calls = 0
+    orig_put = semantic._MatrixCache.put_sqlite_doc
+
+    def counted_put(self_c, sha_k, doc_v, *, max_bytes, allow_evict=True):
+        nonlocal put_calls
+        put_calls += 1
+        return orig_put(self_c, sha_k, doc_v, max_bytes=max_bytes, allow_evict=allow_evict)
+
+    monkeypatch.setattr(semantic._MatrixCache, "put_sqlite_doc", counted_put)
+    # Scan 1 fills the 3-doc prefix; Scan 2 must hit those 3 cached docs (3/6 = 50%, not 0%).
+    assert idx2.dense_pages(set(normal_shas), set(), q, k=10) == ref_normal
+    assert put_calls == 6
+    put_calls = 0
+    assert idx2.dense_pages(set(normal_shas), set(), q, k=10) == ref_normal
+    assert put_calls == 3  # 3 prefix hits, 3 tail reloads (no thrashing)
+    cache3 = semantic._matrix_cache(gen, idx2.generation_stat)
+    assert set(cache3.scope_by_sha.keys()) == set(normal_shas[:3])
+
+    # Shifting to a small 2-doc tail scope (<= cap) evicts old prefix docs cleanly from both maps.
+    tail_scope = set(normal_shas[-2:])
+    put_calls = 0
+    idx2.dense_pages(tail_scope, set(), q, k=5)
+    assert put_calls == 2
+    assert tail_scope.issubset(cache3.scope_by_sha.keys())
+    assert (cache3.loaded - cache3.empty_docs) == set(cache3.scope_by_sha.keys())
+    assert cache3.sqlite_bytes <= 20 * 1024
+    # Repeat query on the small tail scope hits 100% cache with zero SQLite reads.
+    put_calls = 0
+    idx2.dense_pages(tail_scope, set(), q, k=5)
+    assert put_calls == 0
     semantic.clear_semantic_index_caches()

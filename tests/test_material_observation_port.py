@@ -885,3 +885,62 @@ def test_parallel_route_proofs_multifile_mid_route_failure_preserves_sequential_
         rel.endswith("lecture-02.pdf") and val is None
         for (_, rel), val in obs_partial._paths.items()
     )
+
+
+def test_parallel_route_proofs_failure_leaves_observation_maps_identical_to_sequential(
+    tmp_path, monkeypatch
+):
+    """When an earlier route fails hashing, later routes must not leak directory observations."""
+    from conftest import build_mini_repo
+    from repo_builders import _sliced_route, _sliced_unit, write_minimal_pdf
+
+    from learning_os.derive.material_synthesis import _rich_routes
+    from learning_os.store import material_observations as mo
+
+    root = build_mini_repo(tmp_path)
+    mat_a = root.parent / "materials" / "source-demo-book" / "dir-a"
+    mat_b = root.parent / "materials" / "source-demo-book" / "dir-b"
+    mat_a.mkdir(parents=True, exist_ok=True)
+    mat_b.mkdir(parents=True, exist_ok=True)
+    write_minimal_pdf(mat_a / "a.pdf", ["Route A file."])
+    write_minimal_pdf(mat_b / "b.pdf", ["Route B file."])
+    routes = [
+        _sliced_route("route-1-a", "dir-a/a.pdf", scope="current"),
+        _sliced_route("route-2-b", "dir-b/b.pdf", scope="supplementary"),
+    ]
+    _sliced_unit(root, routes)
+    repo = load_repo(root)
+    rich_routes = sorted(_rich_routes(repo, "unit-demo-l01"), key=lambda row: str(row["id"]))
+
+    monkeypatch.setattr(mo, "MIN_PARALLEL_HASH_BYTES", 1)
+    real_detached = mo._hash_file_detached
+
+    def fail_route_a(r, rel, phys, inst, pdf_only):
+        if rel.endswith("dir-a/a.pdf"):
+            raise mo.MaterialPathError("unreadable", "route-a-unreadable")
+        return real_detached(r, rel, phys, inst, pdf_only)
+
+    monkeypatch.setattr(mo, "_hash_file_detached", fail_route_a)
+
+    obs_scalar = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="route-a-unreadable"):
+        for r in rich_routes:
+            obs_scalar.route_files(repo, r)
+
+    obs_seq = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="route-a-unreadable"):
+        obs_seq.route_checksums(repo, rich_routes, max_workers=1)
+
+    obs_par = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="route-a-unreadable"):
+        obs_par.route_checksums(repo, rich_routes, max_workers=2)
+
+    # Exact observation-map equivalence: Route B's dir-b must not appear in _directories!
+    assert mat_b.resolve() not in obs_par._directories
+    assert obs_par._directories == obs_seq._directories == obs_scalar._directories
+    assert obs_par._paths == obs_seq._paths == obs_scalar._paths
+    assert obs_par._negative == obs_seq._negative == obs_scalar._negative
+    assert obs_par._byte_digests == obs_seq._byte_digests == obs_scalar._byte_digests
+    assert obs_par._changed == obs_seq._changed == obs_scalar._changed
+    assert obs_par.byte_hashes == obs_seq.byte_hashes == obs_scalar.byte_hashes == 0
+    assert obs_par.bytes_hashed == obs_seq.bytes_hashed == obs_scalar.bytes_hashed == 0

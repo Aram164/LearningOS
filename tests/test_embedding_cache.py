@@ -1539,3 +1539,83 @@ def test_onnx_e5_concurrent_bulk_embed_preserves_bytes_duplicates_partial_cache_
     )
     with pytest.raises(runtime.RuntimeUnavailable, match="group-1-boom"):
         e_err.embed(err_texts, max_len=320)
+
+
+def test_onnx_e5_concurrent_bulk_embed_inverted_scheduling_preserves_sequential_first_error(
+    monkeypatch,
+):
+    """Even when a later group completes and fails before group 0 starts, group 0's error must win."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor as RealPool
+
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    embedder = object.__new__(runtime.OnnxE5Embedder)
+    embedder.numpy = np
+    embedder._truncation_lock = threading.Lock()
+    embedder._threads = 2
+    embedder._max_bulk_workers = 4
+    embedder.input_types = {"input_ids": "tensor(int64)", "attention_mask": "tensor(int64)"}
+    embedder.output = "last_hidden_state"
+
+    class _Item:
+        def __init__(self, ids: list[int], mask: list[int]) -> None:
+            self.ids = ids
+            self.attention_mask = mask
+
+    class _Tok:
+        def enable_truncation(self, _limit: int, direction: str = "right") -> None:
+            pass
+
+        def encode_batch(self, texts):
+            return [_Item([i + 1] * 300, [1] * 300) for i, _ in enumerate(texts)]
+
+    # 8 groups of 6 rows (indices 0..47):
+    # group 0 starts at row 0 (tok 1), group 2 starts at row 12 (tok 13), groups 3..7 start at 18..42.
+    group2_failed = threading.Event()
+    executed_groups: list[int] = []
+    exec_lock = threading.Lock()
+
+    class _Session:
+        def run(self, _outputs, inputs):
+            first_tok = int(inputs["input_ids"][0, 0])
+            g_idx = (first_tok - 1) // 6
+            with exec_lock:
+                executed_groups.append(g_idx)
+            if g_idx == 2:
+                raise ValueError("group-2-fast-boom")
+            if g_idx == 0:
+                raise ValueError("group-0-first-boom")
+            hidden = inputs["input_ids"][:, :, None].astype(np.float32) * np.ones(
+                (1, 1, cache_mod.model.DIM), dtype=np.float32
+            )
+            return [hidden]
+
+    class _InvertedPool(RealPool):
+        """Force group 2 to fail before group 0 or groups 3..7 even enter _run_one."""
+
+        def submit(self, fn, *args, **kwargs):
+            group_idx = args[0]
+
+            def wrapped(*w_args, **w_kwargs):
+                if group_idx == 0 or group_idx >= 3:
+                    assert group2_failed.wait(timeout=5.0)
+                try:
+                    return fn(*w_args, **w_kwargs)
+                finally:
+                    if group_idx == 2:
+                        group2_failed.set()
+
+            return super().submit(wrapped, *args, **kwargs)
+
+    embedder.tokenizer = _Tok()
+    embedder.session = _Session()
+    monkeypatch.setattr(runtime, "ThreadPoolExecutor", _InvertedPool)
+
+    texts = [f"row-{i:02d}" for i in range(48)]
+    with pytest.raises(runtime.RuntimeUnavailable, match="group-0-first-boom"):
+        embedder.embed(texts, max_len=320)
+    # Group 0 MUST have executed despite group 2 failing before group 0 entered _run_one,
+    # whereas groups 3..7 MUST be short-circuited without invoking session.run.
+    assert 0 in executed_groups
+    assert 2 in executed_groups
+    assert all(g < 3 for g in executed_groups)
