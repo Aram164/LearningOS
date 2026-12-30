@@ -1510,6 +1510,25 @@ def _staged_model_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, si
     return directory, model_file, tok_file, model_bytes, tok_bytes, events, created_sessions, tok_hook
 
 
+def test_query_embedder_respects_replaced_digest_for_large_model(tmp_path, monkeypatch):
+    directory, model_file, _, _, _, events, sessions, _ = _staged_model_fixture(tmp_path, monkeypatch)
+    calls = []
+
+    def reject(path, key):
+        calls.append(path)
+        return "0" * 64
+
+    monkeypatch.setattr(model, "_digest", reject)
+    try:
+        with pytest.raises(model.ModelUnavailable, match="SHA-256 does not match"):
+            query_embedder(directory)
+        assert calls == [model_file.resolve()]
+        assert not events and not sessions
+        assert runtime._runtime.cache_info().currsize == 0
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
 def test_staged_model_init_cold_and_retained_cache_and_nocache(tmp_path, monkeypatch):
     directory, _, _, _, _, events, sessions, _ = _staged_model_fixture(tmp_path, monkeypatch)
     try:

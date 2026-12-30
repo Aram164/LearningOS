@@ -988,6 +988,7 @@ class StudyBroker:
         stage_root: Path | None = None,
         observations_path: str | None = None,
         python_executable: Path | None = None,
+        execution_root: Path | None = None,
         runner: Runner | None = None,
         core_timeout_s: float = DEFAULT_CORE_TIMEOUT_S,
         lock_wait_s: float = DEFAULT_LOCK_WAIT_S,
@@ -1024,6 +1025,14 @@ class StudyBroker:
         if core_timeout_s <= 0:
             raise ValueError(f"core_timeout_s must be positive, got {core_timeout_s!r}")
         self.core_root = Path(os.path.realpath(Path(core_root).resolve()))
+        # Only the trusted host can bind a separate Keeper executable. Requests,
+        # delegation, staging and the study fence remain bound to the data root.
+        # Study workers and hooks require a single checkout.
+        self.execution_root = self.core_root if execution_root is None else execution_root.resolve()
+        if self.execution_root != self.core_root and profile != "keeper":
+            raise ValueError("separate execution root requires the keeper profile")
+        if execution_root is not None and not (self.execution_root / "tools" / "learning_os").is_dir():
+            raise RuntimeError(f"study broker: expected package directory missing under {self.execution_root}")
         self.session_id = session_id
         self.scratch_dir = (
             Path(os.path.realpath(Path(scratch_dir).resolve()))
@@ -1047,7 +1056,7 @@ class StudyBroker:
         if python_executable is not None:
             self.python_executable = Path(python_executable)
         else:
-            venv_py = self.core_root / ".venv" / "bin" / "python"
+            venv_py = self.execution_root / ".venv" / "bin" / "python"
             self.python_executable = venv_py if venv_py.is_file() else Path(sys.executable)
         self.core_timeout_s = float(core_timeout_s)
         if lock_wait_s <= 0:
@@ -1073,14 +1082,15 @@ class StudyBroker:
             self._watchdog_wake,
             self._cancelled_event,
         )
+        self._generation_lock = threading.Lock()
         self._code_generation: str | None = (
-            code_tree_generation(self.core_root)
-            if (self.core_root / "tools" / "learning_os").is_dir()
+            code_tree_generation(self.execution_root)
+            if (self.execution_root / "tools" / "learning_os").is_dir()
             else None
         )
         self._code_generation_invalidated = False
         if self._custom_runner is None:
-            _verify_python_learning_os_origin(self.python_executable, self.core_root)
+            _verify_python_learning_os_origin(self.python_executable, self.execution_root)
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
 
@@ -1240,15 +1250,19 @@ class StudyBroker:
         coherently terminate every worker lane and latch worker bypass for the
         remainder of this broker instance so mixed code generations cannot arise.
         """
-        if self._code_generation_invalidated:
-            return False
-        if self._code_generation is None:
-            return True
-        if code_tree_generation(self.core_root) != self._code_generation:
+        # Concurrent tree walks contend on hundreds of stat calls. Serialize
+        # only the scan and latch, never lane execution or worker shutdown.
+        # Every admission and dispatch still gets its own fresh observation.
+        with self._generation_lock:
+            if self._code_generation_invalidated:
+                return False
+            if self._code_generation is None:
+                return True
+            if code_tree_generation(self.execution_root) == self._code_generation:
+                return True
             self._code_generation_invalidated = True
-            self._terminate_all_workers()
-            return False
-        return True
+        self._terminate_all_workers()
+        return False
 
     def _worker_lane_for(self, target_cmd: str, ns: argparse.Namespace) -> str | None:
         """Return ``'meta'``, ``'ml'``, or ``None`` (fresh isolated subprocess)."""
@@ -1335,7 +1349,7 @@ class StudyBroker:
                 # before every worker spawn or respawn (zero .pth execution).
                 try:
                     audited = _audit_python_site_packages_and_origin(
-                        self.python_executable, self.core_root
+                        self.python_executable, self.execution_root
                     )
                 except RuntimeError as exc:
                     return _refuse(str(exc))
@@ -1556,7 +1570,7 @@ class StudyBroker:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id
         env["LOS_BROKER_PROFILE"] = self.profile
-        env[EXPECTED_CORE_ROOT_ENV] = str(self.core_root)
+        env[EXPECTED_CORE_ROOT_ENV] = str(self.execution_root)
         env[STUDY_FENCE_CORE_ENV] = str(self.core_root)
         if self.scratch_dir is not None:
             env[STUDY_FENCE_SCRATCH_ENV] = str(self.scratch_dir)
@@ -1583,11 +1597,13 @@ class StudyBroker:
             return [str(self.python_executable), "-I", "-m", target, *argv], extra_env
         try:
             audited = _audit_python_site_packages_and_origin(
-                self.python_executable, self.core_root
+                self.python_executable, self.execution_root
             )
         except RuntimeError as exc:
             return _refuse(str(exc))
         if audited is None:
+            if self.profile == "keeper" or self._code_generation is not None:
+                return _refuse("study broker: expected package directory missing before dispatch")
             if mode == "script":
                 return [str(self.python_executable), "-I", target, *argv], extra_env
             return [str(self.python_executable), "-I", "-m", target, *argv], extra_env
@@ -1882,7 +1898,7 @@ class StudyBroker:
                             extra_env=manifest_env or None,
                         )
                     return self._run_core(
-                        self.core_root / "tools" / "los.py",
+                        self.execution_root / "tools" / "los.py",
                         rewritten,
                         cwd=cwd,
                         stdin_data=raw_env,
@@ -1947,7 +1963,7 @@ class StudyBroker:
                             str(host_report),
                         )
                     res = self._run_core(
-                        self.core_root / "tools" / "los.py",
+                        self.execution_root / "tools" / "los.py",
                         rewritten,
                         cwd=cwd,
                         stdin_data=child_stdin,
@@ -2015,14 +2031,14 @@ class StudyBroker:
 
         if target_cmd == "capabilities":
             return self._run_core(
-                self.core_root / "tools" / "los.py",
+                self.execution_root / "tools" / "los.py",
                 rewritten,
                 cwd=cwd,
                 stdin_data=None,
                 catalogue=True,
             )
         return self._run_core(
-            self.core_root / "tools" / "los.py",
+            self.execution_root / "tools" / "los.py",
             rewritten,
             cwd=cwd,
             stdin_data=child_stdin,
@@ -2230,7 +2246,7 @@ class StudyBroker:
             return self._run_keeper("seal", argv, cwd=cwd, stdin_data=stdin_data,
                                     extra_env=extra_env)
         return self._run_core(
-            self.core_root / "tools" / "seal_envelope.py",
+            self.execution_root / "tools" / "seal_envelope.py",
             argv,
             cwd=cwd,
             stdin_data=stdin_data,

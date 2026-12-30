@@ -10,6 +10,7 @@ from repo_builders import run_los
 
 from learning_os.store.contracts.gateway import intent_sha256
 
+EXECUTION_ROOT = Path(__file__).resolve().parents[1]
 OLD = {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"}
 REGISTRY = "registry-concept-relations"
 
@@ -182,7 +183,10 @@ def change_as(root, channel, operations, key):
 
         from learning_os.adapters.study_broker import StudyBroker
 
-        broker = StudyBroker(root, "00000000-0000-4000-8000-000000000029", profile="keeper")
+        broker = StudyBroker(
+            root, "00000000-0000-4000-8000-000000000029",
+            profile="keeper", execution_root=EXECUTION_ROOT,
+        )
         result = broker.handle_request({
             "tool": "los",
             "argv": ["capability", envelope["capability"], "--payload-file", "-"],
@@ -277,10 +281,14 @@ def test_keeper_broker_seals_and_submits_only_relations(mini_repo, tmp_path):
     from learning_os.adapters.study_broker import StudyBroker
 
     _delegate(mini_repo, max_operations=1)
+    assert not (mini_repo / "tools/learning_os").exists()
     broker = StudyBroker(
         mini_repo, "00000000-0000-4000-8000-000000000030",
-        profile="keeper", scratch_dir=tmp_path,
+        profile="keeper", scratch_dir=tmp_path, execution_root=EXECUTION_ROOT,
     )
+    env = broker._child_env()
+    assert env["LOS_EXPECTED_CORE_ROOT"] == str(EXECUTION_ROOT)
+    assert env["LOS_STUDY_FENCE_CORE"] == str(mini_repo.resolve())
     cited = _cited(mini_repo)
     payload = json.dumps({"change": {"operations": [{"action": "add", "new": cited}]}})
     command = ["--capability", "concept.relations.change", "--payload", payload, "--key", "keeper-reviewed"]
@@ -294,6 +302,8 @@ def test_keeper_broker_seals_and_submits_only_relations(mini_repo, tmp_path):
     receipts = mini_repo / "operations/transactions"
     original = registry.read_bytes()
     before = {path.name for path in receipts.glob("transaction-*.yaml")}
+    wrong_root = seal([*command, "--root", str(EXECUTION_ROOT)])
+    assert wrong_root.exit_code == 2 and "--root must match" in wrong_root.stderr
     assert seal([*command, "--channel", "operator"]).exit_code == 2
     assert seal(["--capability", "capture.create", "--payload", "{}", "--key", "ordinary"]).exit_code == 2
     above_cap = change_as(
@@ -324,6 +334,25 @@ def test_keeper_broker_seals_and_submits_only_relations(mini_repo, tmp_path):
     assert receipt["metadata"]["delegation_sha256"] == file_sha256(mini_repo / DELEGATION)
     assert {**cited, "origin": "pilot"} in _relations(mini_repo)
     assert len({path.name for path in receipts.glob("transaction-*.yaml")} - before) == 1
+
+
+def test_keeper_broker_rejects_wrong_execution_root(mini_repo, tmp_path):
+    from learning_os.adapters.study_broker import StudyBroker
+
+    wrong = tmp_path / "other-checkout"
+    session = "00000000-0000-4000-8000-000000000030"
+    python = EXECUTION_ROOT / ".venv/bin/python"
+    with pytest.raises(ValueError, match="requires the keeper profile"):
+        StudyBroker(mini_repo, session, profile="study", execution_root=wrong)
+    with pytest.raises(RuntimeError, match="package directory missing"):
+        StudyBroker(mini_repo, session, profile="keeper", execution_root=wrong, python_executable=python)
+
+    # A package-shaped directory still cannot stand in for the interpreter's actual package.
+    package = wrong / "tools/learning_os"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("raise AssertionError('must never import')\n")
+    with pytest.raises(RuntimeError, match="execution identity mismatch"):
+        StudyBroker(mini_repo, session, profile="keeper", execution_root=wrong, python_executable=python)
 
 
 def test_keeper_leaves_arams_decisions_alone(mini_repo):

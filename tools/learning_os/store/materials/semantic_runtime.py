@@ -444,8 +444,8 @@ def _staged_query_embedder(directory: Path) -> OnnxE5Embedder:
         resolved_dir = directory.resolve()
         model_path = (directory / MODEL_NAME).resolve()
         tok_path = (directory / TOKENIZER_NAME).resolve()
-        model_key = _semantic_model._stat_verified_artifact(model_path, _semantic_model.MODEL_SIZE)
-        tok_key = _semantic_model._stat_verified_artifact(tok_path, _semantic_model.TOKENIZER_SIZE)
+        model_key = _semantic_model.artifact_stat_key(model_path, _semantic_model.MODEL_SIZE)
+        tok_key = _semantic_model.artifact_stat_key(tok_path, _semantic_model.TOKENIZER_SIZE)
         cache_key: _RuntimeKey = (resolved_dir, model_key, tok_key)
 
         # Lock-free fast path for already-initialized warm callers.
@@ -475,10 +475,10 @@ def _staged_query_embedder(directory: Path) -> OnnxE5Embedder:
             try:
                 model_path = (directory / MODEL_NAME).resolve()
                 tok_path = (directory / TOKENIZER_NAME).resolve()
-                model_key = _semantic_model._stat_verified_artifact(
+                model_key = _semantic_model.artifact_stat_key(
                     model_path, _semantic_model.MODEL_SIZE
                 )
-                tok_key = _semantic_model._stat_verified_artifact(
+                tok_key = _semantic_model.artifact_stat_key(
                     tok_path, _semantic_model.TOKENIZER_SIZE
                 )
                 cache_key = (resolved_dir, model_key, tok_key)
@@ -514,12 +514,6 @@ def _staged_query_embedder(directory: Path) -> OnnxE5Embedder:
                     )
                     return _runtime(
                         resolved_dir, model_key, tok_key, expected_generation=init_gen
-                    )
-
-                if _semantic_model.MODEL_SIZE < _semantic_model._STAGED_MIN_BYTES:
-                    verified = verify_model_dir(directory)
-                    return _runtime(
-                        resolved_dir, verified[0], verified[1], expected_generation=init_gen
                     )
 
                 # 1. Fully verify tokenizer without prematurely pinning digests so an
@@ -623,7 +617,7 @@ def query_embedder(directory: Path) -> OnnxE5Embedder:
         use_staged = (
             verify_model_dir is _semantic_model.verify_model_dir
             and OnnxE5Embedder is _DEFAULT_ONNX_EMBEDDER
-            and _semantic_model._digest is _semantic_model._DEFAULT_DIGEST_FN
+            and _semantic_model.supports_staged_verification()
         )
         if use_staged:
             return _staged_query_embedder(directory)

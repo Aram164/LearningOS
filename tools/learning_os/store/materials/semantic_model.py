@@ -59,6 +59,15 @@ def _digest(path: Path, key: tuple[int, int, int, int, int]) -> str:
 _DEFAULT_DIGEST_FN = _digest
 
 
+def supports_staged_verification() -> bool:
+    """Only large models using the built-in digest can use the buffer fast path.
+
+    A substituted file verifier must see the artifact itself. Hashing an
+    anonymous buffer directly would silently bypass it.
+    """
+    return MODEL_SIZE >= _STAGED_MIN_BYTES and _digest is _DEFAULT_DIGEST_FN
+
+
 class _PinnedDigestCache:
     """Bounded thread-safe process-local cache of verified artifact SHA-256 digests."""
 
@@ -104,7 +113,8 @@ def clear_pinned_digest_cache() -> None:
     _pinned_digest.cache_clear()
 
 
-def _stat_verified_artifact(path: Path, size: int) -> tuple[int, int, int, int, int]:
+def artifact_stat_key(path: Path, size: int) -> tuple[int, int, int, int, int]:
+    """Check file type and size and return its identity, without verifying content."""
     try:
         st = path.stat()
     except OSError as exc:
@@ -116,7 +126,7 @@ def _stat_verified_artifact(path: Path, size: int) -> tuple[int, int, int, int, 
 
 def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[int, int, int, int, int]:
     try:
-        key = _stat_verified_artifact(path, size)
+        key = artifact_stat_key(path, size)
         bypass = full or os.environ.get("LOS_NO_CACHE") == "1"
         actual = _digest(path, key) if bypass else _pinned_digest(path, key)
         if _identity(path.stat()) != key:
@@ -138,7 +148,7 @@ def read_artifact_into_anonymous_buffer(
     short ``readinto`` and raises :class:`ModelUnavailable` instead of ``SIGBUS``.
     Caller MUST close an ``mmap.mmap`` return value in a ``finally`` block.
     """
-    key = _stat_verified_artifact(path, size)
+    key = artifact_stat_key(path, size)
     if size <= 0:
         buf: mmap.mmap | bytearray = bytearray()
     elif size >= _STAGED_MIN_BYTES:
