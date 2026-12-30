@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Mapping
 from typing import TypedDict, cast
 
@@ -17,6 +18,7 @@ from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.claim_epistemics import claim_status, inventory_freshness
 from learning_os.derive.concept_graph import Neighbourhood, neighbourhood, seeds_in_text
+from learning_os.derive.retention import comparable_notes
 from learning_os.domain.failures import NotFound, OutOfScope, WriteRefused
 from learning_os.domain.note_claims import claim_anchors, note_claims
 from learning_os.domain.snapshot import Repo
@@ -325,8 +327,15 @@ def _qualified_observation(row: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-def _contradictions(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]]:
-    """Every cross-note contradicts reference, with R2's digest applicability (F01)."""
+def _contradictions(
+    repo: Repo, eligible: set[str] | None = None,
+) -> dict[tuple[str, str], list[dict[str, object]]]:
+    """Every cross-note contradicts reference, with R2's digest applicability (F01).
+
+    A reference from a note that is no longer current (deprecated or superseded)
+    is history even when its digest still matches: its ``status`` becomes
+    ``historical`` instead of ``current`` so it never reads as a current conflict.
+    """
     found: dict[tuple[str, str], list[dict[str, object]]] = {}
     for note_id, note in sorted(repo.notes.items()):
         refs = note.meta.get("claim_refs")
@@ -338,16 +347,108 @@ def _contradictions(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]
             target_note, target_claim = ref.get("note_id"), ref.get("claim_id")
             if not isinstance(target_note, str) or not isinstance(target_claim, str):
                 continue
-            row = {**ref, "referring_note_id": note_id, "status": ref_status(repo, ref)["status"]}
+            status = ref_status(repo, ref)["status"]
+            if status == "current" and eligible is not None and note_id not in eligible:
+                status = "historical"
+            row = {**ref, "referring_note_id": note_id, "status": status}
             found.setdefault((target_note, target_claim), []).append(row)
     return found
+
+
+def _note_lifecycle(repo: Repo) -> tuple[set[str], set[str], set[str]]:
+    """``(eligible, deprecated, retired)`` note ids at this snapshot.
+
+    ``eligible`` is the canonical-note policy (``comparable_notes``): not
+    deprecated, not named in another active note's ``supersedes``, not a
+    practice note. The two excluded sets exist only to attribute exclusions.
+    """
+    retired: set[str] = set()
+    for note in repo.notes.values():
+        if note.meta.get("state") == "deprecated":
+            continue
+        for nid in note.meta.get("supersedes") or []:
+            if isinstance(nid, str):
+                retired.add(nid)
+    deprecated = {nid for nid, note in repo.notes.items() if note.meta.get("state") == "deprecated"}
+    eligible = {note.id for note in comparable_notes(repo)}
+    return eligible, deprecated, retired
+
+
+def _superseded_claims(repo: Repo) -> set[tuple[str, str]]:
+    """``(note_id, claim_id)`` pairs that another note's claim pins by ``supersedes_claim``.
+
+    The pin must match the superseded claim's current ``claim_sha256``; a stale
+    pin (the claim changed afterwards) no longer applies, mirroring how
+    ``claim_refs`` digest applicability is read.
+    """
+    pinned: set[tuple[str, str]] = set()
+    for note in repo.notes.values():
+        for claim in note_claims(note.meta):
+            pin = claim.get("supersedes_claim")
+            if not isinstance(pin, Mapping):
+                continue
+            target_note, target_claim = pin.get("note_id"), pin.get("claim_id")
+            if not isinstance(target_note, str) or not isinstance(target_claim, str):
+                continue
+            target = repo.notes.get(target_note)
+            if target is None:
+                continue
+            for old in note_claims(target.meta):
+                if (old.get("claim_id") == target_claim
+                        and old.get("claim_sha256") == pin.get("claim_sha256")):
+                    pinned.add((target_note, target_claim))
+                    break
+    return pinned
+
+
+#: Ranking fields of one claim with their weights. Headline fields dominate;
+#: a qualification-only match is a real but weaker signal (never stronger than
+#: a headline match covering the same fraction of query terms).
+_CLAIM_FIELD_WEIGHTS: tuple[tuple[str, float], ...] = (
+    ("statement", 1.0), ("title", 0.75), ("conditions", 0.5), ("limitations", 0.5),
+)
+
+
+def _claim_field_text(claim: Mapping[str, object], title: str) -> dict[str, str]:
+    """The claim text each ranking field reads (values only, never keys or digests)."""
+    conditions = claim.get("conditions")
+    parts: list[str] = []
+    if isinstance(conditions, Mapping):
+        for key in sorted(conditions):
+            value = conditions.get(key)
+            if isinstance(value, str):
+                parts.append(value)
+            elif isinstance(value, list):
+                parts.extend(str(item) for item in value if isinstance(item, str))
+    return {
+        "statement": str(claim.get("statement") or ""),
+        "title": title,
+        "conditions": " ".join(parts),
+        "limitations": str(claim.get("limitations") or ""),
+    }
+
+
+def _claim_match(terms: set[str], claim: Mapping[str, object], title: str) -> tuple[float, list[str]]:
+    """Field-aware relevance and the fields that matched (headline over qualification)."""
+    fields = _claim_field_text(claim, title)
+    matched: list[str] = []
+    best = 0.0
+    for name, weight in _CLAIM_FIELD_WEIGHTS:
+        overlap = _overlap(terms, fields[name])
+        if overlap:
+            matched.append(name)
+            best = max(best, weight * overlap)
+    return best, matched
 
 
 def _claims(
     repo: Repo, terms: set[str], workspace: str | None, qualified: bool = False,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
-    ranked: list[tuple[float, str, str, str, list[str], Mapping[str, object]]] = []
+    eligible, deprecated, retired = _note_lifecycle(repo)
+    superseded = _superseded_claims(repo)
+    ranked: list[tuple[float, str, str, str, list[str], list[str], Mapping[str, object]]] = []
     uncontexted = 0
+    excluded = {"deprecated_notes": 0, "superseded_notes": 0, "superseded_claims": 0}
     for note_id, note in sorted(repo.notes.items()):
         claims = note_claims(note.meta)
         if not claims:
@@ -356,20 +457,29 @@ def _claims(
         contexts = [item for item in raw_contexts if isinstance(item, str)] if isinstance(raw_contexts, list) else []
         if not contexts:
             uncontexted += 1
-        if workspace is not None and workspace not in contexts:
-            continue
         title = str(note.meta.get("title") or note_id)
         for claim in claims:
             claim_id, statement = claim.get("claim_id"), claim.get("statement")
             if not isinstance(claim_id, str) or not isinstance(statement, str):
                 continue
-            score = _overlap(terms, f"{statement} {title}")
+            if note_id in deprecated:
+                excluded["deprecated_notes"] += 1
+                continue
+            if note_id in retired or note_id not in eligible:
+                excluded["superseded_notes"] += 1
+                continue
+            if (note_id, claim_id) in superseded:
+                excluded["superseded_claims"] += 1
+                continue
+            if workspace is not None and workspace not in contexts:
+                continue
+            score, matched_in = _claim_match(terms, claim, title)
             if score:
-                ranked.append((-score, claim_id, note_id, title, contexts, claim))
+                ranked.append((-score, claim_id, note_id, title, contexts, matched_in, claim))
     ranked.sort(key=lambda hit: hit[:3])
-    contradictions = _contradictions(repo) if ranked else {}
+    contradictions = _contradictions(repo, eligible) if ranked else {}
     items: list[dict[str, object]] = []
-    for _, claim_id, note_id, title, contexts, claim in ranked[:_LIMIT]:
+    for _, claim_id, note_id, title, contexts, matched_in, claim in ranked[:_LIMIT]:
         fresh = [inventory_freshness(repo, anchor) for anchor in claim_anchors(claim)]
         status = claim_status(repo.notes[note_id].meta, claim, freshness=fresh)
         refs = contradictions.get((note_id, claim_id), [])
@@ -380,6 +490,7 @@ def _claims(
             "claim_id": claim_id,
             **(_qualified_claim(claim) if qualified else
                _qualified(str(claim["statement"]), claim.get("conditions"), claim.get("limitations"))),
+            "matched_in": matched_in,
             "status": {key: status[key] for key in _CLAIM_STATUS_FIELDS},
             "conflicts": [ref for ref in refs if ref["status"] == "current"],
             "historical_conflicts": [ref for ref in refs if ref["status"] != "current"],
@@ -388,6 +499,7 @@ def _claims(
     return {
         "verification_basis": VERIFICATION_BASIS,
         "uncontexted_claim_notes": uncontexted,
+        "historical_excluded": excluded,
         "items": items,
     }, items
 

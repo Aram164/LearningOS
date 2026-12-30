@@ -193,6 +193,9 @@
             "uncontexted_claim_notes": {
               "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/uncontexted_claim_notes"
             },
+            "historical_excluded": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/historical_excluded"
+            },
             "items": {
               "type": "array",
               "maxItems": 8,
@@ -223,6 +226,9 @@
                   },
                   "claim_id": {
                     "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/claim_id"
+                  },
+                  "matched_in": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/matched_in"
                   },
                   "status": {
                     "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/status"

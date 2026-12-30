@@ -826,3 +826,128 @@ def test_page_guide_keeps_owner_boundaries(indexed_world, monkeypatch):
     assert bucket["retrieval_mode"] == "lexical-fallback"
     assert all(SRC in hit["source_ids"] for hit in bucket["items"])
     assert [g["rank"] for g in data["page_guide"]] == [h["rank"] for h in bucket["items"]]
+
+
+# ---------------------------------------------------------------------------
+# P1: lifecycle-aware claim eligibility and qualification-aware matching
+# ---------------------------------------------------------------------------
+
+
+def _nclaim(slug: str, statement: str, **fields: object) -> dict[str, object]:
+    return {"claim_id": f"claim-{slug}", "statement": statement,
+            "claim_sha256": _digest(slug), **fields}
+
+
+def _write_note(world: Path, note_id: str, *, claims: list[dict] | None = None,
+                **meta: object) -> None:
+    path = world / "knowledge/notes/mathematics" / f"{note_id}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document: dict[str, object] = {"id": note_id, "type": "note",
+                                  "title": f"Note {note_id}", **meta}
+    if claims is not None:
+        document["claims"] = claims
+    path.write_text("---\n" + yaml.safe_dump(document) + "---\n\n# " + note_id + "\n",
+                    encoding="utf-8")
+
+
+def _read_query(world: Path, query: str, *flags: str) -> dict:
+    answer = _ok(_los(world, "research-context", query, *flags, "--json"))
+    validate_contract(ROOT, "research-context.schema.json", answer)
+    return answer
+
+
+def test_claims_eligibility_excludes_deprecated_superseded_notes_and_superseded_claims(world):
+    _write_note(world, "note-life-deprecated", state="deprecated",
+                claims=[_nclaim("life-deprecated", "Expected value in a deprecated note.")])
+    _write_note(world, "note-life-retired",
+                claims=[_nclaim("life-retired", "Expected value in a retired note.")])
+    _write_note(world, "note-life-replacement", supersedes=["note-life-retired"],
+                claims=[_nclaim("life-replacement", "Expected value in the replacement note.")])
+    _write_note(world, "note-life-active", claims=[
+        _nclaim("life-current", "Expected value in the active note."),
+        _nclaim("life-older", "Expected value in the superseded claim."),
+    ])
+    _write_note(world, "note-life-superseder", claims=[
+        _nclaim("life-superseding", "Expected value in the superseding claim.",
+                supersedes_claim={"note_id": "note-life-active", "claim_id": "claim-life-older",
+                                  "claim_sha256": _digest("life-older")}),
+    ])
+
+    answer = _read(world)
+    bucket = answer["canonical_notes_and_claims"]
+    ids = {(item["note_id"], item["claim_id"]) for item in bucket["items"]}
+    assert ("note-life-deprecated", "claim-life-deprecated") not in ids
+    assert ("note-life-retired", "claim-life-retired") not in ids
+    assert ("note-life-active", "claim-life-older") not in ids
+    assert ("note-life-active", "claim-life-current") in ids
+    assert ("note-life-replacement", "claim-life-replacement") in ids
+    assert ("note-life-superseder", "claim-life-superseding") in ids
+    assert bucket["historical_excluded"] == {
+        "deprecated_notes": 1, "superseded_notes": 1, "superseded_claims": 1,
+    }
+    # History stays reachable through the explicit per-note read.
+    checked = _ok(_los(world, "claim-check", "--note", "note-life-deprecated", "--json"))
+    assert [row["claim_id"] for row in checked["claims"]] == ["claim-life-deprecated"]
+
+
+def test_a_stale_supersedes_claim_pin_does_not_hide_the_claim(world):
+    _write_note(world, "note-pin-target",
+                claims=[_nclaim("pin-target", "Expected value in the pinned note.")])
+    _write_note(world, "note-pin-writer", claims=[
+        _nclaim("pin-writer", "Expected value in the rewriting note.",
+                supersedes_claim={"note_id": "note-pin-target", "claim_id": "claim-pin-target",
+                                  "claim_sha256": _digest("not-the-pinned-digest")}),
+    ])
+    items = _read(world)["canonical_notes_and_claims"]["items"]
+    ids = {item["claim_id"] for item in items}
+    assert "claim-pin-target" in ids
+    assert _read(world)["canonical_notes_and_claims"]["historical_excluded"]["superseded_claims"] == 0
+
+
+def test_claim_matching_reads_assumptions_and_limitations_and_reports_matched_in(world):
+    _write_note(world, "note-qual-limit", claims=[
+        _nclaim("qual-limit", "Expected value has a bound.",
+                limitations="The inequality fails for heavy-tailed variables."),
+    ])
+    _write_note(world, "note-qual-assume", claims=[
+        _nclaim("qual-assume", "Expected value exists.",
+                conditions={"assumptions": ["finite second moment"]}),
+    ])
+    _write_note(world, "note-qual-headline", claims=[
+        _nclaim("qual-headline", "Heavy-tailed variables break expectation bounds."),
+    ])
+
+    by_limit = _read_query(world, "heavy-tailed variables")
+    items = by_limit["canonical_notes_and_claims"]["items"]
+    assert [item["claim_id"] for item in items] == ["claim-qual-headline", "claim-qual-limit"]
+    assert items[0]["matched_in"] == ["statement"]
+    assert items[1]["matched_in"] == ["limitations"]
+
+    by_assumption = _read_query(world, "finite second moment")
+    [assumed] = by_assumption["canonical_notes_and_claims"]["items"]
+    assert assumed["claim_id"] == "claim-qual-assume"
+    assert assumed["matched_in"] == ["conditions"]
+
+    by_statement = _read_query(world, "break expectation bounds")
+    [headline] = by_statement["canonical_notes_and_claims"]["items"]
+    assert headline["claim_id"] == "claim-qual-headline"
+    assert headline["matched_in"] == ["statement"]
+
+
+def test_contradiction_from_a_deprecated_note_is_historical_not_current(world):
+    _write_note(world, "note-health-target",
+                claims=[_nclaim("health-target", "Expected value is always finite.")])
+    _write_note(world, "note-health-deprecated", state="deprecated",
+                claims=[_nclaim("health-old", "Expected value can diverge.")],
+                claim_refs=[{
+                    "note_id": "note-health-target", "claim_id": "claim-health-target",
+                    "source_note_revision": 0, "claim_sha256": _digest("health-target"),
+                    "relation": "contradicts",
+                }])
+    items = _read(world)["canonical_notes_and_claims"]["items"]
+    target = next(item for item in items if item["claim_id"] == "claim-health-target")
+    assert target["conflicts"] == []
+    assert [(row["referring_note_id"], row["status"])
+            for row in target["historical_conflicts"]] == [("note-health-deprecated", "historical")]
+
+

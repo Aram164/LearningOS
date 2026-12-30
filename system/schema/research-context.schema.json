@@ -435,6 +435,30 @@
           "type": "integer",
           "minimum": 0
         },
+        "historical_excluded": {
+          "description": "claims left out of current retrieval by record lifecycle: a deprecated note, a note superseded by an active note, or a claim another claim's pinned supersedes_claim supersedes",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deprecated_notes",
+            "superseded_notes",
+            "superseded_claims"
+          ],
+          "properties": {
+            "deprecated_notes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "superseded_notes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "superseded_claims": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "items": {
           "type": "array",
           "items": {
@@ -469,6 +493,19 @@
               },
               "claim_id": {
                 "type": "string"
+              },
+              "matched_in": {
+                "description": "ranking fields whose text matched a query term: headline fields first (statement, title), qualification fields after (conditions, limitations)",
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "statement",
+                    "title",
+                    "conditions",
+                    "limitations"
+                  ]
+                },
+                "uniqueItems": true
               },
               "statement": {
                 "type": "string",
@@ -545,7 +582,8 @@
                         "status": {
                           "enum": [
                             "changed",
-                            "missing"
+                            "missing",
+                            "historical"
                           ]
                         }
                       }
@@ -844,7 +882,8 @@
           "enum": [
             "current",
             "changed",
-            "missing"
+            "missing",
+            "historical"
           ]
         }
       }
