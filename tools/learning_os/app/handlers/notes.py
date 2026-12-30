@@ -1255,25 +1255,50 @@ def _match_verified(items, terms):
     matches = []
     for note_id, title, relpath, raw, meta in items:
         text = raw.decode("utf-8")
-        found = [term.search(_note_match_text(meta, text)) for term in terms]
-        if not all(found):
+        haystack = _note_match_text(meta, text)
+        if not all(term.search(haystack) for term in terms):
             continue
         front = FRONTMATTER_RE.match(text)
-        blanked = (_blank_frontmatter_keys(text[:front.end()])
-                   + text[front.end():]) if front else text
-        positions = sorted({match.start() for term in terms
-                            if (match := term.search(blanked)) is not None})
+        boundary = front.end() if front else 0
+        body = text[boundary:]
+        regions = {
+            "metadata": "\n".join(flatten_search_values(
+                {k: v for k, v in meta.items() if k not in {"claims", "claim_refs"}})),
+            "claims": "\n".join(flatten_search_values(
+                {k: v for k, v in meta.items() if k in {"claims", "claim_refs"}})),
+            "prose": body,
+        }
+        kinds = [kind for kind, values in regions.items() if any(term.search(values) for term in terms)]
+        # A decoded YAML scalar need not occur literally in the source.
+        # Never assign it a guessed line or present a key as prose.
+        blanked = _blank_frontmatter_keys(text[:boundary])
+        locations = set()
+        for term in terms:
+            if (hit := term.search(body)) is not None:
+                locations.add(boundary + hit.start())
+            if (any(term.search(regions[key]) for key in ("metadata", "claims"))
+                    and (hit := term.search(blanked)) is not None):
+                locations.add(hit.start())
         snippets = []
-        for position in positions[:8]:
+        lines = set()
+        for position in sorted(locations, key=lambda pos: (pos < boundary, pos)):
+            line = text.count("\n", 0, position) + 1
+            if line in lines:
+                continue
+            lines.add(line)
             start = max(text.rfind("\n", 0, position) + 1, position - 100)
             end = text.find("\n", position)
             end = min(end if end >= 0 else len(text), position + 180)
-            snippets.append({"line": text.count("\n", 0, position) + 1,
-                             "text": text[start:end]})
+            snippets.append({"line": line, "text": text[start:end],
+                             "region": "frontmatter" if position < boundary else "prose"})
+            if len(snippets) == 8:
+                break
+        snippets.sort(key=lambda row: row["line"])
         matches.append({"id": note_id, "type": "note", "title": title,
                         "path": relpath,
                         "content_sha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
-                        "snippets": snippets})
+                        "match_kind": kinds[0] if len(kinds) == 1 else "mixed",
+                        "matched_in": kinds, "snippets": snippets})
     return matches
 
 

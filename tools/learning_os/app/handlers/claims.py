@@ -33,7 +33,9 @@ from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.claim_epistemics import (
     AnchorStatus,
+    ClaimLifecycle,
     check_anchor_live,
+    claim_lifecycle,
     claim_status,
     iso_utc,
 )
@@ -133,7 +135,7 @@ def _anchor_rows(statuses: Sequence[AnchorStatus],
     return rows
 
 
-def _check_note(repo: Repo, note: Note) -> list[dict[str, object]]:
+def _check_note(repo: Repo, note: Note, life: ClaimLifecycle) -> list[dict[str, object]]:
     rows = []
     for claim in claim_rules.note_claims(note.meta):
         anchors = claim_rules.claim_anchors(claim)
@@ -144,6 +146,9 @@ def _check_note(repo: Repo, note: Note) -> list[dict[str, object]]:
             "claim_sha256": claim.get("claim_sha256"),
             "evidence_digests": claim_rules.evidence_digests(claim),
             "statement": claim.get("statement"),
+            "conditions": claim.get("conditions") or {},
+            "limitations": claim.get("limitations") or "",
+            "lifecycle": life.status((note.id, str(claim.get("claim_id")))),
             "status": claim_status(note.meta, claim, statuses),
             "anchors": _anchor_rows(statuses, anchors),
             "related_claims": _related(repo, note.id, claim),
@@ -322,7 +327,7 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
             raise NotFound("note", note_id, tuple(sorted(repo.notes))[:50],
                            site="claim.check.unknown-note")
         scoped_note_ids = [note_id]
-        claims = _check_note(repo, note)
+        claims = _check_note(repo, note, claim_lifecycle(repo))
         refs = [ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                 if isinstance(ref, Mapping)]
     elif scope == "workspace":
@@ -330,11 +335,12 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
         if workspace_id not in repo.workspaces:
             raise NotFound("workspace", workspace_id, tuple(sorted(repo.workspaces))[:50],
                            site="claim.check.unknown-workspace")
+        life = claim_lifecycle(repo)
         for note_id in sorted(repo.notes):
             note = repo.notes[note_id]
             if workspace_id in (note.meta.get("contexts") or []):
                 scoped_note_ids.append(note_id)
-                claims.extend(_check_note(repo, note))
+                claims.extend(_check_note(repo, note, life))
                 refs.extend(ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                             if isinstance(ref, Mapping))
     else:

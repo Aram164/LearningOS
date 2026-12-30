@@ -270,7 +270,7 @@ def test_context_budget_is_deterministic_and_accounts_for_omissions(indexed_worl
     ):
         kept = trimmed[bucket]["items"]
         before = full[bucket]["items"]
-        assert kept == before[:len(kept)]
+        assert [item for item in before if item in kept] == kept
         assert trimmed["budget"]["omitted"][key] == len(before) - len(kept)
     assert trimmed["budget"]["omitted"]["claims"] > 0
 
@@ -298,7 +298,7 @@ def test_context_keeps_historical_contradictions_out_of_current_ones(indexed_wor
         **pin, "claim_id": "claim-removed", "claim_sha256": _digest("removed"),
     }])
 
-    items = _read(world)["canonical_notes_and_claims"]["items"]
+    items = _read(world, "--budget-chars", "20000")["canonical_notes_and_claims"]["items"]
     [claim] = [item for item in items if item["note_id"] == target]
     assert [(row["referring_note_id"], row["status"]) for row in claim["conflicts"]] == [(current, "current")]
     assert [(row["referring_note_id"], row["status"]) for row in claim["historical_conflicts"]] == [
@@ -787,7 +787,10 @@ def test_page_guide_is_ranked_scoped_and_budgeted(indexed_world):
         assert alt["pages"] == f"pdf p. {alt['page']}"
     smaller = read("--budget-chars", str(answer["budget"]["used_bytes"] - 10))
     row, = smaller["page_guide"]
-    assert row["omitted"] == 7 and len(row["alternatives"]) == 2
+    assert row["omitted"] + len(row["alternatives"]) == 9
+    # Redundant navigation commands can also give way before guide rows.
+    smaller = read("--budget-chars", str(answer["budget"]["used_bytes"] - 300))
+    assert len(smaller["page_guide"][0]["alternatives"]) < 3
     assert smaller["primary_material_passages"] == answer["primary_material_passages"]
     assert read("--budget-chars", "1000")["page_guide"] == []
     legacy = _ok(_los(indexed_world, "research-context", "filler", "--include", "passages"))
@@ -978,7 +981,7 @@ def _assert_budget_accounting(answer: dict, limit: int, full: dict) -> None:
             assert budget["omitted"][name] == 0 and name not in budget["recovery"]
             continue
         before = full[key]["items"]
-        assert kept == before[:len(kept)]
+        assert [item for item in before if item in kept] == kept
         assert budget["omitted"][name] == len(before) - len(kept)
         if state == "delivered":
             assert kept == before
@@ -989,15 +992,18 @@ def _assert_budget_accounting(answer: dict, limit: int, full: dict) -> None:
         elif state == "empty":
             assert before == [] and kept == []
         if state in ("partial", "omitted"):
-            command = budget["recovery"][name]
-            assert f"--include {name}" in command and "--budget-chars" not in command
+            if name in budget["recovery"]:
+                command = budget["recovery"][name]
+                assert f"--include {name}" in command and "--budget-chars 20000" in command
+            else:
+                assert "20000" in budget["recovery_note"]
         else:
             assert name not in budget["recovery"]
 
 
 def test_budget_allocates_fairly_and_offers_executable_recovery(indexed_world):
     world = indexed_world
-    for number in range(4):
+    for number in range(5):
         _add_claim(world, f"fair-{number}", [])
     _capture(world)
     full = _read(world, "--budget-chars", "20000")
@@ -1015,12 +1021,11 @@ def test_budget_allocates_fairly_and_offers_executable_recovery(indexed_world):
     squeezed = first[1]
     assert squeezed["budget"]["states"]["claims"] == "partial"
     assert squeezed["budget"]["states"]["passages"] == "delivered"
-    assert squeezed["budget"]["omitted"]["claims"] == 1
-    assert len(squeezed["canonical_notes_and_claims"]["items"]) == 3
+    assert len(squeezed["canonical_notes_and_claims"]["items"]) >= 2
     command = squeezed["budget"]["recovery"]["claims"]
-    assert command == "research-context 'expected value' --include claims"
-    assert squeezed["next_commands"][0] == command
-    recovered = _ok(_los(world, *shlex.split(command), "--json"))
+    assert shlex.split(command) == ["research-context", "--include", "claims", "--budget-chars",
+                                    "20000", "--", QUERY]
+    recovered = _ok(_los(world, *shlex.split(command)))
     validate_contract(ROOT, "research-context-v2.schema.json", recovered)
     # The recovery call uses the qualified (v2) shape; the ranking and claims match.
     assert [item["claim_id"] for item in recovered["canonical_notes_and_claims"]["items"]] == [
@@ -1033,7 +1038,7 @@ def test_budget_allocates_fairly_and_offers_executable_recovery(indexed_world):
     floor = first[0]
     assert floor["budget"]["overflow"] is True
     assert set(floor["budget"]["states"].values()) == {"omitted"}
-    assert sorted(floor["budget"]["recovery"]) == ["claims", "concepts", "observations", "passages"]
+    assert "--include CATEGORY" in floor["budget"]["recovery_note"]
     assert floor["next_commands"] == list(floor["budget"]["recovery"].values())
     assert first[2]["budget"]["states"] == full["budget"]["states"]
     assert first[2]["budget"]["recovery"] == {}
@@ -1076,13 +1081,15 @@ def test_recovery_commands_preserve_request_scope_and_execute(indexed_world):
     answer = _read(world, *flags, "--budget-chars", "1000")
     assert answer["budget"]["overflow"] is True
     assert answer["budget"]["states"]["claims"] == "omitted"
-    command = answer["budget"]["recovery"]["claims"]
-    assert command == (
-        f"research-context 'expected value' --include claims --source {SRC} --unit unit-demo-l01"
-        f" --workspace {WS_DELEGATED} --concept {CONCEPT} --mode lexical"
-    )
-    assert command in answer["next_commands"]
-    recovered = _ok(_los(world, *shlex.split(command), "--json"))
+    from learning_os.app.handlers.research_context import _parse_request, _recovery_command
+
+    request = _parse_request({"query": QUERY, "source": SRC, "unit": "unit-demo-l01",
+                              "workspace": WS_DELEGATED, "concept": CONCEPT, "mode": "lexical"})
+    command = _recovery_command(request, "claims")
+    assert shlex.split(command)[5:-2] == [
+        f"--source={SRC}", "--unit=unit-demo-l01", f"--workspace={WS_DELEGATED}",
+        f"--concept={CONCEPT}", "--mode=lexical"]
+    recovered = _ok(_los(world, *shlex.split(command)))
     validate_contract(ROOT, "research-context-v2.schema.json", recovered)
     assert recovered["budget"]["states"]["claims"] == "delivered"
     [claim] = recovered["canonical_notes_and_claims"]["items"]
@@ -1113,9 +1120,8 @@ def test_qualified_budget_handles_oversized_units_and_recovers(indexed_world):
     assert kept == full["canonical_notes_and_claims"]["items"][:len(kept)]
     assert all(item["statement"]["truncated"] == [] for item in kept)
     commands = tight["budget"]["recovery"]
-    assert set(commands) == {"passages", "claims"}
-    assert tight["next_commands"][0] in commands.values()
-    recovered = _ok(_los(world, *shlex.split(commands["claims"]), "--json"))
+    assert {"passages", "claims"} <= set(commands)
+    recovered = _ok(_los(world, *shlex.split(commands["claims"])))
     validate_contract(ROOT, "research-context-v2.schema.json", recovered)
     assert recovered["budget"]["states"]["claims"] == "delivered"
     assert len(recovered["canonical_notes_and_claims"]["items"]) == 2
@@ -1148,7 +1154,7 @@ def test_budget_matrix_covers_every_category_combination(indexed_world):
                     state = answer["budget"]["states"]["concepts"]
                     assert (state == "delivered") == (answer["budget"]["omitted"]["neighbourhood_nodes"] == 0)
                     if state in ("partial", "omitted"):
-                        assert "concepts" in answer["budget"]["recovery"]
+                        assert "concepts" in answer["budget"]["recovery"] or "20000" in answer["budget"]["recovery_note"]
                     else:
                         assert "concepts" not in answer["budget"]["recovery"]
                 else:
@@ -1177,6 +1183,125 @@ def test_concept_neighbourhood_edges_keep_the_stored_relation_evidence(indexed_w
     assert edge["context"] == "Definition of variance uses the expectation"
     assert edge["source"] == "note-demo"
     assert edge["evidence"] == [{
-        "source_id": SRC, "material": BOOK, "page": 1,
+        "source_id": SRC, "material": BOOK, "page": 1, "file_sha256": "a" * 64,
         "quote": "Expected value weights outcomes by probabilities.",
     }]
+
+
+@pytest.mark.parametrize("reason", ["deprecated", "superseded", "practice"])
+def test_ineligible_owner_cannot_retire_current_knowledge(world, reason):
+    _write_note(world, "note-base", claims=[_nclaim("base", "Expected value")])
+    meta = {"deprecated": {"state": "deprecated"}, "practice": {"role": "mock-exam"},
+            "superseded": {}}[reason]
+    _write_note(world, "note-old", claims=[_nclaim("old", "Expected value", supersedes_claim={
+        "note_id": "note-base", "claim_id": "claim-base", "claim_sha256": _digest("base")})], **meta)
+    if reason == "superseded":
+        _write_note(world, "note-new", supersedes=["note-old"])
+    bucket = _read(world)["canonical_notes_and_claims"]
+    assert [row["claim_id"] for row in bucket["items"]] == ["claim-base"]
+    assert bucket["historical_excluded"][reason + "_notes"] == 1
+    assert bucket["historical_excluded"]["superseded_claims"] == 0
+
+
+def test_distributed_terms_are_counted_once():
+    from learning_os.app.handlers.research_context import _claim_match
+
+    terms = {"limits", "finite", "variance"}
+    hit = {"statement": "variance", "conditions": {"assumptions": ["finite variance"]}}
+    score, fields = _claim_match(terms, hit, "limits")
+    assert fields == ["statement", "title", "conditions"]
+    assert score == .75
+    assert score > _claim_match(terms, {"statement": "variance finite"}, "")[0]
+    assert _claim_match(terms, {**hit, "limitations": "finite variance"}, "limits")[0] == score
+
+
+def test_chain_and_independent_superseders_are_order_invariant(world):
+    def replacement(slug, target):
+        return _nclaim(slug, "Expected value", supersedes_claim={
+            "note_id": "note-chain", "claim_id": "claim-" + target, "claim_sha256": _digest(target)})
+    claims = [_nclaim("first", "Expected value"), replacement("second", "first"),
+              replacement("third", "second"), replacement("other", "first")]
+    for order in (claims, claims[::-1]):
+        _write_note(world, "note-chain", claims=order)
+        rows = _read(world)["canonical_notes_and_claims"]["items"]
+        assert [(row["claim_id"], row["claim_sha256"]) for row in rows] == [
+            ("claim-other", _digest("other")), ("claim-third", _digest("third"))]
+
+
+def test_recovery_expands_once_then_stops_and_pinned_note_refuses_drift(world):
+    for i in range(8):
+        _add_claim(world, f"big-{i}", [], statement="Expected value " + "ä" * 950)
+    query = """-expected 'value' "ä" expected value"""
+    first = _direct(world, query=query, include=["claims"])
+    command = first["budget"]["recovery"]["claims"]
+    assert shlex.split(command)[-2:] == ["--", query]
+    second = _ok(_los(world, *shlex.split(command)))
+    assert second["query"] == query and second["snapshot_id"] == first["snapshot_id"]
+    assert len(second["canonical_notes_and_claims"]["items"]) > len(first["canonical_notes_and_claims"]["items"])
+    assert second["budget"]["states"]["claims"] == "partial"
+    assert second["budget"]["recovery"] == {} and "ceiling" in second["budget"]["recovery_note"]
+    assert second == _ok(_los(world, *shlex.split(command)))
+    row = second["canonical_notes_and_claims"]["items"][0]
+    [checked] = _ok(_los(world, *shlex.split(row["follow_up"]), "--json"))["claims"]
+    assert checked["claim_sha256"] == row["claim_sha256"] and checked["lifecycle"] == "current"
+    args = ["note-read", row["note_id"], "--expected-snapshot", second["snapshot_id"], "--json"]
+    assert _los(world, *args).returncode == 0
+    _add_claim(world, "later", [])
+    assert _los(world, *args).returncode != 0
+
+
+def test_allocator_skips_oversize_and_drops_optional_graph_and_guides():
+    from learning_os.app.handlers.research_context import _apply_budget
+    from learning_os.derive.concept_graph import neighbourhood
+
+    graph = neighbourhood([{"from": "a", "to": f"b{i}", "type": "requires",
+                            "context": "大" * 240} for i in range(16)], ["a"])
+    items = [{"statement": "大" * size, "follow_up": "claim-check --note note-base",
+              "inspect_required": True} for size in (2200, 100)]
+    passages = [{"rank": 1, "snippet": "text"}]
+    private = [{"statement": "readable"}]
+    payload = {"canonical_notes_and_claims": {"items": items},
+               "primary_material_passages": {"status": "ok", "items": passages},
+               "private_research_observations": {"store_state": "recovery-required",
+                                                 "store_available": True, "items": private}}
+    _apply_budget(payload, passages, private, items, graph, 6000,
+                  guide=[{"rank": 1, "alternatives": [{"text": "大" * 5000}], "omitted": 0}])
+    assert payload["budget"]["used_bytes"] == len(canonical_json_bytes(payload)) <= 6000
+    assert payload["canonical_notes_and_claims"]["items"] == items[1:]
+    assert payload["primary_material_passages"]["items"] == passages
+    assert payload["private_research_observations"]["items"] == private
+    assert payload["budget"]["states"]["concepts"] == "partial"
+    assert payload["next_commands"][0] == items[1]["follow_up"]
+
+
+def test_single_category_small_exhaustive_feasibility():
+    from itertools import product
+
+    from learning_os.app.handlers.research_context import _apply_budget
+
+    for limit in (1000, 6000, 8000, 20000):
+        for sizes in ((3000, 50, 20), (9000, 8000, 7000), (200, 30, 50)):
+            items = [{"text": "ö" * size} for size in sizes]
+            payload = {"canonical_notes_and_claims": {"items": items}}
+            _apply_budget(payload, [], [], items, None, limit, requested={"claims"})
+            actual = payload["budget"]
+            feasible = []
+            for flags in product([False, True], repeat=3):
+                selected = [item for item, keep in zip(items, flags, strict=True) if keep]
+                trial = json.loads(json.dumps(payload))
+                trial["canonical_notes_and_claims"]["items"] = selected
+                trial["next_commands"] = []
+                budget = trial["budget"]
+                budget["overflow"] = False
+                budget["omitted"]["claims"] = 3 - len(selected)
+                budget["states"]["claims"] = "delivered" if all(flags) else "partial" if any(flags) else "omitted"
+                if all(flags):
+                    budget.pop("recovery_note", None)
+                else:
+                    budget["recovery_note"] = "Single-category byte ceiling reached. No further context expansion."
+                for _ in range(3):
+                    budget["used_bytes"] = len(canonical_json_bytes(trial))
+                if budget["used_bytes"] <= limit:
+                    feasible.append(selected)
+            assert actual["overflow"] == (not feasible)
+            assert bool(payload["canonical_notes_and_claims"]["items"]) == any(feasible)

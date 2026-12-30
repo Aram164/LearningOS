@@ -119,3 +119,34 @@ def test_complete_array_stays_silent(mini_repo):
     exact = run_los(mini_repo, "search", "demo", "--limit", "5")
     assert exact.returncode == 0, exact.stderr
     assert exact.stderr == ""
+
+
+def test_classified_snippets_agree_with_and_without_index(mini_repo, monkeypatch):
+    note = mini_repo / "knowledge/notes/mathematics/note-regions.md"
+    note.write_text("""---
+id: note-regions
+type: note
+title: 'Δelta quoted'
+description: |
+  multiword material
+claims:
+  - statement: boundedly
+---
+Ünicode bodyword further
+""", encoding="utf-8")
+    for query, kind in (("Δelta quoted", "metadata"), ("multiword", "metadata"),
+                        ("boundedly", "claims"), ("bodyword further", "prose"),
+                        ("quoted further", "mixed")):
+        results = []
+        for cache in ("0", "1"):
+            monkeypatch.setenv("LOS_NO_CACHE", cache)
+            proc = run_los(mini_repo, "search", query, "--content", "--projection", "agent")
+            assert proc.returncode == 0, proc.stderr
+            [item] = json.loads(proc.stdout)["items"]
+            assert item["match_kind"] == kind
+            lines = [row["line"] for row in item["snippets"]]
+            assert len(lines) == len(set(lines)) == (2 if kind == "mixed" else 1)
+            if kind in {"prose", "mixed"}:
+                assert lines[-1] == 10 and item["snippets"][-1]["region"] == "prose"
+            results.append(item)
+        assert results[0] == results[1]

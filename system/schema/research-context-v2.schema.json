@@ -227,6 +227,9 @@
                   "claim_id": {
                     "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/claim_id"
                   },
+                  "claim_sha256": {"$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/claim_sha256"},
+                  "lifecycle": {"$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/lifecycle"},
+                  "supersession": {"$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/supersession"},
                   "matched_in": {
                     "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/matched_in"
                   },

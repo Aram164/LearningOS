@@ -456,6 +456,10 @@
             "superseded_claims": {
               "type": "integer",
               "minimum": 0
+            },
+            "practice_notes": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         },
@@ -570,7 +574,7 @@
                 }
               },
               "historical_conflicts": {
-                "description": "contradicts references pinned to an earlier claim_sha256; history, not a current contradiction",
+                "description": "Contradictions with a stale pin or an inactive referring owner",
                 "type": "array",
                 "items": {
                   "allOf": [
@@ -593,6 +597,24 @@
               },
               "follow_up": {
                 "type": "string"
+              },
+              "claim_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "lifecycle": {
+                "enum": [
+                  "current",
+                  "ambiguous"
+                ]
+              },
+              "supersession": {
+                "enum": [
+                  "stale",
+                  "applicable",
+                  "unknown",
+                  "cyclic"
+                ]
               }
             }
           },
@@ -700,6 +722,8 @@
                       "type": "integer",
                       "minimum": 1
                     },
+                    "file_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "quote_preview": {"type": "string", "maxLength": 160},
                     "quote": {
                       "type": "string",
                       "maxLength": 160
@@ -707,6 +731,10 @@
                   }
                 }
               },
+              "context_preview": {"type": "boolean"},
+              "evidence_basis": {"const": "recorded-only"},
+              "references_omitted": {"type": "integer", "minimum": 1},
+              "quotes_omitted": {"type": "boolean"},
               "evidence_disputed": {
                 "type": "boolean"
               },
@@ -863,8 +891,9 @@
             }
           }
         },
+        "recovery_note": {"type": "string"},
         "recovery": {
-          "description": "Executable follow-up for each category omitted or only partially delivered by the budget; only the options the request itself carried are echoed",
+          "description": "Single-category expansion at 20000 bytes. If absent for omitted evidence, see recovery_note.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1001,6 +1030,21 @@
             "changed",
             "missing",
             "historical"
+          ]
+        },
+        "applicability": {
+          "enum": [
+            "current",
+            "changed",
+            "missing"
+          ]
+        },
+        "referring_lifecycle": {
+          "enum": [
+            "current",
+            "superseded",
+            "deprecated",
+            "practice"
           ]
         }
       }

@@ -7,7 +7,7 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v2\",\"status\":\"ok\",\"query\":\"expected value\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"requested\":false,\"items\":[]},\"private_research_observations\":{\"store_available\":false,\"store_state\":\"absent\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":null,\"items\":[]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"historical_excluded\":{\"deprecated_notes\":0,\"superseded_notes\":0,\"superseded_claims\":0},\"items\":[]},\"coverage_note\":\"buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":1461,\"overflow\":false,\"omitted\":{\"passages\":0,\"observations\":0,\"claims\":0,\"neighbourhood_nodes\":0},\"states\":{\"passages\":\"not-requested\",\"observations\":\"unavailable\",\"claims\":\"empty\",\"concepts\":\"not-requested\"},\"recovery\":{}},\"concept_neighbourhood\":{\"requested\":false},\"next_commands\":[]}\n",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v2\",\"status\":\"ok\",\"query\":\"expected value\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"requested\":false,\"items\":[]},\"private_research_observations\":{\"store_available\":false,\"store_state\":\"absent\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":null,\"items\":[]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"historical_excluded\":{\"deprecated_notes\":0,\"superseded_notes\":0,\"superseded_claims\":0},\"items\":[]},\"coverage_note\":\"Similarity and neighbours never establish support. Claims use stored checks, not live PDFs. Run follow_up before relying on inspect_required items. Source/unit scope passages, workspace scopes claims and observations, concept seeds the graph. Keep conditions and limitations with statements. Truncated fields are null.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":1339,\"overflow\":false,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0},\"states\":{\"passages\":\"not-requested\",\"observations\":\"unavailable\",\"claims\":\"empty\",\"concepts\":\"not-requested\"},\"recovery\":{}},\"concept_neighbourhood\":{\"requested\":false},\"next_commands\":[]}\n",
   "stdout_json": {
     "budget": {
       "limit_bytes": 6000,
@@ -25,7 +25,7 @@
         "observations": "unavailable",
         "passages": "not-requested"
       },
-      "used_bytes": 1461
+      "used_bytes": 1339
     },
     "canonical_notes_and_claims": {
       "historical_excluded": {
@@ -41,7 +41,7 @@
       "requested": false
     },
     "contract": "research-context-v2",
-    "coverage_note": "buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.",
+    "coverage_note": "Similarity and neighbours never establish support. Claims use stored checks, not live PDFs. Run follow_up before relying on inspect_required items. Source/unit scope passages, workspace scopes claims and observations, concept seeds the graph. Keep conditions and limitations with statements. Truncated fields are null.",
     "next_commands": [],
     "primary_material_passages": {
       "items": [],

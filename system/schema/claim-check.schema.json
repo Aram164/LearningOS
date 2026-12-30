@@ -331,6 +331,9 @@
             "$ref": "#/$defs/anchor"
           }
         },
+        "conditions": {"type": "object"},
+        "limitations": {"type": "string"},
+        "lifecycle": {"enum": ["current", "deprecated", "superseded", "practice", "superseded-claim", "ambiguous", "unknown"]},
         "related_claims": {
           "type": "array",
           "items": {

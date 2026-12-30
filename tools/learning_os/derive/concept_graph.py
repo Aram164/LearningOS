@@ -16,6 +16,7 @@ one answer.
 from __future__ import annotations
 
 import json
+import re
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -154,45 +155,58 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _edge_evidence(row: Mapping[str, object]) -> dict[str, object]:
-    """The stored relation's own context, source and evidence, bounded.
-
-    Nothing is derived: an absent field stays absent and a stored value is
-    copied or clipped, never completed. Evidence bindings become compact
-    references; when the quoted form is larger than the bound, quotes are
-    dropped so the reference (source, material, page) still travels.
-    """
+    """Project recorded bindings only. No live verification or support inference."""
     details: dict[str, object] = {}
     context = row.get("context")
     if isinstance(context, str) and context.strip():
-        details["context"] = _clip(context, MAX_EDGE_CONTEXT_CHARS)
+        if len(context) > MAX_EDGE_CONTEXT_CHARS:
+            details.update(context=_clip(context, MAX_EDGE_CONTEXT_CHARS), context_preview=True)
+        else:
+            details["context"] = context
     source = row.get("source")
     if isinstance(source, str) and source.strip():
         details["source"] = source
     if row.get("evidence_disputed") is True:
         details["evidence_disputed"] = True
     stored = row.get("evidence")
-    if isinstance(stored, list):
-        refs: list[dict[str, object]] = []
-        for item in stored:
-            if not isinstance(item, Mapping):
-                continue
-            source_id, material, page = item.get("source_id"), item.get("material_relpath"), item.get("page")
-            if not isinstance(source_id, str) or not isinstance(material, str) or not isinstance(page, int):
-                continue
-            reference: dict[str, object] = {"source_id": source_id, "material": material, "page": page}
-            quote = item.get("quote")
-            if isinstance(quote, str) and quote.strip():
-                reference["quote"] = _clip(quote, MAX_EDGE_QUOTE_CHARS)
-            refs.append(reference)
-        if refs:
-            if len(refs) > MAX_EDGE_EVIDENCE:
-                details["evidence_truncated"] = True
-            refs = refs[:MAX_EDGE_EVIDENCE]
-            encoded = json.dumps(refs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            if len(encoded.encode("utf-8")) > MAX_EDGE_EVIDENCE_BYTES:
-                refs = [{key: value for key, value in ref.items() if key != "quote"} for ref in refs]
-            details["evidence"] = refs
+    if not isinstance(stored, list) or not stored:
+        return details
+    refs: list[dict[str, object]] = []
+    quotes: list[str] = []
+    for item in stored:
+        if len(refs) == MAX_EDGE_EVIDENCE:
+            break
+        if not isinstance(item, Mapping):
+            continue
+        source_id, material = item.get("source_id"), item.get("material_relpath")
+        page, digest = item.get("page"), item.get("file_sha256")
+        if (not isinstance(source_id, str) or not isinstance(material, str)
+                or type(page) is not int or page < 1 or not isinstance(digest, str)
+                or not re.fullmatch("[0-9a-f]{64}", digest)):
+            continue
+        ref = {"source_id": source_id, "material": material, "file_sha256": digest, "page": page}
+        if _reference_bytes([*refs, ref]) <= MAX_EDGE_EVIDENCE_BYTES:
+            refs.append(ref)
+            quotes.append(str(item.get("quote") or ""))
+    details.update(evidence=refs, evidence_basis="recorded-only")
+    if len(refs) < len(stored):
+        details.update(references_omitted=len(stored) - len(refs), evidence_truncated=True)
+    for ref, quote in zip(refs, quotes, strict=True):
+        if not quote:
+            continue
+        preview = len(quote) > MAX_EDGE_QUOTE_CHARS
+        key = "quote_preview" if preview else "quote"
+        ref[key] = _clip(quote, MAX_EDGE_QUOTE_CHARS) if preview else quote
+        if _reference_bytes(refs) > MAX_EDGE_EVIDENCE_BYTES:
+            del ref[key]
+            details.update(quotes_omitted=True, evidence_truncated=True)
+        elif preview:
+            details["evidence_truncated"] = True
     return details
+
+
+def _reference_bytes(refs: list[dict[str, object]]) -> int:
+    return len(json.dumps(refs, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
 _Step = tuple[str, str, str, str, str, Mapping[str, object]]  # type, neighbour, step, from, to, row

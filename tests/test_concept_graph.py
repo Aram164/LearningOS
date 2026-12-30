@@ -150,9 +150,10 @@ def test_edges_carry_the_stored_relation_context_source_and_evidence():
     assert (edge["from"], edge["type"], edge["to"]) == ("a", "builds-on", "b")
     assert edge["source"] == "note-context"
     assert len(edge["context"]) == 240 and edge["context"].endswith("\u2026")
+    assert edge["context_preview"] and edge["evidence_basis"] == "recorded-only"
     assert edge["evidence"] == [{
         "source_id": "source-demo-book", "material": "source-demo-book/book.pdf",
-        "page": 3, "quote": "The quoted sentence.",
+        "file_sha256": "0" * 64, "page": 3, "quote": "The quoted sentence.",
     }]
     copied = walk.to_dict()["edges"][0]
     copied["evidence"][0]["page"] = 99
@@ -174,5 +175,28 @@ def test_edge_evidence_is_never_invented_and_quotes_give_way_when_too_large():
     [edge] = edges
     assert edge["evidence_truncated"] is True and edge["evidence_disputed"] is True
     assert [ref["page"] for ref in edge["evidence"]] == [1, 2, 3]
+    assert edge["references_omitted"] == 1 and edge["quotes_omitted"]
     assert all("quote" not in ref for ref in edge["evidence"])
-    assert all(set(ref) == {"source_id", "material", "page"} for ref in edge["evidence"])
+    assert all(set(ref) == {"source_id", "material", "file_sha256", "page"} for ref in edge["evidence"])
+
+
+def test_recorded_identity_survives_unicode_and_preview_trimming():
+    import json
+
+    from learning_os.derive.concept_graph import MAX_EDGE_EVIDENCE_BYTES
+
+    binding = {"source_id": "source-two", "material_relpath": "ü.pdf",
+               "file_sha256": "f" * 64, "page": 3, "quote": "quoted  exactly"}
+    row = {"from": "a", "to": "b", "type": "builds-on", "evidence": [
+        {**binding, "material_relpath": "紀" * 300}, binding,
+        {**binding, "source_id": "source-one", "file_sha256": "0" * 64}]}
+    [edge] = neighbourhood([row], ["b"]).edges
+    assert edge == neighbourhood([row], ["a"]).edges[0]
+    assert edge["references_omitted"] == 1
+    assert edge["evidence"][0]["quote"] == "quoted  exactly"
+    assert [r["file_sha256"] for r in edge["evidence"]] == ["f" * 64, "0" * 64]
+    assert len(json.dumps(edge["evidence"], ensure_ascii=False, separators=(",", ":")).encode()) <= MAX_EDGE_EVIDENCE_BYTES
+    row["evidence"] = [{**binding, "quote": "a " * 200}]
+    [edge] = neighbourhood([row], ["a"]).edges
+    assert edge["evidence_truncated"] and "quote" not in edge["evidence"][0]
+    assert edge["evidence"][0]["quote_preview"].endswith("…")

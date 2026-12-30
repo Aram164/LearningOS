@@ -20,7 +20,9 @@ import datetime as dt
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from learning_os.derive.retention import comparable_notes
 from learning_os.domain import note_claims as claim_rules
+from learning_os.domain.practice import PRACTICE_ROLES
 from learning_os.domain.snapshot import Repo
 from learning_os.store.materials.evidence_verify import (
     EvidenceVerifyError,
@@ -253,3 +255,67 @@ def claim_status(
         "latest_human_assessment": dict(human) if human else None,
         "latest_agent_assessment": dict(agent) if agent else None,
     }
+
+
+ClaimKey = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class ClaimLifecycle:
+    owners: dict[str, str]
+    superseded: set[ClaimKey]
+    pins: dict[ClaimKey, str]
+
+    def status(self, key: ClaimKey) -> str:
+        owner = self.owners.get(key[0], "unknown")
+        if owner != "current":
+            return owner
+        if key in self.superseded:
+            return "superseded-claim"
+        return "ambiguous" if self.pins.get(key) == "cyclic" else "current"
+
+
+def claim_lifecycle(repo: Repo) -> ClaimLifecycle:
+    """Only current owners retire knowledge. Keep all applicable links in a chain.
+
+    Pins are immutable at admission and target pre-existing claims. Defensively
+    detect cycles in imported history without guessing a winner or recursing.
+    """
+    eligible = {note.id for note in comparable_notes(repo)}
+    owners = {
+        nid: ("current" if nid in eligible else
+              "deprecated" if note.meta.get("state") == "deprecated" else
+              "practice" if note.meta.get("role") in PRACTICE_ROLES else "superseded")
+        for nid, note in repo.notes.items()
+    }
+    records = {(nid, str(row["claim_id"])): row for nid, note in repo.notes.items()
+               for row in claim_rules.note_claims(note.meta) if isinstance(row.get("claim_id"), str)}
+    links: dict[ClaimKey, ClaimKey] = {}
+    pins: dict[ClaimKey, str] = {}
+    for key, row in records.items():
+        pin = row.get("supersedes_claim")
+        if not isinstance(pin, Mapping):
+            continue
+        target = (str(pin.get("note_id")), str(pin.get("claim_id")))
+        digest = records.get(target, {}).get("claim_sha256")
+        if not digest:
+            pins[key] = "unknown"
+        elif digest != pin.get("claim_sha256"):
+            pins[key] = "stale"
+        elif key[0] not in eligible:
+            pins[key] = "historical"
+        else:
+            pins[key] = "applicable"
+            links[key] = target
+    seen: set[ClaimKey] = set()
+    for start in links:
+        path: dict[ClaimKey, int] = {}
+        node = start
+        while node in links and node not in seen and node not in path:
+            path[node] = len(path)
+            node = links[node]
+        if node in path:
+            for member in list(path)[path[node]:]:
+                pins[member] = "cyclic"
+        seen.update(path)
+    return ClaimLifecycle(owners, {v for k, v in links.items() if pins[k] == "applicable"}, pins)

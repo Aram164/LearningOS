@@ -7,17 +7,22 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"note-content-search\",\"items\":[{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"content_sha256\":\"sha256:5bfb18040cdeba3b47d06700b13c0edf6ebcac90d085e6fc78cfe8565261d276\",\"snippets\":[{\"line\":2,\"text\":\"id: note-demo\"}]},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"content_sha256\":\"sha256:ecd673fe86ebb2952d5efaf15ee8c4dc49f2f10c3710b795f3b8b0cafd23330c\",\"snippets\":[{\"line\":2,\"text\":\"id: note-demo-analysis\"}]}],\"total\":2,\"next_offset\":null}\n",
+  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"note-content-search\",\"items\":[{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"content_sha256\":\"sha256:5bfb18040cdeba3b47d06700b13c0edf6ebcac90d085e6fc78cfe8565261d276\",\"match_kind\":\"metadata\",\"matched_in\":[\"metadata\"],\"snippets\":[{\"line\":2,\"text\":\"id: note-demo\",\"region\":\"frontmatter\"}]},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"content_sha256\":\"sha256:ecd673fe86ebb2952d5efaf15ee8c4dc49f2f10c3710b795f3b8b0cafd23330c\",\"match_kind\":\"mixed\",\"matched_in\":[\"metadata\",\"prose\"],\"snippets\":[{\"line\":2,\"text\":\"id: note-demo-analysis\",\"region\":\"frontmatter\"},{\"line\":24,\"text\":\"# Expected value — analysis of Demo Book §1\",\"region\":\"prose\"}]}],\"total\":2,\"next_offset\":null}\n",
   "stdout_json": {
     "contract": "note-content-search",
     "items": [
       {
         "content_sha256": "sha256:5bfb18040cdeba3b47d06700b13c0edf6ebcac90d085e6fc78cfe8565261d276",
         "id": "note-demo",
+        "match_kind": "metadata",
+        "matched_in": [
+          "metadata"
+        ],
         "path": "knowledge/notes/mathematics/note-demo.md",
         "snippets": [
           {
             "line": 2,
+            "region": "frontmatter",
             "text": "id: note-demo"
           }
         ],
@@ -27,11 +32,22 @@
       {
         "content_sha256": "sha256:ecd673fe86ebb2952d5efaf15ee8c4dc49f2f10c3710b795f3b8b0cafd23330c",
         "id": "note-demo-analysis",
+        "match_kind": "mixed",
+        "matched_in": [
+          "metadata",
+          "prose"
+        ],
         "path": "knowledge/notes/mathematics/note-demo-analysis.md",
         "snippets": [
           {
             "line": 2,
+            "region": "frontmatter",
             "text": "id: note-demo-analysis"
+          },
+          {
+            "line": 24,
+            "region": "prose",
+            "text": "# Expected value — analysis of Demo Book §1"
           }
         ],
         "title": "Expected value — analysis of Demo Book §1",
