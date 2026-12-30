@@ -1641,6 +1641,55 @@ def test_staged_model_init_cleans_up_on_tokenizer_failure(tmp_path, monkeypatch)
         runtime.invalidate_runtime_caches()
 
 
+def test_staged_model_init_serializes_concurrent_cold_callers(tmp_path, monkeypatch):
+    """Two concurrent cold query_embedder calls must build only one buffer and one session."""
+    import threading
+    import time
+
+    directory, _, _, _, _, events, sessions, tok_hook = _staged_model_fixture(
+        tmp_path, monkeypatch
+    )
+    orig_read_anon = model.read_artifact_into_anonymous_buffer
+    anon_reads = 0
+
+    def counted_read_anon(path, expected_size):
+        nonlocal anon_reads
+        anon_reads += 1
+        return orig_read_anon(path, expected_size)
+
+    def slow_tok(_path: str) -> None:
+        time.sleep(0.05)
+
+    tok_hook.append(slow_tok)
+    monkeypatch.setattr(model, "read_artifact_into_anonymous_buffer", counted_read_anon)
+    barrier = threading.Barrier(2)
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            barrier.wait(timeout=5.0)
+            results.append(query_embedder(directory))
+        except BaseException as exc:
+            errors.append(exc)
+
+    try:
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10.0)
+        assert errors == []
+        assert len(results) == 2
+        assert results[0] is results[1]
+        assert anon_reads == 1
+        assert len(sessions) == 1
+        assert events == ["tokenizer_load", "session_init"]
+        assert runtime._runtime.cache_info().currsize == 1
+    finally:
+        runtime.invalidate_runtime_caches()
+
+
 def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_parity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1722,4 +1771,34 @@ def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_p
     over_hits = idx.dense_pages({oversized_sha}, set(), q, k=5)
     assert len(over_hits) == 5
     assert set(cache.scope_by_sha.keys()) == kept_before
+
+    # 5. Per-doc streaming inside a single SQLite batch yields strictly sorted shas while
+    # maintaining the byte cap at every yield point across mixed cached/missing/empty/oversized docs.
+    monkeypatch.setattr(semantic, "SQLITE_STREAM_BATCH_DOCS", 64)
+    monkeypatch.setattr(semantic, "read_generation", orig_read)
+    empty_sha_2 = hashlib.sha256(b"d-empty-2").hexdigest()
+    con = sqlite3.connect(gen)
+    con.execute("INSERT INTO docs VALUES (?, ?, ?, ?)", (empty_sha_2, "0" * 64, 1, 0))
+    con.commit()
+    con.close()
+    all_shas_2 = [*all_shas, empty_sha_2]
+    idx2 = semantic.SemanticIndex(
+        path=gen,
+        generation_stat=semantic.GenerationStat.read(gen),
+        identity="bound-test",
+        docs={sha: "0" * 64 for sha in all_shas_2},
+    )
+    # Seed 2 docs in cache first, then stream all docs in one 64-doc batch.
+    semantic.clear_semantic_index_caches()
+    seeded = sorted(s for s, _ in doc_specs)[:2]
+    assert len(list(idx2._matrices(set(seeded), set()))) == 2
+    cache2 = semantic._matrix_cache(gen, idx2.generation_stat)
+    yielded_shas: list[str] = []
+    for sha, _doc in idx2._matrices(set(all_shas_2), set()):
+        yielded_shas.append(sha)
+        assert cache2.sqlite_bytes <= 20 * 1024
+    expected_non_empty = sorted([s for s, _ in doc_specs] + [oversized_sha])
+    assert yielded_shas == expected_non_empty
+    assert {empty_sha, empty_sha_2}.issubset(cache2.empty_docs)
+    assert oversized_sha not in cache2.scope_by_sha
     semantic.clear_semantic_index_caches()

@@ -375,6 +375,7 @@ class LiveMaterialObservations:
         self.observe_directory(resolved_root)
 
         planned: list[tuple[dict, list[tuple[str, str, Path, FileInstance]]]] = []
+        partial_tail: list[tuple[str, str, Path, FileInstance]] = []
         unique_jobs: dict[tuple[Path, FileInstance], tuple[Path, str, Path, FileInstance]] = {}
         pre_error: tuple[str, tuple[Path, str] | None, Path | None, Exception] | None = None
 
@@ -416,6 +417,9 @@ class LiveMaterialObservations:
                 if digest_key not in self._byte_digests and digest_key not in unique_jobs:
                     unique_jobs[digest_key] = (logical_root, relative, physical, instance)
             if route_failed:
+                # Preserve earlier files of a failing multifile route so Phase 2 replays
+                # their hash errors and observations before raising pre_error.
+                partial_tail = entries
                 break
             planned.append((route, entries))
 
@@ -459,37 +463,45 @@ class LiveMaterialObservations:
                     hashed[dk] = (dig, err)
 
         # Phase 2 (coordinator): deterministic merge & error replay in exact route order.
+        def _commit_entry(
+            relative: str, physical: Path, instance: FileInstance
+        ) -> FileObservation:
+            key = (resolved_root, relative)
+            prior = self._paths.get(key)
+            if key in self._paths and (prior is None or prior.instance != instance):
+                self._changed = True
+            digest_key = (resolved_root, instance)
+            digest = self._byte_digests.get(digest_key)
+            if digest is None:
+                dig, err = hashed[digest_key]
+                if err is not None:
+                    if isinstance(err, MaterialPathError):
+                        self._changed |= err.reason == "changed" or prior is not None
+                        raise OSError(err.message) from err
+                    self._changed |= prior is not None
+                    raise OSError(f"could not hash {relative}: {err}") from err
+                assert dig is not None
+                digest = dig
+                self._byte_digests[digest_key] = digest
+                self.byte_hashes += 1
+                self.bytes_hashed += instance.size
+            if prior is not None and prior.sha256 != digest:
+                self._changed = True
+            observation = FileObservation(
+                resolved_root, relative, physical, instance, ProofStrength.BYTE_DIGEST, digest
+            )
+            self._paths[key] = observation
+            return observation
+
         results: list[tuple[dict, dict[str, FileObservation]]] = []
         for route, entries in planned:
             route_obs: dict[str, FileObservation] = {}
             for uri, relative, physical, instance in entries:
-                key = (resolved_root, relative)
-                prior = self._paths.get(key)
-                if key in self._paths and (prior is None or prior.instance != instance):
-                    self._changed = True
-                digest_key = (resolved_root, instance)
-                digest = self._byte_digests.get(digest_key)
-                if digest is None:
-                    dig, err = hashed[digest_key]
-                    if err is not None:
-                        if isinstance(err, MaterialPathError):
-                            self._changed |= err.reason == "changed" or prior is not None
-                            raise OSError(err.message) from err
-                        self._changed |= prior is not None
-                        raise OSError(f"could not hash {relative}: {err}") from err
-                    assert dig is not None
-                    digest = dig
-                    self._byte_digests[digest_key] = digest
-                    self.byte_hashes += 1
-                    self.bytes_hashed += instance.size
-                if prior is not None and prior.sha256 != digest:
-                    self._changed = True
-                observation = FileObservation(
-                    resolved_root, relative, physical, instance, ProofStrength.BYTE_DIGEST, digest
-                )
-                self._paths[key] = observation
-                route_obs[uri] = observation
+                route_obs[uri] = _commit_entry(relative, physical, instance)
             results.append((route, route_obs))
+
+        for _, relative, physical, instance in partial_tail:
+            _commit_entry(relative, physical, instance)
 
         if pre_error is not None:
             pre_kind, pre_key, pre_phys, pre_exc = pre_error

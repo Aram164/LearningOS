@@ -821,3 +821,67 @@ def test_parallel_route_proofs_preserve_error_order_and_contradiction_detection(
     obs_contra.route_checksums(repo, routes, max_workers=2)
     assert obs_contra._changed is True
     assert obs_contra.validate() is False
+
+
+def test_parallel_route_proofs_multifile_mid_route_failure_preserves_sequential_semantics(
+    tmp_path, monkeypatch
+):
+    from conftest import build_mini_repo
+    from repo_builders import _sliced_route, _sliced_unit, write_minimal_pdf
+
+    from learning_os.derive.material_synthesis import _rich_routes
+    from learning_os.store import material_observations as mo
+
+    root = build_mini_repo(tmp_path)
+    mat = root.parent / "materials" / "source-demo-book"
+    mat.mkdir(parents=True, exist_ok=True)
+    # Single route referencing TWO distinct files in deterministic order: lecture-01.pdf, lecture-02.pdf.
+    routes = [_sliced_route("route-multi", "lecture-01.pdf; lecture-02.pdf", scope="current")]
+    _sliced_unit(root, routes)
+    write_minimal_pdf(mat / "lecture-02.pdf", ["Second file in multifile route."])
+    repo = load_repo(root)
+    rich_routes = sorted(_rich_routes(repo, "unit-demo-l01"), key=lambda row: str(row["id"]))
+
+    monkeypatch.setattr(mo, "MIN_PARALLEL_HASH_BYTES", 1)
+    real_resolve = mo.resolve_route_material_files
+    real_detached = mo._hash_file_detached
+    saved_second = (mat / "lecture-02.pdf").read_bytes()
+
+    def unlink_second_after_resolve(rp, route, **kw):
+        res = real_resolve(rp, route, **kw)
+        if (mat / "lecture-02.pdf").exists():
+            (mat / "lecture-02.pdf").unlink()
+        return res
+
+    # Case A: File 1 fails during hashing AND File 2 disappears after resolve ->
+    # File 1's hash error MUST preempt File 2's _checked_instance failure, and File 2
+    # must NOT record a negative observation.
+    def fail_first_hash(r, rel, phys, inst, pdf_only):
+        if rel.endswith("lecture-01.pdf"):
+            raise mo.MaterialPathError("unreadable", "first-file-hash-failed")
+        return real_detached(r, rel, phys, inst, pdf_only)
+
+    monkeypatch.setattr(mo, "resolve_route_material_files", unlink_second_after_resolve)
+    monkeypatch.setattr(mo, "_hash_file_detached", fail_first_hash)
+    obs_first_err = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="first-file-hash-failed"):
+        obs_first_err.route_checksums(repo, rich_routes, max_workers=2)
+    assert not any(rel.endswith("lecture-02.pdf") for _, rel in obs_first_err._paths)
+
+    # Case B: File 1 succeeds AND File 2 disappears after resolve ->
+    # File 1 MUST be committed in _paths/_byte_digests before File 2 raises OSError
+    # and records its negative observation (matching sequential route_files).
+    (mat / "lecture-02.pdf").write_bytes(saved_second)
+    monkeypatch.setattr(mo, "_hash_file_detached", real_detached)
+    obs_partial = LiveMaterialObservations(root)
+    with pytest.raises(OSError, match="unavailable"):
+        obs_partial.route_checksums(repo, rich_routes, max_workers=2)
+    assert obs_partial.byte_hashes == 1
+    assert any(
+        rel.endswith("lecture-01.pdf") and val is not None
+        for (_, rel), val in obs_partial._paths.items()
+    )
+    assert any(
+        rel.endswith("lecture-02.pdf") and val is None
+        for (_, rel), val in obs_partial._paths.items()
+    )

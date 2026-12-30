@@ -1026,7 +1026,8 @@ class SemanticIndex:
             yield from mmap_items
             return
 
-        # SQLite fallback: stream bounded document batches through the byte-bounded LRU.
+        # SQLite fallback: stream document-by-document through the byte-bounded LRU so
+        # at most one uncached document matrix lives in local memory at a time.
         max_bytes = _sqlite_cache_byte_limit()
         dead_json = json.dumps(sorted(dead))
         for batch_start in range(0, len(eligible_sorted), SQLITE_STREAM_BATCH_DOCS):
@@ -1042,43 +1043,71 @@ class SemanticIndex:
                     elif sha not in cache.empty_docs:
                         missing_batch.append(sha)
 
-            loaded_batch: dict[str, _DocumentMatrix] = {}
-            if missing_batch:
-                with read_generation(self.path) as con:
-                    rows = con.execute(
-                        "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
-                        "WHERE sha256 IN (SELECT value FROM json_each(?)) "
-                        "AND sha256 NOT IN (SELECT value FROM json_each(?)) "
-                        "ORDER BY sha256, page_no, chunk_id",
-                        (json.dumps(missing_batch), dead_json),
+            if not missing_batch:
+                for sha in batch_shas:
+                    doc = cached_batch.pop(sha, None)
+                    if doc is not None:
+                        yield sha, doc
+                continue
+
+            missing_set = set(missing_batch)
+            batch_pos = 0
+            with read_generation(self.path) as con:
+                rows = con.execute(
+                    "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
+                    "WHERE sha256 IN (SELECT value FROM json_each(?)) "
+                    "AND sha256 NOT IN (SELECT value FROM json_each(?)) "
+                    "ORDER BY sha256, page_no, chunk_id",
+                    (json.dumps(missing_batch), dead_json),
+                )
+                for sha, group in groupby(rows, key=lambda row: str(row[0])):
+                    positions: list[tuple[int, int, int]] = []
+                    vectors: list[bytes] = []
+                    for _, page, start, end, vector in group:
+                        positions.append((int(page), int(start), int(end)))
+                        vectors.append(bytes(vector))
+                    pos_arr = np.asarray(positions, dtype=np.int32).reshape(-1, 3)
+                    matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(
+                        -1, model.DIM
                     )
-                    for sha, group in groupby(rows, key=lambda row: str(row[0])):
-                        positions: list[tuple[int, int, int]] = []
-                        vectors: list[bytes] = []
-                        for _, page, start, end, vector in group:
-                            positions.append((int(page), int(start), int(end)))
-                            vectors.append(bytes(vector))
-                        pos_arr = np.asarray(positions, dtype=np.int32).reshape(-1, 3)
-                        matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(
-                            -1, model.DIM
-                        )
-                        loaded_batch[sha] = _build_document_matrix(pos_arr, matrix)
+                    doc = _build_document_matrix(pos_arr, matrix)
+
+                    skipped_empty: list[str] = []
+                    while batch_pos < len(batch_shas) and batch_shas[batch_pos] < sha:
+                        prior_sha = batch_shas[batch_pos]
+                        batch_pos += 1
+                        prior_doc = cached_batch.pop(prior_sha, None)
+                        if prior_doc is not None:
+                            yield prior_sha, prior_doc
+                        elif prior_sha in missing_set:
+                            skipped_empty.append(prior_sha)
+
+                    with cache.lock:
+                        if not cache.using_mmap:
+                            for empty_sha in skipped_empty:
+                                cache.empty_docs.add(empty_sha)
+                                cache.loaded.add(empty_sha)
+                            cache.put_sqlite_doc(sha, doc, max_bytes=max_bytes)
+
+                    if batch_pos < len(batch_shas) and batch_shas[batch_pos] == sha:
+                        batch_pos += 1
+                    yield sha, doc
+
+            tail_empty: list[str] = []
+            while batch_pos < len(batch_shas):
+                rem_sha = batch_shas[batch_pos]
+                batch_pos += 1
+                rem_doc = cached_batch.pop(rem_sha, None)
+                if rem_doc is not None:
+                    yield rem_sha, rem_doc
+                elif rem_sha in missing_set:
+                    tail_empty.append(rem_sha)
+            if tail_empty:
                 with cache.lock:
                     if not cache.using_mmap:
-                        for sha in missing_batch:
-                            doc = loaded_batch.get(sha)
-                            if doc is None:
-                                cache.empty_docs.add(sha)
-                                cache.loaded.add(sha)
-                            else:
-                                cache.put_sqlite_doc(sha, doc, max_bytes=max_bytes)
-
-            for sha in batch_shas:
-                doc = cached_batch.get(sha)
-                if doc is None:
-                    doc = loaded_batch.get(sha)
-                if doc is not None:
-                    yield sha, doc
+                        for empty_sha in tail_empty:
+                            cache.empty_docs.add(empty_sha)
+                            cache.loaded.add(empty_sha)
 
     def dense_pages(
         self, allowed: set[str], dead: set[str], query: NDArray[np.float32], k: int = 50,
