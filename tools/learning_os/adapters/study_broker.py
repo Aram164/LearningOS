@@ -89,6 +89,9 @@ from learning_os.adapters.process_group import (
     communicate_bounded,
     terminate_process_group,
 )
+from learning_os.adapters.session_evidence_ledger import (
+    SessionEvidenceLedger as SessionEvidenceLedger,
+)
 from learning_os.adapters.study_policies import (
     KEEPER_ALLOWED_COMMANDS,
     KEEPER_WRITE_CAPABILITIES,
@@ -1002,6 +1005,8 @@ class StudyBroker:
         core_timeout_s: float = DEFAULT_CORE_TIMEOUT_S,
         lock_wait_s: float = DEFAULT_LOCK_WAIT_S,
         profile: str = "study",
+        session_dedup: bool | None = None,
+        dedup_reanchor_turns: int = 10,
     ) -> None:
         from learning_os.adapters import cli_parser
         from learning_os.adapters.seal_parser import build_seal_parser
@@ -1102,6 +1107,22 @@ class StudyBroker:
             _verify_python_learning_os_origin(self.python_executable, self.execution_root)
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
+        # Opt-in Phase 4 in-memory session evidence deduplication (disabled by default).
+        enable_dedup = (
+            session_dedup
+            if session_dedup is not None
+            else os.environ.get("LOS_SESSION_DEDUP") == "1"
+        )
+        self._evidence_ledger: SessionEvidenceLedger | None = (
+            SessionEvidenceLedger(
+                session_id=self.session_id,
+                data_root=self.core_root,
+                reanchor_turns=dedup_reanchor_turns,
+            )
+            if enable_dedup
+            else None
+        )
+        self._dedup_call_seq = 0
 
     def _worker_idle_ttl_s(self) -> float:
         return _parse_positive_float_env(WORKER_IDLE_TTL_ENV, DEFAULT_WORKER_IDLE_TTL_S)
@@ -1516,10 +1537,58 @@ class StudyBroker:
     def close(self) -> None:
         """Cancel active children/workers and join the idle watchdog thread cleanly."""
         self.cancel()
+        if self._evidence_ledger is not None:
+            self._evidence_ledger.clear()
         with self._watchdog_lock:
             thread = self._watchdog_thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=2.0)
+
+    @property
+    def evidence_ledger(self) -> SessionEvidenceLedger | None:
+        """Active in-memory session evidence ledger when ``session_dedup`` is enabled."""
+        return self._evidence_ledger
+
+    def notify_context_compaction(self) -> int:
+        """Invalidate all session-dedup references after client context compaction."""
+        if self._evidence_ledger is None:
+            return 0
+        return self._evidence_ledger.on_compaction()
+
+    def _apply_session_dedup(
+        self,
+        command: str,
+        result: BrokerResult,
+        *,
+        bypass_dedup: bool = False,
+        max_chars: int | None = None,
+    ) -> BrokerResult:
+        if (
+            self._evidence_ledger is None
+            or result.exit_code != 0
+            or command not in STUDY_READ_COMMANDS
+            or not result.stdout.lstrip().startswith("{")
+        ):
+            return result
+        with self._lock:
+            self._dedup_call_seq += 1
+            cid = f"C{self._dedup_call_seq:02d}"
+        outcome = self._evidence_ledger.apply_to_json_text(
+            call_id=cid,
+            command=command,
+            raw_json_text=result.stdout,
+            max_chars=max_chars,
+            bypass_dedup=bypass_dedup or os.environ.get("LOS_NO_DEDUP") == "1",
+        )
+        if outcome is None:
+            return result
+        return BrokerResult(
+            exit_code=result.exit_code,
+            stdout=outcome.displayed_text + "\n",
+            stderr=result.stderr,
+            check_out_text=result.check_out_text,
+            report_out_text=result.report_out_text,
+        )
 
     def _stage_base(self) -> str | None:
         if self.stage_root is not None:
@@ -2033,10 +2102,20 @@ class StudyBroker:
                 stdin_data=child_stdin,
             )
 
+        bypass_dedup = bool(req.get("bypass_dedup", False))
+        max_chars_raw = req.get("max_chars")
+        max_chars = (
+            max_chars_raw
+            if isinstance(max_chars_raw, int) and not isinstance(max_chars_raw, bool) and max_chars_raw > 0
+            else None
+        )
         if child_stdin is None:
             worker_lane = self._worker_lane_for(target_cmd, ns)
             if worker_lane is not None:
-                return self._run_in_worker(worker_lane, rewritten, cwd=cwd)
+                res = self._run_in_worker(worker_lane, rewritten, cwd=cwd)
+                return self._apply_session_dedup(
+                    target_cmd, res, bypass_dedup=bypass_dedup, max_chars=max_chars,
+                )
 
         if target_cmd == "capabilities":
             return self._run_core(
@@ -2046,11 +2125,14 @@ class StudyBroker:
                 stdin_data=None,
                 catalogue=True,
             )
-        return self._run_core(
+        res = self._run_core(
             self.execution_root / "tools" / "los.py",
             rewritten,
             cwd=cwd,
             stdin_data=child_stdin,
+        )
+        return self._apply_session_dedup(
+            target_cmd, res, bypass_dedup=bypass_dedup, max_chars=max_chars,
         )
 
     def _handle_seal(self, req: dict[str, object]) -> BrokerResult:
