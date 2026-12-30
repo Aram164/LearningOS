@@ -7,7 +7,7 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v2\",\"status\":\"ok\",\"query\":\"expected value\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"status\":\"unavailable\",\"reason\":\"index_missing\",\"scope\":null,\"structure_coverage\":null,\"retrieval_mode\":\"lexical\",\"semantic_index_status\":\"not-requested\",\"freshness\":null,\"coverage\":null,\"scan_truncated\":null,\"items\":[]},\"private_research_observations\":{\"store_available\":false,\"store_state\":\"absent\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":null,\"items\":[]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"items\":[]},\"coverage_note\":\"buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":1897,\"overflow\":false,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0}},\"concept_neighbourhood\":{\"seeds\":[\"concept-expected-value\"],\"nodes\":[{\"concept_id\":\"concept-expected-value\",\"hop\":0,\"via\":null},{\"concept_id\":\"concept-variance\",\"hop\":1,\"via\":\"builds-on\"}],\"edges\":[{\"from\":\"concept-variance\",\"type\":\"builds-on\",\"to\":\"concept-expected-value\"}],\"paths\":[\"concept-expected-value <--[builds-on]-- concept-variance\"],\"truncated\":false,\"caps\":{\"max_seeds\":5,\"max_hops\":2,\"max_nodes\":20,\"max_edges\":30},\"use\":\"candidate scoping and reranking only; never evidence of support\"},\"next_commands\":[]}\n",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v2\",\"status\":\"ok\",\"query\":\"expected value\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"status\":\"unavailable\",\"reason\":\"index_missing\",\"scope\":null,\"structure_coverage\":null,\"retrieval_mode\":\"lexical\",\"semantic_index_status\":\"not-requested\",\"freshness\":null,\"coverage\":null,\"scan_truncated\":null,\"items\":[]},\"private_research_observations\":{\"store_available\":false,\"store_state\":\"absent\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":null,\"items\":[]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"historical_excluded\":{\"deprecated_notes\":0,\"superseded_notes\":0,\"superseded_claims\":0},\"items\":[]},\"coverage_note\":\"buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":2104,\"overflow\":false,\"omitted\":{\"passages\":0,\"observations\":0,\"claims\":0,\"neighbourhood_nodes\":0},\"states\":{\"passages\":\"unavailable\",\"observations\":\"unavailable\",\"claims\":\"empty\",\"concepts\":\"delivered\"},\"recovery\":{}},\"concept_neighbourhood\":{\"seeds\":[\"concept-expected-value\"],\"nodes\":[{\"concept_id\":\"concept-expected-value\",\"hop\":0,\"via\":null},{\"concept_id\":\"concept-variance\",\"hop\":1,\"via\":\"builds-on\"}],\"edges\":[{\"from\":\"concept-variance\",\"type\":\"builds-on\",\"to\":\"concept-expected-value\"}],\"paths\":[\"concept-expected-value <--[builds-on]-- concept-variance\"],\"truncated\":false,\"caps\":{\"max_seeds\":5,\"max_hops\":2,\"max_nodes\":20,\"max_edges\":30},\"use\":\"candidate scoping and reranking only; never evidence of support\"},\"next_commands\":[]}\n",
   "stdout_json": {
     "budget": {
       "limit_bytes": 6000,
@@ -18,9 +18,21 @@
         "passages": 0
       },
       "overflow": false,
-      "used_bytes": 1897
+      "recovery": {},
+      "states": {
+        "claims": "empty",
+        "concepts": "delivered",
+        "observations": "unavailable",
+        "passages": "unavailable"
+      },
+      "used_bytes": 2104
     },
     "canonical_notes_and_claims": {
+      "historical_excluded": {
+        "deprecated_notes": 0,
+        "superseded_claims": 0,
+        "superseded_notes": 0
+      },
       "items": [],
       "uncontexted_claim_notes": 0,
       "verification_basis": "stored-admission-records-and-inventory-freshness"
