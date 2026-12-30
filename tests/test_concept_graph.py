@@ -133,3 +133,46 @@ def test_is_active_seven_state_boundary_matrix_across_consumers(mini_repo, statu
     cycle_codes = [issue.code for issue in validator.issues if issue.code == "REL-PREREQ-CYCLE"]
     assert (len(cycle_codes) == 1) is expected_active
 
+
+
+def test_edges_carry_the_stored_relation_context_source_and_evidence():
+    rows = [{
+        "from": "a", "to": "b", "type": "builds-on",
+        "context": "only when " + "ä" * 300,
+        "source": "note-context",
+        "evidence": [{
+            "source_id": "source-demo-book", "material_relpath": "source-demo-book/book.pdf",
+            "file_sha256": "0" * 64, "page": 3, "quote": "The quoted sentence.",
+        }],
+    }]
+    walk = neighbourhood(rows, ["a"])
+    [edge] = walk.edges
+    assert (edge["from"], edge["type"], edge["to"]) == ("a", "builds-on", "b")
+    assert edge["source"] == "note-context"
+    assert len(edge["context"]) == 240 and edge["context"].endswith("\u2026")
+    assert edge["evidence"] == [{
+        "source_id": "source-demo-book", "material": "source-demo-book/book.pdf",
+        "page": 3, "quote": "The quoted sentence.",
+    }]
+    copied = walk.to_dict()["edges"][0]
+    copied["evidence"][0]["page"] = 99
+    assert walk.edges[0]["evidence"][0]["page"] == 3
+
+
+def test_edge_evidence_is_never_invented_and_quotes_give_way_when_too_large():
+    bare = neighbourhood([{"from": "a", "to": "b", "type": "requires"}], ["a"])
+    assert bare.edges == [{"from": "a", "type": "requires", "to": "b"}]
+    evidence = [{
+        "source_id": "source-demo-book", "material_relpath": "m.pdf",
+        "file_sha256": "0" * 64, "page": page, "quote": "q" * 240,
+    } for page in (1, 2, 3, 4)]
+    rows = [{"from": "a", "to": "b", "type": "builds-on", "evidence": evidence, "status": "vetoed"},
+            {"from": "a", "to": "c", "type": "builds-on", "evidence": evidence,
+             "evidence_disputed": True}]
+    edges = neighbourhood(rows, ["a"]).edges
+    assert [edge["to"] for edge in edges] == ["c"]
+    [edge] = edges
+    assert edge["evidence_truncated"] is True and edge["evidence_disputed"] is True
+    assert [ref["page"] for ref in edge["evidence"]] == [1, 2, 3]
+    assert all("quote" not in ref for ref in edge["evidence"])
+    assert all(set(ref) == {"source_id", "material", "page"} for ref in edge["evidence"])

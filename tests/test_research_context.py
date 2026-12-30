@@ -1156,3 +1156,27 @@ def test_budget_matrix_covers_every_category_combination(indexed_world):
                     assert answer["budget"]["states"]["concepts"] == "not-requested"
             assert _direct(world, include=[selected], budget_chars=6000) == _direct(
                 world, include=[selected], budget_chars=6000)
+
+
+def test_concept_neighbourhood_edges_keep_the_stored_relation_evidence(indexed_world):
+    world = indexed_world
+    rel_path = world / "knowledge/concept-relations.yaml"
+    doc = yaml.safe_load(rel_path.read_text(encoding="utf-8"))
+    doc["relations"][0].update({
+        "context": "Definition of variance uses the expectation",
+        "source": "note-demo",
+        "evidence": [{
+            "source_id": SRC, "material_relpath": BOOK, "file_sha256": "a" * 64,
+            "page": 1, "quote": "Expected value weights outcomes by probabilities.",
+        }],
+    })
+    rel_path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    answer = _direct(world, include=["concepts"])
+    validate_contract(ROOT, "research-context-v2.schema.json", answer)
+    [edge] = answer["concept_neighbourhood"]["edges"]
+    assert edge["context"] == "Definition of variance uses the expectation"
+    assert edge["source"] == "note-demo"
+    assert edge["evidence"] == [{
+        "source_id": SRC, "material": BOOK, "page": 1,
+        "quote": "Expected value weights outcomes by probabilities.",
+    }]

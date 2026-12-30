@@ -15,6 +15,7 @@ one answer.
 
 from __future__ import annotations
 
+import json
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -26,6 +27,13 @@ MAX_SEEDS = 5
 MAX_HOPS = 2
 MAX_NODES = 20
 MAX_EDGES = 30
+#: Relation evidence is projected onto a walked edge bounded and never invented:
+#: a field exists only when the stored relation carries it.
+MAX_EDGE_CONTEXT_CHARS = 240
+MAX_EDGE_QUOTE_CHARS = 160
+MAX_EDGE_EVIDENCE = 3
+#: Above this many bytes the quotes give way to their compact reference.
+MAX_EDGE_EVIDENCE_BYTES = 480
 
 
 @dataclass(frozen=True)
@@ -44,7 +52,7 @@ class GraphCaps:
 class Neighbourhood:
     seeds: list[str]
     nodes: list[dict[str, object]] = field(default_factory=list)
-    edges: list[dict[str, str]] = field(default_factory=list)
+    edges: list[dict[str, object]] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
     truncated: bool = False
     caps: GraphCaps = field(default_factory=GraphCaps)
@@ -54,8 +62,15 @@ class Neighbourhood:
         return [str(node["concept_id"]) for node in self.nodes if node["hop"] != 0]
 
     def to_dict(self) -> dict[str, object]:
+        edges: list[dict[str, object]] = []
+        for edge in self.edges:
+            copied = dict(edge)
+            refs = copied.get("evidence")
+            if isinstance(refs, list):
+                copied["evidence"] = [dict(ref) for ref in refs if isinstance(ref, Mapping)]
+            edges.append(copied)
         return {"seeds": list(self.seeds), "nodes": [dict(n) for n in self.nodes],
-                "edges": [dict(e) for e in self.edges], "paths": list(self.paths),
+                "edges": edges, "paths": list(self.paths),
                 "truncated": self.truncated, "caps": self.caps.to_dict(),
                 "use": "candidate scoping and reranking only; never evidence of support"}
 
@@ -131,7 +146,56 @@ def seeds_in_text(concepts: Mapping[str, Mapping[str, object]], text: str) -> li
     return found
 
 
-_Step = tuple[str, str, str, str, str]  # type, neighbour, rendered step, stored from, to
+def _clip(text: str, limit: int) -> str:
+    normal = " ".join(text.split())
+    if len(normal) <= limit:
+        return normal
+    return normal[: limit - 1].rstrip() + "\u2026"
+
+
+def _edge_evidence(row: Mapping[str, object]) -> dict[str, object]:
+    """The stored relation's own context, source and evidence, bounded.
+
+    Nothing is derived: an absent field stays absent and a stored value is
+    copied or clipped, never completed. Evidence bindings become compact
+    references; when the quoted form is larger than the bound, quotes are
+    dropped so the reference (source, material, page) still travels.
+    """
+    details: dict[str, object] = {}
+    context = row.get("context")
+    if isinstance(context, str) and context.strip():
+        details["context"] = _clip(context, MAX_EDGE_CONTEXT_CHARS)
+    source = row.get("source")
+    if isinstance(source, str) and source.strip():
+        details["source"] = source
+    if row.get("evidence_disputed") is True:
+        details["evidence_disputed"] = True
+    stored = row.get("evidence")
+    if isinstance(stored, list):
+        refs: list[dict[str, object]] = []
+        for item in stored:
+            if not isinstance(item, Mapping):
+                continue
+            source_id, material, page = item.get("source_id"), item.get("material_relpath"), item.get("page")
+            if not isinstance(source_id, str) or not isinstance(material, str) or not isinstance(page, int):
+                continue
+            reference: dict[str, object] = {"source_id": source_id, "material": material, "page": page}
+            quote = item.get("quote")
+            if isinstance(quote, str) and quote.strip():
+                reference["quote"] = _clip(quote, MAX_EDGE_QUOTE_CHARS)
+            refs.append(reference)
+        if refs:
+            if len(refs) > MAX_EDGE_EVIDENCE:
+                details["evidence_truncated"] = True
+            refs = refs[:MAX_EDGE_EVIDENCE]
+            encoded = json.dumps(refs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            if len(encoded.encode("utf-8")) > MAX_EDGE_EVIDENCE_BYTES:
+                refs = [{key: value for key, value in ref.items() if key != "quote"} for ref in refs]
+            details["evidence"] = refs
+    return details
+
+
+_Step = tuple[str, str, str, str, str, Mapping[str, object]]  # type, neighbour, step, from, to, row
 
 
 def _adjacency(relations: Sequence[Mapping[str, object]]) -> dict[str, list[_Step]]:
@@ -145,10 +209,10 @@ def _adjacency(relations: Sequence[Mapping[str, object]]) -> dict[str, list[_Ste
             forward = backward = f"--[{kind}]--"
         else:
             forward, backward = f"--[{kind}]-->", f"<--[{kind}]--"
-        adjacency.setdefault(source, []).append((kind, target, forward, source, target))
-        adjacency.setdefault(target, []).append((kind, source, backward, source, target))
+        adjacency.setdefault(source, []).append((kind, target, forward, source, target, row))
+        adjacency.setdefault(target, []).append((kind, source, backward, source, target, row))
     for steps in adjacency.values():
-        steps.sort()
+        steps.sort(key=lambda step: step[:3])
     return adjacency
 
 
@@ -178,10 +242,10 @@ def neighbourhood(
     while queue:
         current = queue.popleft()
         if hop_of[current] >= caps.max_hops:
-            if any(neighbour not in hop_of for _, neighbour, _, _, _ in adjacency.get(current, [])):
+            if any(neighbour not in hop_of for _, neighbour, _, _, _, _ in adjacency.get(current, [])):
                 result.truncated = True
             continue
-        for kind, neighbour, step, stored_from, stored_to in adjacency.get(current, []):
+        for kind, neighbour, step, stored_from, stored_to, row in adjacency.get(current, []):
             key = (kind, stored_from, stored_to)
             if key in seen_edges:
                 continue
@@ -192,7 +256,9 @@ def neighbourhood(
                 result.truncated = True
                 continue
             seen_edges.add(key)
-            result.edges.append({"from": stored_from, "type": kind, "to": stored_to})
+            result.edges.append(
+                {"from": stored_from, "type": kind, "to": stored_to, **_edge_evidence(row)}
+            )
             if neighbour in hop_of:
                 continue
             hop_of[neighbour] = hop_of[current] + 1

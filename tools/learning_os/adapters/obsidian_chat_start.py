@@ -27,6 +27,9 @@ _KEEPING_STEP_1 = (
 )
 WEB_OFF_TEXT = "Web search is OFF: say so if a question needs it."
 WEB_ON_TEXT = "Web search is ON. Mark web findings as outside the library."
+_MEMORY_LINE = (
+    '- Reading memory → `material-search "words" --explore memory`.'
+)
 
 FILL: dict[str, dict[str, str]] = {
     "codex": {
@@ -38,6 +41,7 @@ FILL: dict[str, dict[str, str]] = {
         "cite": "`[short title, p. N](los:FILE:N)`, only pages this tool delivered in this turn",
         "form": f"`cat {_FORMS}`",
         "web": WEB_OFF_TEXT,
+        "memory": _MEMORY_LINE,
     },
     "codex, full links": {
         "run": "Every command below runs as `{los} COMMAND`.",
@@ -45,6 +49,7 @@ FILL: dict[str, dict[str, str]] = {
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": f"`cat {_FORMS}`",
         "web": WEB_OFF_TEXT,
+        "memory": _MEMORY_LINE,
     },
     "claude": {
         "run": "Every command below runs in Bash as `los COMMAND`.",
@@ -52,6 +57,7 @@ FILL: dict[str, dict[str, str]] = {
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": f"`cat {_FORMS}`",
         "web": "Whether web search is on stands with his message.",
+        "memory": _MEMORY_LINE,
     },
     "gemini": {
         "run": (
@@ -63,6 +69,7 @@ FILL: dict[str, dict[str, str]] = {
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": "operation `proposal-schema` with NAME",
         "web": "Whether web search is on stands with his message.",
+        "memory": "",
     },
 }
 
@@ -95,6 +102,8 @@ def filled(
     }
     keep = _KEEPING_STEP_1.replace("{form}", values["form"])
     text = _START_TEMPLATE_PATH.read_text(encoding="utf-8").strip().replace("{keeping}", keep)
+    memory = str(values.pop("memory", ""))
+    text = text.replace("{memory}\n", f"{memory}\n" if memory else "")
     for key, val in values.items():
         text = text.replace("{" + key + "}", val)
     return text

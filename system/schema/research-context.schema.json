@@ -667,6 +667,51 @@
               },
               "type": {
                 "type": "string"
+              },
+              "context": {
+                "description": "The stored relation's context, bounded; absent when the relation stores none",
+                "type": "string",
+                "maxLength": 240
+              },
+              "source": {
+                "description": "The stored relation's source id, copied unchanged; absent when unstored",
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Compact references to the stored evidence bindings (at most three); quotes are dropped when the quoted form would exceed the edge bound",
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "source_id",
+                    "material",
+                    "page"
+                  ],
+                  "properties": {
+                    "source_id": {
+                      "type": "string"
+                    },
+                    "material": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "quote": {
+                      "type": "string",
+                      "maxLength": 160
+                    }
+                  }
+                }
+              },
+              "evidence_disputed": {
+                "type": "boolean"
+              },
+              "evidence_truncated": {
+                "type": "boolean"
               }
             }
           },
