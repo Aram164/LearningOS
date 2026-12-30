@@ -951,3 +951,208 @@ def test_contradiction_from_a_deprecated_note_is_historical_not_current(world):
             for row in target["historical_conflicts"]] == [("note-health-deprecated", "historical")]
 
 
+# RECE Phase 2: category-aware budgeting (states, recovery commands, fair split).
+
+_BUDGET_BUCKET_KEYS = {
+    "passages": "primary_material_passages",
+    "observations": "private_research_observations",
+    "claims": "canonical_notes_and_claims",
+}
+
+
+def _assert_budget_accounting(answer: dict, limit: int, full: dict) -> None:
+    budget = answer["budget"]
+    assert budget["limit_bytes"] == limit
+    assert budget["used_bytes"] == len(canonical_json_bytes(answer))
+    if budget["overflow"]:
+        assert budget["used_bytes"] > limit
+    else:
+        assert budget["used_bytes"] <= limit
+    assert set(budget["states"]) == {"passages", "observations", "claims", "concepts"}
+    assert set(budget["recovery"]) <= set(_BUDGET_BUCKET_KEYS) | {"concepts"}
+    for name, key in _BUDGET_BUCKET_KEYS.items():
+        kept = answer[key]["items"]
+        state = budget["states"][name]
+        if state == "not-requested":
+            assert answer[key] == {"requested": False, "items": []}
+            assert budget["omitted"][name] == 0 and name not in budget["recovery"]
+            continue
+        before = full[key]["items"]
+        assert kept == before[:len(kept)]
+        assert budget["omitted"][name] == len(before) - len(kept)
+        if state == "delivered":
+            assert kept == before
+        elif state == "partial":
+            assert 0 < len(kept) < len(before)
+        elif state == "omitted":
+            assert kept == [] and before
+        elif state == "empty":
+            assert before == [] and kept == []
+        if state in ("partial", "omitted"):
+            command = budget["recovery"][name]
+            assert f"--include {name}" in command and "--budget-chars" not in command
+        else:
+            assert name not in budget["recovery"]
+
+
+def test_budget_allocates_fairly_and_offers_executable_recovery(indexed_world):
+    world = indexed_world
+    for number in range(4):
+        _add_claim(world, f"fair-{number}", [])
+    _capture(world)
+    full = _read(world, "--budget-chars", "20000")
+    assert full["budget"]["states"] == {
+        "passages": "delivered", "observations": "delivered",
+        "claims": "delivered", "concepts": "delivered",
+    }
+    assert set(full["budget"]["omitted"].values()) == {0}
+    assert full["budget"]["recovery"] == {}
+    limits = (1000, 6000, 8000, 20000)
+    first = [_read(world, "--budget-chars", str(limit)) for limit in limits]
+    assert first == [_read(world, "--budget-chars", str(limit)) for limit in limits]
+    for limit, answer in zip(limits, first, strict=True):
+        _assert_budget_accounting(answer, limit, full)
+    squeezed = first[1]
+    assert squeezed["budget"]["states"]["claims"] == "partial"
+    assert squeezed["budget"]["states"]["passages"] == "delivered"
+    assert squeezed["budget"]["omitted"]["claims"] == 1
+    assert len(squeezed["canonical_notes_and_claims"]["items"]) == 3
+    command = squeezed["budget"]["recovery"]["claims"]
+    assert command == "research-context 'expected value' --include claims"
+    assert squeezed["next_commands"][0] == command
+    recovered = _ok(_los(world, *shlex.split(command), "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", recovered)
+    # The recovery call uses the qualified (v2) shape; the ranking and claims match.
+    assert [item["claim_id"] for item in recovered["canonical_notes_and_claims"]["items"]] == [
+        item["claim_id"] for item in full["canonical_notes_and_claims"]["items"]
+    ]
+    assert recovered["budget"]["states"] == {
+        "passages": "not-requested", "observations": "not-requested",
+        "claims": "delivered", "concepts": "not-requested",
+    }
+    floor = first[0]
+    assert floor["budget"]["overflow"] is True
+    assert set(floor["budget"]["states"].values()) == {"omitted"}
+    assert sorted(floor["budget"]["recovery"]) == ["claims", "concepts", "observations", "passages"]
+    assert floor["next_commands"] == list(floor["budget"]["recovery"].values())
+    assert first[2]["budget"]["states"] == full["budget"]["states"]
+    assert first[2]["budget"]["recovery"] == {}
+
+
+def test_budget_states_name_empty_unavailable_and_not_requested(indexed_world):
+    world = indexed_world
+    fresh = _direct(world, include=["observations"])
+    validate_contract(ROOT, "research-context-v2.schema.json", fresh)
+    assert fresh["budget"]["states"] == {
+        "passages": "not-requested", "observations": "unavailable",
+        "claims": "not-requested", "concepts": "not-requested",
+    }
+    assert fresh["budget"]["recovery"] == {} and fresh["budget"]["omitted"]["observations"] == 0
+    _capture(world)
+    empty = _direct(world, query="zzzzqqq")
+    validate_contract(ROOT, "research-context.schema.json", empty)
+    assert empty["budget"]["states"] == {
+        "passages": "empty", "observations": "empty", "claims": "empty", "concepts": "empty",
+    }
+    assert empty["budget"]["recovery"] == {} and set(empty["budget"]["omitted"].values()) == {0}
+    index_files = list((world / "generated/material-search").glob("*.sqlite3"))
+    assert index_files
+    for item in index_files:
+        item.unlink()
+    broken = _direct(world, include=["passages"])
+    validate_contract(ROOT, "research-context-v2.schema.json", broken)
+    assert broken["primary_material_passages"]["status"] == "unavailable"
+    assert broken["budget"]["states"]["passages"] == "unavailable"
+    assert broken["budget"]["recovery"] == {} and broken["budget"]["omitted"]["passages"] == 0
+    assert broken["budget"]["used_bytes"] == len(canonical_json_bytes(broken)) <= 6000
+
+
+def test_recovery_commands_preserve_request_scope_and_execute(indexed_world):
+    world = indexed_world
+    authorized = _add_claim(world, "delegated", [WS_DELEGATED])
+    _capture(world)
+    flags = ("--workspace", WS_DELEGATED, "--source", SRC, "--unit", "unit-demo-l01",
+             "--concept", CONCEPT, "--mode", "lexical")
+    answer = _read(world, *flags, "--budget-chars", "1000")
+    assert answer["budget"]["overflow"] is True
+    assert answer["budget"]["states"]["claims"] == "omitted"
+    command = answer["budget"]["recovery"]["claims"]
+    assert command == (
+        f"research-context 'expected value' --include claims --source {SRC} --unit unit-demo-l01"
+        f" --workspace {WS_DELEGATED} --concept {CONCEPT} --mode lexical"
+    )
+    assert command in answer["next_commands"]
+    recovered = _ok(_los(world, *shlex.split(command), "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", recovered)
+    assert recovered["budget"]["states"]["claims"] == "delivered"
+    [claim] = recovered["canonical_notes_and_claims"]["items"]
+    assert claim["note_id"] == authorized and claim["contexts"] == [WS_DELEGATED]
+    assert recovered["budget"]["used_bytes"] <= recovered["budget"]["limit_bytes"]
+
+
+def test_qualified_budget_handles_oversized_units_and_recovers(indexed_world):
+    world = indexed_world
+    _add_claim(world, "giant", [], statement="Expected value " + "ä" * 1000, limitations="l" * 200)
+    _add_claim(world, "small", [])
+    _capture(world)
+    full = _ok(_los(world, "research-context", QUERY, "--qualified", "--budget-chars", "20000", "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", full)
+    assert full["budget"]["states"] == {
+        "passages": "delivered", "observations": "delivered",
+        "claims": "delivered", "concepts": "delivered",
+    }
+    assert [len(item["statement"]["text"].encode("utf-8"))
+            for item in full["canonical_notes_and_claims"]["items"]] == [2015, 24]
+    tight = _ok(_los(world, "research-context", QUERY, "--qualified", "--budget-chars", "6000", "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", tight)
+    assert tight["budget"]["used_bytes"] == len(canonical_json_bytes(tight)) <= 6000
+    assert tight["budget"]["states"]["passages"] == "omitted"
+    assert tight["budget"]["states"]["claims"] == "partial"
+    assert tight["budget"]["omitted"]["passages"] == 1
+    kept = tight["canonical_notes_and_claims"]["items"]
+    assert kept == full["canonical_notes_and_claims"]["items"][:len(kept)]
+    assert all(item["statement"]["truncated"] == [] for item in kept)
+    commands = tight["budget"]["recovery"]
+    assert set(commands) == {"passages", "claims"}
+    assert tight["next_commands"][0] in commands.values()
+    recovered = _ok(_los(world, *shlex.split(commands["claims"]), "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", recovered)
+    assert recovered["budget"]["states"]["claims"] == "delivered"
+    assert len(recovered["canonical_notes_and_claims"]["items"]) == 2
+
+
+def test_budget_matrix_covers_every_category_combination(indexed_world):
+    import itertools
+
+    world = indexed_world
+    for number in range(3):
+        _add_claim(world, f"matrix-{number}", [])
+    _capture(world)
+    full = _direct(world, include=["passages,observations,claims,concepts"], budget_chars=20000)
+    validate_contract(ROOT, "research-context-v2.schema.json", full)
+    full_nodes = full["concept_neighbourhood"]["nodes"]
+    assert full_nodes
+    names = ("passages", "observations", "claims", "concepts")
+    for size in range(1, 5):
+        for combo in itertools.combinations(names, size):
+            selected = ",".join(combo)
+            for limit in (1000, 6000, 8000, 20000):
+                answer = _direct(world, include=[selected], budget_chars=limit)
+                validate_contract(ROOT, "research-context-v2.schema.json", answer)
+                _assert_budget_accounting(answer, limit, full)
+                concepts = answer["concept_neighbourhood"]
+                if "concepts" in combo:
+                    assert answer["budget"]["omitted"]["neighbourhood_nodes"] == (
+                        len(full_nodes) - len(concepts.get("nodes", []))
+                    )
+                    state = answer["budget"]["states"]["concepts"]
+                    assert (state == "delivered") == (answer["budget"]["omitted"]["neighbourhood_nodes"] == 0)
+                    if state in ("partial", "omitted"):
+                        assert "concepts" in answer["budget"]["recovery"]
+                    else:
+                        assert "concepts" not in answer["budget"]["recovery"]
+                else:
+                    assert concepts == {"requested": False}
+                    assert answer["budget"]["states"]["concepts"] == "not-requested"
+            assert _direct(world, include=[selected], budget_chars=6000) == _direct(
+                world, include=[selected], budget_chars=6000)

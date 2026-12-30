@@ -522,6 +522,83 @@ def _measure(payload: dict[str, object], budget: dict[str, object]) -> int:
     return size
 
 
+_BUDGET_ITEM_KEYS = {
+    "passages": "primary_material_passages",
+    "observations": "private_research_observations",
+    "claims": "canonical_notes_and_claims",
+}
+#: Fixed category cycle: claims first so a budget squeeze never silently drops
+#: the category that carries qualified knowledge; passages keep a fair share.
+_BUDGET_CATEGORY_ORDER = ("claims", "observations", "passages")
+_BUDGET_STATE_NAMES = ("passages", "observations", "claims", "concepts")
+
+
+def _recovery_command(request: ResearchContextRequest, category: str) -> str:
+    """One executable follow-up that re-runs this request for a single category.
+
+    Only options this request itself carried are echoed, so a client that could
+    issue the original call can issue the recovery call too; the query text is
+    shell-quoted. No --budget-chars is added: a category-only call is smaller
+    than the mixed answer that omitted the category.
+    """
+    parts = ["research-context", shlex.quote(request["query"]), "--include", category]
+    for flag, name in (("--source", "source"), ("--unit", "unit"),
+                       ("--workspace", "workspace"), ("--concept", "concept")):
+        value = request[name]
+        if value is not None:
+            parts.extend([flag, shlex.quote(value)])
+    if request["mode"] is not None:
+        parts.extend(["--mode", request["mode"]])
+    return " ".join(parts)
+
+
+def _shrink_graph(graph: Neighbourhood, omitted: dict[str, int]) -> bool:
+    """Drop the last node (and its edges and path) of the bounded neighbourhood."""
+    if not graph.paths:
+        return False
+    removed = graph.nodes.pop()["concept_id"]
+    graph.paths.pop()
+    graph.edges = [edge for edge in graph.edges if removed not in (edge["from"], edge["to"])]
+    graph.truncated = True
+    omitted["neighbourhood_nodes"] += 1
+    return True
+
+
+def _finish_commands(
+    payload: dict[str, object],
+    budget: dict[str, object],
+    qualified: bool,
+    recovery: Mapping[str, str],
+    buckets: Mapping[str, Mapping[str, object]],
+    states: Mapping[str, str],
+) -> None:
+    """Recovery map and next_commands from the items that actually survived."""
+    delivered = {
+        name: cast("list[dict[str, object]]", buckets[name]["items"]) for name in buckets
+    }
+    required = [str(item["follow_up"]) for item in delivered.get("observations", [])
+                if item.get("inspect_required")]
+    navigation = (
+        [str(item["follow_up"]) for item in delivered.get("passages", [])
+         if item.get("follow_up") is not None]
+        + [str(item["follow_up"]) for item in delivered.get("claims", [])]
+    )
+    chosen: dict[str, str] = {}
+    recovery_commands: list[str] = []
+    for name in _BUDGET_STATE_NAMES:
+        command = recovery.get(name)
+        if command and states.get(name) in ("partial", "omitted"):
+            chosen[name] = command
+            recovery_commands.append(command)
+    budget["recovery"] = chosen
+    # v2 puts required scientific inspections first; v1 keeps recovery and
+    # navigation first. Recovery commands enter before any item follow-up so an
+    # omitted category is never hidden behind the five-command cap.
+    commands = (required + recovery_commands + navigation if qualified
+                else recovery_commands + navigation + required)
+    payload["next_commands"] = list(dict.fromkeys(commands))[:5]
+
+
 def _apply_budget(
     payload: dict[str, object],
     passages: list[dict[str, object]],
@@ -531,50 +608,161 @@ def _apply_budget(
     limit: int,
     qualified: bool = False,
     guide: list[PageGuide] | None = None,
+    requested: frozenset[str] = frozenset(CATEGORIES),
+    recovery: Mapping[str, str] | None = None,
 ) -> None:
+    """Allocate one bounded answer across the requested epistemic categories.
+
+    Every delivered bucket is a ranking prefix (a later item is never chosen
+    before an earlier one) and non-empty requested categories take turns, so a
+    large category cannot starve another of its best representative. Items are
+    whole units; omissions are counted in ``budget.omitted``, classified in
+    ``budget.states`` and named by an executable command in ``budget.recovery``.
+    """
     if guide is not None:
         payload["page_guide"] = guide
-    ordered = {"claims": claims, "observations": private, "passages": passages}
-    omitted = {**dict.fromkeys(ordered, 0), "neighbourhood_nodes": 0}
-    budget: dict[str, object] = {"limit_bytes": limit, "used_bytes": 0, "overflow": False, "omitted": omitted}
+    groups: dict[str, list[dict[str, object]]] = {
+        "claims": claims, "observations": private, "passages": passages,
+    }
+    omitted: dict[str, int] = {"passages": 0, "observations": 0, "claims": 0, "neighbourhood_nodes": 0}
+    states: dict[str, str] = {name: "not-requested" for name in _BUDGET_STATE_NAMES}
+    budget: dict[str, object] = {
+        "limit_bytes": limit,
+        "used_bytes": 0,
+        "overflow": False,
+        "omitted": omitted,
+        "states": states,
+        "recovery": {},
+    }
     payload["budget"] = budget
-    while True:
-        payload["concept_neighbourhood"] = graph.to_dict() if graph is not None else {"requested": False}
-        required = [str(item["follow_up"]) for item in private if item["inspect_required"]]
-        navigation = (
-            [str(item["follow_up"]) for item in passages if item["follow_up"] is not None]
-            + [str(item["follow_up"]) for item in claims]
+
+    buckets: dict[str, dict[str, object]] = {}
+    available: dict[str, bool] = {}
+    for name in _BUDGET_CATEGORY_ORDER:
+        if name not in requested:
+            available[name] = False
+            continue
+        bucket = cast("dict[str, object]", payload[_BUDGET_ITEM_KEYS[name]])
+        buckets[name] = bucket
+        if name == "passages":
+            ok = bucket.get("status") == "ok"
+        elif name == "observations":
+            ok = str(bucket.get("store_state")) in {"available", "empty"}
+        else:
+            ok = True
+        available[name] = ok
+        states[name] = "unavailable" if not ok else ("empty" if not groups[name] else "pending")
+
+    initial_nodes = len(graph.nodes) if graph is not None else 0
+    if graph is not None and initial_nodes == 0:
+        states["concepts"] = "empty"
+
+    def sync_graph() -> None:
+        payload["concept_neighbourhood"] = (
+            graph.to_dict() if graph is not None else {"requested": False}
         )
-        # v2 puts required scientific inspections first; v1 keeps its order.
-        commands = required + navigation if qualified else navigation + required
-        payload["next_commands"] = list(dict.fromkeys(commands))[:5]
+
+    sync_graph()
+
+    # Phase A: the whole answer as ranked. next_commands and the (empty)
+    # recovery map are part of the measured payload before any size decision.
+    for name in _BUDGET_CATEGORY_ORDER:
+        if name in buckets and available[name] and groups[name]:
+            states[name] = "delivered"
+    if graph is not None and initial_nodes:
+        states["concepts"] = "delivered"
+    while True:
+        _finish_commands(payload, budget, qualified, recovery or {}, buckets, states)
         if _measure(payload, budget) <= limit:
             return
-        if guide:
-            # Drop weaker alternatives before removing any complete evidence.
-            # Ties go to the last group, preserving the highest ranked hits.
-            group = max(reversed(guide), key=lambda row: len(row["alternatives"]))
-            if group["alternatives"]:
-                group["alternatives"].pop()
-                group["omitted"] += 1
+        group = max(
+            (row for row in guide or [] if row["alternatives"]),
+            key=lambda row: len(row["alternatives"]), default=None,
+        )
+        if group is None:
+            break
+        group["alternatives"].pop()
+        group["omitted"] += 1
+
+    # Phase B: rebuild from empty under the strict limit. The bucket list may be
+    # the same object as the candidate list the handler returned, so rebind it
+    # rather than clearing it in place.
+    for name in buckets:
+        buckets[name]["items"] = []
+    for name in _BUDGET_STATE_NAMES:
+        if states[name] == "delivered":
+            states[name] = "pending"
+    _finish_commands(payload, budget, qualified, {}, buckets, states)
+    while (_measure(payload, budget) > limit and graph is not None
+           and _shrink_graph(graph, omitted)):
+        sync_graph()
+    if _measure(payload, budget) > limit:
+        # Mandatory context alone exceeds the limit: nothing can be delivered.
+        for name in _BUDGET_CATEGORY_ORDER:
+            if name in buckets and available[name] and groups[name]:
+                omitted[name] = len(groups[name])
+                states[name] = "omitted"
+        if graph is not None and initial_nodes:
+            states["concepts"] = "omitted"
+        if guide is not None:
+            guide.clear()
+        budget["overflow"] = True
+        _finish_commands(payload, budget, qualified, recovery or {}, buckets, states)
+        _measure(payload, budget)
+        return
+
+    counts: dict[str, int] = {name: 0 for name in _BUDGET_CATEGORY_ORDER}
+    active = [name for name in _BUDGET_CATEGORY_ORDER
+              if name in buckets and available[name] and groups[name]]
+    while active:
+        progressed = False
+        for name in list(active):
+            idx = counts[name]
+            if idx >= len(groups[name]):
+                active.remove(name)
                 continue
-        largest = max(ordered, key=lambda bucket: len(ordered[bucket]))
-        if ordered[largest]:
-            ordered[largest].pop()
-            if largest == "passages" and guide:
-                guide.pop()
-            omitted[largest] += 1
-        elif graph is not None and graph.paths:
-            removed = graph.nodes.pop()["concept_id"]
-            graph.paths.pop()
-            graph.edges = [edge for edge in graph.edges if removed not in (edge["from"], edge["to"])]
-            graph.truncated = True
-            omitted["neighbourhood_nodes"] += 1
-        else:
-            # F06: mandatory context and explicit seeds alone exceed the budget.
+            items = cast("list[dict[str, object]]", buckets[name]["items"])
+            items.append(groups[name][idx])
+            _finish_commands(payload, budget, qualified, {}, buckets, states)
+            if _measure(payload, budget) <= limit:
+                counts[name] = idx + 1
+                progressed = True
+            else:
+                items.pop()
+                _finish_commands(payload, budget, qualified, {}, buckets, states)
+                active.remove(name)
+        if not progressed:
+            break
+
+    # Final states, recovery commands and follow-ups share the same limit; each
+    # iteration removes exactly one delivered item, so the loop always ends.
+    while True:
+        if guide is not None:
+            # One guide row per delivered passage, in rank order: a passage the
+            # budget dropped has no page guide either (F05).
+            del guide[counts.get("passages", 0):]
+        for name in _BUDGET_CATEGORY_ORDER:
+            if name not in buckets or not available[name]:
+                continue
+            kept = counts.get(name, 0)
+            omitted[name] = len(groups[name]) - kept
+            states[name] = ("empty" if not groups[name] else
+                            "delivered" if kept == len(groups[name]) else
+                            "omitted" if kept == 0 else "partial")
+        if graph is not None and initial_nodes:
+            states["concepts"] = ("delivered" if omitted["neighbourhood_nodes"] == 0 else
+                                  "omitted" if not graph.nodes else "partial")
+        _finish_commands(payload, budget, qualified, recovery or {}, buckets, states)
+        if _measure(payload, budget) <= limit:
+            return
+        donors = [name for name in _BUDGET_CATEGORY_ORDER if counts.get(name, 0) > 0]
+        if not donors:
             budget["overflow"] = True
             _measure(payload, budget)
             return
+        donor = max(donors, key=lambda name: (counts[name], -_BUDGET_CATEGORY_ORDER.index(name)))
+        counts[donor] -= 1
+        cast("list[dict[str, object]]", buckets[donor]["items"]).pop()
 
 
 @register("research.context", kind="query", lock="shared", effects=OperationEffects.READ)
@@ -639,5 +827,9 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         "canonical_notes_and_claims": canonical,
         "coverage_note": COVERAGE_NOTE_V2 if qualified else COVERAGE_NOTE,
     }
-    _apply_budget(payload, passages, observation_items, claims, graph, budget, qualified, guide)
+    _apply_budget(
+        payload, passages, observation_items, claims, graph, budget, qualified, guide,
+        requested=include,
+        recovery={name: _recovery_command(request, name) for name in CATEGORIES},
+    )
     return Result(payload)

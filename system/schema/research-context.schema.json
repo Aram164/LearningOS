@@ -764,6 +764,78 @@
               "minimum": 0
             }
           }
+        },
+        "states": {
+          "description": "Per-category outcome of allocation: not requested, requested but empty, requested but unavailable, partially delivered, wholly omitted by the budget, or fully delivered",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "passages",
+            "observations",
+            "claims",
+            "concepts"
+          ],
+          "properties": {
+            "passages": {
+              "enum": [
+                "not-requested",
+                "empty",
+                "unavailable",
+                "partial",
+                "omitted",
+                "delivered"
+              ]
+            },
+            "observations": {
+              "enum": [
+                "not-requested",
+                "empty",
+                "unavailable",
+                "partial",
+                "omitted",
+                "delivered"
+              ]
+            },
+            "claims": {
+              "enum": [
+                "not-requested",
+                "empty",
+                "unavailable",
+                "partial",
+                "omitted",
+                "delivered"
+              ]
+            },
+            "concepts": {
+              "enum": [
+                "not-requested",
+                "empty",
+                "unavailable",
+                "partial",
+                "omitted",
+                "delivered"
+              ]
+            }
+          }
+        },
+        "recovery": {
+          "description": "Executable follow-up for each category omitted or only partially delivered by the budget; only the options the request itself carried are echoed",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "passages": {
+              "type": "string"
+            },
+            "observations": {
+              "type": "string"
+            },
+            "claims": {
+              "type": "string"
+            },
+            "concepts": {
+              "type": "string"
+            }
+          }
         }
       },
       "description": "Serialized UTF-8 bytes of this whole answer (canonical compact JSON); overflow is true when the mandatory fields alone exceed limit_bytes after every optional item was omitted."
