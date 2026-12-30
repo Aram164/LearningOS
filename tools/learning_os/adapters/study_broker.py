@@ -75,6 +75,15 @@ from learning_os.adapters.broker_protocol import (
 from learning_os.adapters.broker_protocol import (
     GATE_SOCK_ENV as GATE_SOCK_ENV,
 )
+from learning_os.adapters.evidence_assembly import (
+    assemble_evidence_and_utilization as assemble_evidence_and_utilization,
+)
+from learning_os.adapters.evidence_assembly import (
+    load_receipts_from_trial_dir as load_receipts_from_trial_dir,
+)
+from learning_os.adapters.evidence_assembly import (
+    render_study_tool_guidance as render_study_tool_guidance,
+)
 from learning_os.adapters.process_group import (
     OutputLimitExceeded,
     communicate_bounded,

@@ -46,6 +46,7 @@
       "tests/test_material_reading_cards.py",
       "tests/test_material_cards_batch.py",
       "tests/test_cognitive_io_projections.py",
+      "tests/test_evidence_assembly.py",
       "tests/test_material_span.py",
       "tests/test_pdf_links.py",
       "tests/test_retrieval_foundation.py",

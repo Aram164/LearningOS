@@ -138,6 +138,7 @@ files = [
   "tools/learning_os/adapters/broker_protocol.py",
   "tools/learning_os/adapters/broker_client.py",
   "tools/learning_os/adapters/study_broker.py",
+  "tools/learning_os/adapters/evidence_assembly.py",
   "tools/learning_os/adapters/study_read_worker.py",
   "tools/learning_os/adapters/keeper_ingress.py",
   "tools/learning_os/adapters/study_ingress.py",

@@ -71,6 +71,7 @@ GROUPS: dict[str, list[str]] = {
         "test_embedding_cache.py",
         "test_material_cards_batch.py",
         "test_cognitive_io_projections.py",
+        "test_evidence_assembly.py",
         "test_pdf_links.py",
         "test_retrieval_foundation.py",
         "test_retrieval_lifecycle.py",
