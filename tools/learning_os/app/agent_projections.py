@@ -368,9 +368,9 @@ def resolve_heading_to_section_index(content: str, heading_query: str) -> int | 
     return None
 
 
-def _tokenize(text: str) -> list[str]:
+def _tokenize(passage: str) -> list[str]:
     out: list[str] = []
-    for raw in _TOKEN_RE.findall(text.casefold()):
+    for raw in _TOKEN_RE.findall(passage.casefold()):
         parts = [raw]
         if "-" in raw:
             parts.extend(part for part in raw.split("-") if len(part) >= 2)

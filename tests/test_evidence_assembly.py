@@ -208,8 +208,12 @@ def test_load_receipts_from_trial_dir_roundtrip(tmp_path: Path) -> None:
         json.dumps({"note_id": "note-1", "path": "knowledge/notes/n1.md", "content_sha256": f"sha256:{SHA_A}", "content": "Hello world proof."}),
         encoding="utf-8",
     )
+    shown = (tmp_path / "results/01.stdout").read_bytes()
+    (tmp_path / "shown").mkdir()
+    (tmp_path / "shown/01.txt").write_bytes(shown)
+    (tmp_path / "results/01.stdout").write_bytes(shown.replace(b"proof.", b"proof. Hidden claim."))
     (tmp_path / "TRACE.jsonl").write_text(
-        json.dumps({"n": 1, "requested": ["note-read", "note-1"], "exit_code": 0, "wall_ms": 42.1, "stdout_bytes": 120, "shown_bytes": 120, "result": "results/01.stdout"}) + "\n",
+        json.dumps({"n": 1, "requested": ["note-read", "note-1"], "exit_code": 0, "wall_ms": 42.1, "stdout_bytes": 120, "shown_bytes": len(shown), "shown": "shown/01.txt", "result": "results/01.stdout"}) + "\n",
         encoding="utf-8",
     )
     receipts = load_receipts_from_trial_dir(tmp_path)
@@ -221,6 +225,25 @@ def test_load_receipts_from_trial_dir_roundtrip(tmp_path: Path) -> None:
     }])
     assert len(res.entries) == 1
     assert res.entries[0].resolved.digest == f"sha256:{SHA_A}"
+
+    binding = {"key": "E", "calls": ["C01"], "selector": {"kind": "note", "note_id": "note-1"},
+               "quote_anchor": "Hidden claim", "claim": "invisible"}
+    with pytest.raises(EvidenceAssemblyError, match="not found"):
+        assemble_evidence_and_utilization(receipts, [binding])
+    with pytest.raises(EvidenceAssemblyError, match="duplicate call"):
+        assemble_evidence_and_utilization(receipts * 2, [])
+    trace = tmp_path / "TRACE.jsonl"
+    row = json.loads(trace.read_text())
+    for name in ("../outside", "missing", "shown/01.txt", None):
+        trace.write_text(json.dumps({**row, "shown": name, "shown_bytes": len(shown) - 1}))
+        assert load_receipts_from_trial_dir(tmp_path)[0].payload is None
+    ref = {**json.loads(shown), "content": {"ref": "previously_delivered", "seen_in": "C00"}}
+    for state, data in (("completed", ref), ("failed", json.loads(shown))):
+        wrapped = json.dumps({"format": "evidence-v1", "state": state, "result": data}).encode()
+        (tmp_path / "shown/01.txt").write_bytes(wrapped)
+        trace.write_text(json.dumps({**row, "shown_bytes": len(wrapped)}))
+        with pytest.raises(EvidenceAssemblyError):
+            assemble_evidence_and_utilization(load_receipts_from_trial_dir(tmp_path), [binding])
 
 
 def test_render_study_tool_guidance_contains_critical_guardrails() -> None:
@@ -314,3 +337,26 @@ def test_assemble_real_payload_shapes_fts_atlas_related_and_closest() -> None:
             "claim": "Should fail closed because two closest sections match note-sel.",
         }])
     assert exc.value.code == "ambiguous_selector"
+
+
+def test_bounded_pdf_cannot_credit_memory_other_pages_or_partial_display(tmp_path: Path) -> None:
+    meta = {"contract": "material-span-compact-v1", "material": "a.pdf"}
+    span = {"file_sha256": SHA_A, "pages_delivered": [1, 2], "excerpt_complete": True}
+    body = "\n".join(["C01 | 4 calls and 5s left | exit 0 | bounded view", json.dumps(meta), json.dumps(span),
+                      "--- PDF p.1 ---", "Only one", "--- PDF p.2 ---", "Only two", '["Private memory"]'])
+    binding = {"key": "E", "calls": ["C01"], "selector": {"kind": "pdf_span", "material": "a.pdf", "page": 2},
+               "quote_anchor": "Only two", "claim": "two"}
+    for suffix in ("", "\n[tool display limit, partial output]"):
+        shown = (body + suffix).encode()
+        (tmp_path / "shown").write_bytes(shown)
+        (tmp_path / "TRACE.jsonl").write_text(json.dumps({"n": 1, "requested": ["material-study-span"],
+            "exit_code": 0, "shown": "shown", "shown_bytes": len(shown)}))
+        receipts = load_receipts_from_trial_dir(tmp_path)
+        if suffix:
+            with pytest.raises(EvidenceAssemblyError):
+                assemble_evidence_and_utilization(receipts, [binding])
+            continue
+        assert len(assemble_evidence_and_utilization(receipts, [binding]).entries) == 1
+        for anchor in ("Private memory", "Only one", "ONLY TWO"):
+            with pytest.raises(EvidenceAssemblyError):
+                assemble_evidence_and_utilization(receipts, [{**binding, "quote_anchor": anchor}])

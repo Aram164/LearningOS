@@ -1108,11 +1108,9 @@ class StudyBroker:
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
         # Opt-in Phase 4 in-memory session evidence deduplication (disabled by default).
-        enable_dedup = (
-            session_dedup
-            if session_dedup is not None
-            else os.environ.get("LOS_SESSION_DEDUP") == "1"
-        )
+        # A caller must own the display and signal compaction. Ambient flags
+        # cannot establish that contract for native clients.
+        enable_dedup = session_dedup is True
         self._evidence_ledger: SessionEvidenceLedger | None = (
             SessionEvidenceLedger(
                 session_id=self.session_id,
@@ -1566,7 +1564,7 @@ class StudyBroker:
         if (
             self._evidence_ledger is None
             or result.exit_code != 0
-            or command not in STUDY_READ_COMMANDS
+            or command not in {"material-search", "material-card", "material-cards", "note-read", "dossier"}
             or not result.stdout.lstrip().startswith("{")
         ):
             return result
@@ -2364,6 +2362,15 @@ class StudyBroker:
         if self._custom_runner is None and not self._check_code_generation_coherent():
             return _refuse(_CODE_GEN_REFUSAL_MSG)
         tool = req.get("tool")
+        if tool == "reopen" and self._evidence_ledger is not None:
+            call_id, pin = req.get("call_id"), req.get("sha256")
+            if isinstance(call_id, str) and isinstance(pin, str):
+                encoded = self._evidence_ledger.reopen(call_id, pin)
+                if encoded is not None:
+                    return BrokerResult(exit_code=0, stdout=encoded + "\n", stderr="")
+            return _refuse("study broker: evidence expired or mismatched, repeat the read with bypass_dedup")
+        if tool == "los" and req.get("context_compacted") is True:
+            self.notify_context_compaction()
         if tool == "los":
             return self._handle_los(req)
         if tool == "seal_envelope":

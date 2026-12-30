@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from learning_os.store.strict_json import loads_strict
+
 SelectorKind = Literal["pdf_span", "pdf_hit", "note", "card", "dossier", "record"]
 VALID_SELECTOR_KINDS: frozenset[str] = frozenset({
     "pdf_span", "pdf_hit", "note", "card", "dossier", "record",
@@ -153,7 +155,7 @@ def _extract_pdf_pages_text(excerpt: str, wanted_pages: Sequence[int]) -> str:
     for i in range(1, len(parts), 2):
         by_page[int(parts[i])] = parts[i + 1]
     chosen = [by_page[p] for p in wanted_pages if p in by_page]
-    return "\n".join(chosen) if chosen else excerpt
+    return "\n".join(chosen) if len(chosen) == len(wanted_pages) else ""
 
 
 def _extract_objects_from_receipt(receipt: CallReceipt) -> list[ResolvedObject]:
@@ -166,6 +168,8 @@ def _extract_objects_from_receipt(receipt: CallReceipt) -> list[ResolvedObject]:
     if receipt.exit_code != 0 or not isinstance(receipt.payload, Mapping):
         return []
     payload = receipt.payload
+    if _has_reference(payload):
+        return []  # Cite the original call instead of crediting a reference.
     cid = receipt.call_id
     out: list[ResolvedObject] = []
 
@@ -485,8 +489,65 @@ def _card_mapping_to_object(
     )
 
 
+def _has_reference(value: object) -> bool:
+    if isinstance(value, dict):
+        return ("reopen" in value or "toc_ref" in value or value.get("ref") == "previously_delivered"
+                or any(_has_reference(v) for v in value.values()))
+    if isinstance(value, list):
+        return any(_has_reference(v) for v in value)
+    return isinstance(value, str) and "[previously_delivered in " in value
+
+
+def _visible_payload(root: Path, row: dict[str, object], cid: str) -> object:
+    """Only decode complete, attributable displays. Never fall back to raw stdout."""
+    name = row.get("shown")
+    if not isinstance(name, str) or Path(name).is_absolute():
+        return None
+    try:
+        path = (root / name).resolve()
+        if not path.is_relative_to(root.resolve()) or not path.is_file():
+            return None
+        raw = path.read_bytes()
+        if not raw or len(raw) != row.get("shown_bytes"):
+            return None
+        body = raw.decode("utf-8")
+        header, _, rest = body.partition("\n")
+        if header.startswith(f"{cid} | ") and header.endswith(" | exit 0 | bounded view"):
+            body = rest
+            if body.endswith("[tool display limit, partial output]"):
+                return None
+            first, _, tail = body.partition("\n")
+            meta = loads_strict(first)
+            if isinstance(meta, dict) and tail and str(meta.get("contract", "")).startswith("material-span"):
+                # Legacy single-span display ends in a separate memory list.
+                # Never attribute that list or a second span to the first PDF.
+                fields, _, remainder = tail.partition("\n")
+                excerpt, sep, memory = remainder.rpartition("\n")
+                span = loads_strict(fields)
+                if not isinstance(span, dict) or not sep or not excerpt:
+                    return None
+                if memory and not isinstance(loads_strict(memory), list):
+                    return None
+                if any(line.startswith("{") for line in excerpt.splitlines()):
+                    return None
+                pages = tuple(int(page) for page in _PDF_PAGE_HDR_RE.findall(excerpt))
+                if not pages or pages != _parse_pages_spec(span.get("pages_delivered")):
+                    return None
+                return {**meta, "spans": [{**span, "excerpt": excerpt}]}
+            if isinstance(meta, dict) and tail and "note_id" in meta and "content" not in meta:
+                return {**meta, "content": tail}
+            if isinstance(meta, dict) and tail and "query" in meta and "hits" not in meta:
+                return {**meta, "hits": [loads_strict(line) for line in tail.splitlines()]}
+        data = loads_strict(body)
+        if isinstance(data, dict) and data.get("format") == "evidence-v1":
+            return data.get("result") if data.get("state") == "completed" else None
+        return data
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
 def load_receipts_from_trial_dir(trial_dir: Path) -> list[CallReceipt]:
-    """Load recorded ``TRACE.jsonl`` and ``results/*.stdout`` receipts from one session directory."""
+    """Load recorded ``TRACE.jsonl`` and model-visible receipts from one session directory."""
     trace_path = trial_dir / "TRACE.jsonl"
     if not trace_path.is_file():
         raise EvidenceAssemblyError("missing_trace", f"TRACE.jsonl not found under {trial_dir}")
@@ -494,21 +555,13 @@ def load_receipts_from_trial_dir(trial_dir: Path) -> list[CallReceipt]:
     for raw_line in trace_path.read_text(encoding="utf-8").splitlines():
         if not raw_line.strip():
             continue
-        row = json.loads(raw_line)
+        row = loads_strict(raw_line)
+        if not isinstance(row, dict):
+            raise EvidenceAssemblyError("invalid_trace", "expected a trace object")
         num = int(row["n"])
         req = tuple(str(x) for x in (row.get("requested") or ()))
         cmd = req[0] if req else ""
-        res_rel = row.get("result")
-        payload: object = None
-        if isinstance(res_rel, str):
-            res_path = trial_dir / res_rel
-            if res_path.is_file():
-                raw_text = res_path.read_text(encoding="utf-8", errors="replace").strip()
-                if raw_text.startswith(("{", "[")):
-                    try:
-                        payload = json.loads(raw_text)
-                    except ValueError:
-                        payload = None
+        payload = _visible_payload(trial_dir, row, f"C{num:02d}")
         receipts.append(CallReceipt(
             call_id=f"C{num:02d}",
             number=num,
@@ -533,10 +586,12 @@ def _selector_matches(obj: ResolvedObject, selector: Mapping[str, object]) -> bo
         if isinstance(sel_mat, str) and sel_mat:
             if obj.object_id != sel_mat:
                 return False
-        elif sel_sha:
+        if "sha256" in selector and not sel_sha:
+            return False
+        if sel_sha:
             if obj.digest != sel_sha:
                 return False
-        else:
+        elif not isinstance(sel_mat, str) or not sel_mat:
             return False
         wanted_pages = _parse_pages_spec(
             selector.get("pages") if "pages" in selector else selector.get("page")
@@ -571,17 +626,19 @@ def _verify_quote_anchor(resolved: ResolvedObject, selector: Mapping[str, object
     """Verify ``quote_anchor`` appears verbatim (whitespace-normalized) and return a bounded excerpt."""
     haystack = resolved.delivered_text
     if resolved.kind == "pdf_span":
-        wanted = _parse_pages_spec(selector.get("pages"))
+        wanted = _parse_pages_spec(selector.get("pages", selector.get("page")))
+        if len(resolved.pages) > 1 and not _PDF_PAGE_HDR_RE.search(haystack):
+            raise EvidenceAssemblyError("ambiguous_page", "multiple pages without page boundaries")
         haystack = _extract_pdf_pages_text(haystack, wanted)
     norm_hay = _norm_ws(haystack)
     norm_anc = _norm_ws(anchor)
     if not norm_anc:
         raise EvidenceAssemblyError("empty_quote_anchor", "quote_anchor must not be blank")
-    pos = norm_hay.casefold().find(norm_anc.casefold())
+    pos = norm_hay.find(norm_anc)
     if pos < 0 and resolved.kind == "pdf_hit":
         # FTS discovery snippets wrap matched terms in [brackets]; strip markers for snippet anchors only.
         clean_hay = _FTS_MARK_RE.sub(r"\1", norm_hay)
-        pos = clean_hay.casefold().find(norm_anc.casefold())
+        pos = clean_hay.find(norm_anc)
         if pos >= 0:
             norm_hay = clean_hay
     if pos < 0:
@@ -616,6 +673,8 @@ def assemble_evidence_and_utilization(
     - ``quote_anchor`` (optional verbatim anchor verified against delivered text)
     """
     by_call: dict[str, CallReceipt] = {r.call_id: r for r in receipts}
+    if len(by_call) != len(receipts):
+        raise EvidenceAssemblyError("duplicate_call", "duplicate call ID in trace")
     objects_by_call: dict[str, list[ResolvedObject]] = {
         r.call_id: _extract_objects_from_receipt(r) for r in receipts
     }
@@ -664,9 +723,10 @@ def assemble_evidence_and_utilization(
                 raise EvidenceAssemblyError(
                     "failed_call", f"{key}: call {cid} exited with {receipt.exit_code}", key=key,
                 )
-            for obj in objects_by_call.get(cid, ()):
-                if _selector_matches(obj, selector):
-                    matched.append(obj)
+            support = [obj for obj in objects_by_call[cid] if _selector_matches(obj, selector)]
+            if not support:
+                raise EvidenceAssemblyError("unresolved_selector", f"{key}: no matching delivery in {cid}", key=key)
+            matched.extend(support)
 
         # Deduplicate identical object resolutions across multiple supporting calls
         # (e.g. a search call + a full span read on the same PDF), preferring full reads.
@@ -692,7 +752,8 @@ def assemble_evidence_and_utilization(
             if not isinstance(anchor_raw, str):
                 raise EvidenceAssemblyError("invalid_quote_anchor", f"{key}: quote_anchor must be a string", key=key)
             try:
-                excerpt = _verify_quote_anchor(resolved, selector, anchor_raw)
+                for support_obj in matched:
+                    excerpt = _verify_quote_anchor(support_obj, selector, anchor_raw)
             except EvidenceAssemblyError as exc:
                 raise EvidenceAssemblyError(exc.code, str(exc), key=key) from exc
         else:

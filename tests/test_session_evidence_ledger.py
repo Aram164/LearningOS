@@ -72,7 +72,11 @@ def test_monotonic_detail_level_never_suppresses_higher_detail_read(tmp_path: Pa
     assert card3["ref"] == "previously_delivered"
     assert card3["seen_in"] == "C02"
     assert card3["digest"] == SHA_B
-    assert "material-card card-1" in card3["reopen"]
+    pin = card3["reopen"]
+    assert pin["tool"] == "reopen"
+    assert json.loads(ledger.reopen(pin["call_id"], pin["sha256"])) == card2
+    full = {**full_card_payload, "contract": "material-cards-full-v1"}
+    assert ledger.apply_to_response(call_id="C04", command="material-cards", payload=full).deduped_items == 0
 
 
 def test_two_phase_commit_does_not_mark_truncated_items_delivered(tmp_path: Path) -> None:
@@ -100,7 +104,7 @@ def test_two_phase_commit_does_not_mark_truncated_items_delivered(tmp_path: Path
             },
         ],
     }
-    # Truncate right after card-first so card-second-truncated is completely cut off!
+    # The prefix of card-first survives, but its trailing fields do not.
     out1 = ledger.apply_to_response(
         call_id="C01", command="material-cards", payload=batch_payload, max_chars=430,
     )
@@ -109,14 +113,14 @@ def test_two_phase_commit_does_not_mark_truncated_items_delivered(tmp_path: Path
     assert "card-second-truncated" not in out1.displayed_text
     assert out1.dropped_by_truncation >= 1
 
-    # Card-first committed; card-second-truncated MUST still be NEVER_DELIVERED!
-    assert ledger.inspect_state(("card", "card-first", "1"), SHA_B, DetailLevel.FULL) == DeliveryState.DELIVERED_CURRENT
+    # Neither item can be certified in an incomplete document.
+    assert ledger.inspect_state(("card", "card-first", "1"), SHA_B, DetailLevel.FULL) == DeliveryState.NEVER_DELIVERED
     assert ledger.inspect_state(("card", "card-second-truncated", "1"), SHA_C, DetailLevel.FULL) == DeliveryState.NEVER_DELIVERED
 
-    # Next call without truncation: card-first deduplicates, card-second-truncated delivers in full!
+    # A complete read delivers both.
     out2 = ledger.apply_to_response(call_id="C02", command="material-cards", payload=batch_payload)
     assert isinstance(out2.payload, dict)
-    assert out2.payload["results"][0]["card"]["ref"] == "previously_delivered"
+    assert out2.payload == batch_payload
     assert "Change Data Capture" in out2.payload["results"][1]["card"]["paraphrase"]
 
 
@@ -137,7 +141,8 @@ def test_digest_mutation_forces_full_redelivery_with_changed_since(tmp_path: Pat
     out2 = ledger.apply_to_response(call_id="C02", command="note-read", payload=note_v1)
     assert isinstance(out2.payload, dict) and isinstance(out2.payload["content"], dict)
     assert out2.payload["content"]["seen_in"] == "C01"
-    assert out2.payload["content"]["reopen"] == "note-read note-1"
+    pin = out2.payload["content"]["reopen"]
+    assert json.loads(ledger.reopen(pin["call_id"], pin["sha256"])) == note_v1["content"]
     # Mutated digest MUST redeliver in full with changed_since!
     out3 = ledger.apply_to_response(call_id="C03", command="note-read", payload=note_v2)
     assert out3.changed_redeliveries == 1
@@ -166,7 +171,8 @@ def test_dossier_cross_unit_dedup_and_note_toc_dedup(tmp_path: Path) -> None:
     assert isinstance(r2.payload, dict) and isinstance(r2.payload["content"], str)
     assert "L04 SPOOF operator fusion." in r2.payload["content"]
     assert "previously_delivered in C11" in r2.payload["content"]
-    assert "reopen: dossier unit-amls-l04 --no-dedup" in r2.payload["content"]
+    pin, _ = json.JSONDecoder().raw_decode(r2.payload["content"].split("reopen: ")[1])
+    assert json.loads(ledger.reopen(pin["call_id"], pin["sha256"])) == shared_sm
 
     # Note section read follow-up deduplicates repeated inline TOC while delivering new section!
     toc_lines = [f"{i}:## Section {i} Title (L{i*10}-{i*10+9}, 900B)" for i in range(12)]
@@ -185,7 +191,10 @@ def test_dossier_cross_unit_dedup_and_note_toc_dedup(tmp_path: Path) -> None:
     assert isinstance(out_n2.payload, dict)
     assert "toc" not in out_n2.payload
     assert out_n2.payload["toc_ref"]["seen_in"] == "C20"
-    assert out_n2.payload["toc_ref"]["reopen"] == "note-read note-long --toc"
+    pin = out_n2.payload["toc_ref"]["reopen"]
+    assert json.loads(ledger.reopen(pin["call_id"], pin["sha256"])) == toc_lines
+    complete = {**n1, "sections": [], "contract": "note-toc-v1", "toc": [*toc_lines, "more"]}
+    assert ledger.apply_to_response(call_id="C22", command="note-read", payload=complete).payload == complete
     assert "Body of section 0." in out_n2.payload["sections"][0]["text"]
 
 
@@ -253,12 +262,43 @@ def test_study_broker_opt_in_dedup_and_cleanup_on_close(mini_repo: Path) -> None
         assert len(r2.stdout) < len(r1.stdout)
         parsed2 = json.loads(r2.stdout)
         assert parsed2["content"]["seen_in"] == "C01"
-        assert parsed2["content"]["reopen"] == "note-read note-demo"
+        request = parsed2["content"]["reopen"]
+        assert json.loads(broker_opt.handle_request(request).stdout) == json.loads(note_payload)["content"]
+        assert broker_opt.handle_request({**request, "sha256": SHA_B}).exit_code != 0
+        assert broker_opt.handle_request({**request, "call_id": "C02"}).exit_code != 0
 
         # Context compaction invalidates ledger -> next read delivers in full again
         assert broker_opt.notify_context_compaction() >= 1
+        assert broker_opt.handle_request(request).exit_code != 0
         r3 = broker_opt.handle_request({"tool": "los", "argv": ["note-read", "note-demo"]})
         assert isinstance(json.loads(r3.stdout)["content"], str)
     finally:
         broker_opt.close()
     assert broker_opt.evidence_ledger is not None and broker_opt.evidence_ledger.entry_count() == 0
+
+
+def test_windows_source_identity_and_bounds(tmp_path: Path) -> None:
+    ledger = _make_ledger(tmp_path, reanchor=1000)
+    note = {"contract": "note-content", "note_id": "n", "content_sha256": SHA_A,
+            "offset": 4, "next_offset": 604, "content": "a" * 600}
+    for i, patch in enumerate(({}, {"content": "a" * 601}, {"frontmatter_omitted": True},
+                               {"content": "a" * 599 + "b"})):
+        value = {**note, **patch}
+        assert ledger.apply_to_response(call_id=f"C0{i}", command="note-read", payload=value).payload == value
+    source = {"material": "A", "title": "book" * 100, "sha256": SHA_B}
+    other = {**source, "material": "B"}
+    for i, sources in enumerate(({"S1": source}, {"S1": other})):
+        assert ledger.apply_to_response(call_id=f"C1{i}", command="material-search",
+                                        payload={"sources": sources}).deduped_items == 0
+    data = {"sources": {"S1": other, "S2": source}, "leads": [{"nested": {"src": "S2"}}]}
+    out = ledger.apply_to_response(call_id="C12", command="material-search", payload=data)
+    assert out.deduped_items == 2 and isinstance(out.payload, dict)
+    assert out.payload["leads"] == data["leads"]
+    assert out.payload["sources"]["S2"]["seen_in"] == "C10"
+    assert out.payload["sources"]["S2"]["src"] == "S1"
+    for i in range(300):
+        ledger.apply_to_response(call_id=f"C{i+20}", command="note-read", payload={**note, "note_id": str(i)})
+    assert ledger.entry_count() == 256
+    enormous = {**note, "content": "z" * 2_097_153}
+    for call in ("C321", "C322"):
+        assert not ledger.apply_to_response(call_id=call, command="note-read", payload=enormous).deduped_items
