@@ -232,7 +232,11 @@ def test_answer_schema_and_inline_schemas_cover_the_allowlist() -> None:
                 _check_prop_descriptions(item, f"{path}[{idx}]")
 
     for schema_path in sorted((adapters / "obsidian_chat_proposals").glob("*.schema.json")):
-        schema_data = json.loads(schema_path.read_text(encoding="utf-8"))
+        raw = schema_path.read_text(encoding="utf-8")
+        schema_data = json.loads(raw)
+        # Both CLI readers and Gemini send these files directly to the model.
+        if schema_path.name.removesuffix(".schema.json") in obsidian_chat_proposals.ALLOWLIST:
+            assert raw == json.dumps(schema_data, ensure_ascii=False, separators=(",", ":")) + "\n"
         _check_prop_descriptions(schema_data, schema_path.name)
         examples = schema_data.get("examples")
         assert isinstance(examples, list) and len(examples) >= 1, schema_path.name

@@ -4042,3 +4042,16 @@ def test_stage3_non_ml_material_search_routing_and_ml_idle_reap(
     finally:
         broker.close()
 
+
+
+def test_same_reply_saved_report_preserves_fields_and_path(tmp_path: Path) -> None:
+    from learning_os.adapters.study_broker import _rewrite_saved_report_stdout
+
+    path = tmp_path / "Lösung report.json"
+    payload = {"saved_report": {"path": "staged", "sha256": "a" * 64}, "details": ["a, b: c", None]}
+    original = json.dumps(payload)
+    result = _rewrite_saved_report_stdout(original, client_report_path=path)
+    payload["saved_report"]["path"] = str(path)
+    assert result == json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    for other in ("not json", '{"saved_report":null}', '{"a":1,"a":2}'):
+        assert _rewrite_saved_report_stdout(other, client_report_path=path) == other
