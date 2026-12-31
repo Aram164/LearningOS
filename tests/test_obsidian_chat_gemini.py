@@ -590,9 +590,8 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     endpoint.read({"operation": "search", "argument": "gradient"})
     assert invocations[-1] == ["search", "--json", "--type", "note", "--content", "--limit", "10", "--", "gradient"]
 
-    endpoint.read({"operation": "note-read", "argument": "note-demo-1", "offset": 12000})
-    assert invocations[-1] == ["note-read", "--json", "--limit", "12000", "--offset", "12000", "--", "note-demo-1"]
-
+    with pytest.raises(ReadRefusal, match="expected_snapshot"):
+        endpoint.read({"operation": "note-read", "argument": "note-demo-1", "offset": 12000})
     endpoint.read({"operation": "material-search", "argument": "--user-supplied-query", "also": "Kettenregel"})
     assert invocations[-1] == [
         "material-search", "--text", "--compact", "--limit", "5", "--mode", "lexical",
@@ -1719,7 +1718,7 @@ def test_typed_read_endpoint_exposes_note_selectors_search_projection_and_claim_
         "context_sections": 1, "omit_frontmatter": True,
     })
     assert invocations[-1] == [
-        "note-read", "--json", "--limit", "12000", "--section", "3",
+        "note-read", "--json", "--limit", "12000", "--section=3",
         "--context-sections", "1", "--omit-frontmatter", "--", "note-demo-1",
     ]
     endpoint.read({
@@ -1727,7 +1726,7 @@ def test_typed_read_endpoint_exposes_note_selectors_search_projection_and_claim_
         "context_sections": 2, "projection": "agent",
     })
     assert invocations[-1] == [
-        "note-read", "--json", "--limit", "12000", "--query", "validity",
+        "note-read", "--json", "--limit", "12000", "--query=validity",
         "--context-sections", "2", "--projection", "agent", "--", "note-demo-1",
     ]
     endpoint.read({
@@ -1736,7 +1735,7 @@ def test_typed_read_endpoint_exposes_note_selectors_search_projection_and_claim_
     })
     assert invocations[-1] == [
         "note-read", "--json", "--limit", "12000", "--offset", "12000",
-        "--expected-snapshot", "snap-1", "--", "note-demo-1",
+        "--expected-snapshot=snap-1", "--", "note-demo-1",
     ]
     endpoint.read({"operation": "search", "argument": "gradient", "projection": "agent"})
     assert invocations[-1] == [

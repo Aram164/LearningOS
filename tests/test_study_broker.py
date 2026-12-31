@@ -325,7 +325,7 @@ def test_keeper_quotes_without_dispatching_study_memory(tmp_path: Path) -> None:
 
 
 def test_allowlist_counts_and_sets_match_plan_d() -> None:
-    assert len(ALLOWED_LOS_READ_COMMANDS) == 23
+    assert len(ALLOWED_LOS_READ_COMMANDS) == 25
     assert ALLOWED_STUDY_COMMANDS == {
         "material-card", "material-cards", "material-card-settle", "material-search",
         "material-span", "material-study-span",

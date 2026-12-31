@@ -14,12 +14,8 @@ _LOOKED_UP_STEP_1 = "the lecture he has open and the topics he named"
 _KEEPING_STEP_1 = (
     "KEEPING. You cannot write. Put one `proposal` into your answer; LearningOS checks and "
     "keeps it and tells him in one line. First read form and rules: {form}.\n"
-    "- `study.save`: 1 to 8 items, only what is new. An explanation in your own words with "
-    "its pages, an exercise, or a connection with its reason, page and quote; a good one "
-    "also unasked. His guess, exercise or solution only on his word.\n"
-    "- `study.take-back`: only on his word, or for your own slip in this chat. First run "
-    "`study-kept`, it lists what agents kept. If he throws one item out for good, set "
-    "`rejected`.\n"
+    "- `study.save`: propose new, sourced explanations, exercises or connections only on request. "
+    "Never infer approval. {undo}\n"
     "- Everything else your answer form lists (progress, results, lecture notes, exam dates, "
     "status): only on his word, only facts he states, he sees it first and it happens after "
     "his yes. Plan changes go to Review in the app.\n"
@@ -28,7 +24,7 @@ _KEEPING_STEP_1 = (
 WEB_OFF_TEXT = "Web search is OFF: say so if a question needs it."
 WEB_ON_TEXT = "Web search is ON. Mark web findings as outside the library."
 _MEMORY_LINE = (
-    '- Reading memory → `material-search "words" --explore memory`.'
+    '- Cards only when he types "search my reading cards for …". Use only supplied leads. Verify pages.'
 )
 
 FILL: dict[str, dict[str, str]] = {
@@ -69,7 +65,7 @@ FILL: dict[str, dict[str, str]] = {
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": "operation `proposal-schema` with NAME",
         "web": "Whether web search is on stands with his message.",
-        "memory": "",
+        "memory": _MEMORY_LINE,
     },
 }
 
@@ -93,7 +89,24 @@ def filled(
             entry["web"] = web_text
         else:
             entry["web"] = WEB_ON_TEXT if web else WEB_OFF_TEXT
+    typed = who == "gemini"
     values = entry | {
+        "undo": ("Use the app for take-back." if typed else
+                 "Before a requested `study.take-back`, run `study-kept`."),
+        "notes": ("search with projection agent, then note-read with toc, section or query"
+                  if typed else '`search "words" --type note --content`, then `note-read NOTE-ID` with --toc, --section or --query'),
+        "evidence": (
+            "research-context with include claims,concepts. Expand one category with budget_chars 20000 and "
+            "expected_snapshot. Use claim-check on a note, research-inspect only for authorized observations. "
+            "Use dossier for the open unit, related for records, associate or alternatives on material-search."
+            if typed else
+            '`research-context "WORDS" --include claims,concepts`, `claim-check --note NOTE`. '
+            'Only for authorized research, reopen observations with `research-inspect OBS --compact`. '
+            'Use `related ID` or `dossier UNIT --projection agent` for context.'
+        ),
+        "more": ("Use only listed fields and operations." if typed else "More commands: `capabilities --compact`."),
+        "also": ("with also for the other language" if typed else '`--also "the same in the other language"`'),
+        "hybrid": ("mode hybrid" if typed else "--mode hybrid"),
         "looked_up": _LOOKED_UP_STEP_1,
         "passage_lookup": (
             "set `pages_only: true` on the material-search read"

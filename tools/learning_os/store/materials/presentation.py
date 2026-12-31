@@ -418,6 +418,9 @@ def agent_search_payload(payload: Mapping[str, object]) -> dict[str, object]:
             return existing
         sid = f"S{len(sources) + 1}"
         entry: dict[str, object] = {"material": mat, "sha256": digest}
+        ref = hit.get("material_reference")
+        if isinstance(ref, Mapping) and ref.get("file_sha256") == digest:
+            entry["verified_material"] = ref.get("material")
         if hit.get("title"):
             entry["title"] = hit["title"]
         if hit.get("material_binding"):

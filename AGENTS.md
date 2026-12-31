@@ -29,18 +29,21 @@ implementing per task. Workspace-wide guidance for plans and reviews is in
 
 When running inside a study launch (`tools/study_launch.py` / `LOS_GATE_SOCK` active):
 
-- **Search reading memory before opening PDFs:** Run `material-search` first;
-  add `--explore memory` to see the learner's private reading-memory cards
-  (handles only; read cards via `material-cards`). When calling `material-span ... --extract`, ask for
-  narrow targeted pages (`--pages "pdf p. N"`): extracts fail or truncate above
-  `6000` characters (`~2-4` dense PDF pages, max `20` pages). Pass
-  `--omit-covered-text` when re-checking an already-covered span.
-- **Canonical claims and qualifications:** `research-context "WORDS" --qualified
-  --include claims,concepts --budget-chars 8000` returns canonical claims with
-  `matched_in` and relation edges carrying the stored context, source and
-  evidence; `budget.states` and `budget.recovery` name any omitted category and
-  the call that reaches it. Prefer current claims over deprecated or superseded
-  ones; historical conflicts stay marked as historical.
+- **Ordinary study only** uses the broker's session for card-first discovery.
+  Run `material-search WORDS --explore memory --projection agent`, then
+  `material-cards --selectors JSON --projection evidence` with the returned
+  card ids and versions. Cards are private, unreviewed leads. Verify the pinned
+  PDF via `material-span --material PATH --file-sha256 DIGEST --pages "pdf p. N" --extract`
+  (6000 characters, 20 pages maximum). Use `--omit-covered-text` on covered spans.
+- **Claims in study** use `research-context WORDS --include claims` only.
+  Inspect qualifications via `claim-check --note NOTE` and compare claim digests.
+  Use `note-read NOTE --expected-snapshot SNAPSHOT` for a pinned reread.
+  For proofs, compare assumptions, conflicts and counterexamples.
+- **Research** uses delegated research-context and research-inspect. Use
+  snapshot-pinned note-read for canonical details. **Keeper** uses atlas-context
+  and public material reads. Neither profile grants card access. Direct CLI
+  and evaluation adapters need a real authorized study session for cards.
+  Native chat takes a single learner request "search my reading cards for …".
 - **Settle open reading entries (max `4`):** Every uncovered span opens a
   `rd-...` debt. Interactive Claude `Stop` hooks prompt up to twice
   (`STOP_ASKS = 2`) before marking open entries overdue without blocking turns

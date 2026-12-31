@@ -695,7 +695,8 @@ def test_r2_w04_to_w07_interpretation_sharing_multisource_and_debate(world, tmp_
     cited = next(r for r in _check(world, "--note", NOTE_ID)["claims"]
                  if r["claim_id"] == "claim-ev-weights")
     assert {"note_id": "note-claims-synthesis", "claim_id": None, "match": "claim-ref",
-            "relation": "contradicts"} in cited["related_claims"]
+            "relation": "contradicts", "lifecycle": "current", "applicability": "current",
+            "target_claim_sha256": cited["claim_sha256"]} in cited["related_claims"]
     # Neither note was rewritten by the other.
     assert _claim(world, "claim-ev-weights")["assessments"] == []
 
@@ -1311,3 +1312,61 @@ def test_r2_c06_old_references_stay_historical_and_supersession_is_fixed(world, 
     tampered = _revise(world, tmp_path, "note-claims-newer", successor_meta,
                        successor_body, "c06-supersedes")
     assert "supersess" in _error(tampered)["message"].lower()
+
+
+def test_later_study_recovers_corrected_evidence_and_unresolved_question(world, tmp_path):
+    """Independent ledgers and human judgments survive a fresh CLI process."""
+    from gateway_helpers import approved_v2_call
+
+    from learning_os.derive.abilities import read_ability_observations
+    from learning_os.store.loader import load_repo
+
+    aid = "ability-demo-expectation"
+    ability = {
+        "id": aid, "title": "Explain a finite expectation",
+        "claim": "Weight each outcome by its probability.",
+        "conditions": ["finite support"], "evidence_spec": ["correct weighting"],
+        "concept_ids": ["concept-expected-value"], "module_ids": ["module-demo"],
+        "preparation_routes": [],
+        "review": {"state": "reviewed", "reviewed_by": "test reviewer", "reviewed_on": "2026-09-23"},
+    }
+    (world / "knowledge/abilities.yaml").write_text(
+        yaml.safe_dump({"abilities": [ability], "bridges": []}), encoding="utf-8")
+    question = "What changes for infinite support?"
+    draft = _draft_note(world, [{"claim_id": "claim-weighted",
+                                "statement": "Expected value weights outcomes by probabilities.",
+                                "evidence": [_quote_evidence()]}])
+    draft["body"] = f"# Expected value\n\n## Open question\n\n{question}\n"
+    _promote(world, tmp_path, [draft], "continuity")
+    first = None
+    for i, (result, claim) in enumerate((
+        ("incorrect", "I used equal weights for unequal probabilities."),
+        ("correct", "I multiplied each outcome by its own probability."),
+    )):
+        payload = {
+            "workspace": "workspace-demo", "ability": aid, "claim": claim,
+            "work_ref": f"conversation://test/work-{i}", "confirmation_ref": f"conversation://test/confirmed-{i}",
+            "activity": "finite distribution exercise", "result": result,
+            "assistance": "none", "condition": ability["conditions"],
+            "evidence_tag": ability["evidence_spec"] if i else [],
+            **({"supersedes": first} if first else {}),
+        }
+        write = approved_v2_call(world, capability="learner.ability-observation.append",
+                                 payload=payload, artifact_ids=["workspace-demo"],
+                                 idempotency_key=f"continuity-{i}")
+        assert write.returncode == 0, write.stderr + write.stdout
+        if not i:
+            first = read_ability_observations(load_repo(world))[0]["id"]
+            review = _review(world, NOTE_ID, _claim(world, "claim-weighted"), "supports", "review-continuity")
+            assert review.returncode == 0, review.stderr
+    history = _ok(_los(world, "ability-context", aid, "--section", "evidence", "--json"))
+    rows = history["observations"]
+    assert {row["result"] for row in rows} == {"correct", "incorrect"}
+    assert next(row for row in rows if row["result"] == "correct")["supersedes"] == first
+    summary = _ok(_los(world, "ability-context", aid, "--brief", "--json"))["evidence_summary"]
+    assert (summary["total"], summary["active"], summary["superseded"]) == (2, 1, 1)
+    result = _ok(_los(world, "research-context", "expected value", "--include", "claims"))
+    [current] = result["canonical_notes_and_claims"]["items"]
+    assert current["claim_id"] == "claim-weighted" and current["status"]["scientific_support"] == "supports"
+    later = _ok(_los(world, "note-read", NOTE_ID, "--query", "open question", "--json"))
+    assert question in json.dumps(later)

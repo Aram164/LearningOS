@@ -27,6 +27,9 @@ STUDY_READ_COMMANDS: frozenset[str] = frozenset({
     "bootstrap",
     "resume",
     "dossier",
+    # Restricted forms only. The broker checks parsed selectors before dispatch.
+    "research-context",
+    "claim-check",
     "inspect",
     "search",
     "semantic",

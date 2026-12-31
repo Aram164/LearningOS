@@ -264,6 +264,10 @@
             "null"
           ]
         },
+        "lifecycle": {"enum": ["current", "deprecated", "superseded", "practice", "superseded-claim", "ambiguous", "unknown"]},
+        "applicability": {"enum": ["current", "changed", "missing"]},
+        "claim_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "target_claim_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "match": {
           "enum": [
             "claim-ref",

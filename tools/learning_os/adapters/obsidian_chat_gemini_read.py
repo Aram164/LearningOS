@@ -32,6 +32,8 @@ TOOL_NAME = "los_read"
 OPERATIONS = (
     "bootstrap",
     "claim-check",
+    "dossier",
+    "related",
     "inspect",
     "material-search",
     "material-span",
@@ -68,6 +70,13 @@ INPUT_SCHEMA: dict[str, object] = {
         "include": {"type": "string", "maxLength": 64},
         "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
         "expected_observations": {"type": "string", "maxLength": 64},
+        "hypotheses": {"type": "array", "minItems": 1, "maxItems": 4,
+                       "items": {"type": "string", "minLength": 1, "maxLength": 500},
+                       "description": "material-search: extra questions without also or continuation."},
+        "associate": {"type": "boolean", "description": "material-search: connected leads"},
+        "alternatives": {"type": "boolean", "description": "material-search: complementary leads"},
+        "budget_chars": {"type": "integer", "minimum": 1000, "maximum": 20000,
+                         "description": "research-context UTF-8 bytes. Retry one category at 20000."},
         "pages_only": {"type": "boolean", "description": "Locate passages without searching knowledge or reading memory."},
         "toc": {"type": "boolean", "description": "note-read: heading table of contents with ranges and digests, no body prose."},
         "section": {"type": "string", "maxLength": 64, "description": "note-read: heading section index(es) or heading text."},
@@ -83,7 +92,7 @@ INPUT_SCHEMA: dict[str, object] = {
 _ALLOWED_ARG_KEYS = frozenset({
     "operation", "argument", "also", "mode", "pages", "layout", "picture", "include", "offset",
     "expected_observations", "pages_only", "toc", "section", "query", "context_sections",
-    "omit_frontmatter", "expected_snapshot", "projection",
+    "omit_frontmatter", "expected_snapshot", "projection", "associate", "alternatives", "budget_chars", "hypotheses",
 })
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
@@ -188,11 +197,11 @@ def _disarm_cleanup_marker() -> None:
 
 
 def _validate_include(raw: object) -> str | None:
-    if raw is None or raw == "":
+    if raw is None:
         return None
     if not isinstance(raw, str) or len(raw) > 64:
         raise ReadRefusal("include must be a comma-separated subset of passages,observations,claims,concepts.")
-    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    parts = [part.strip() for part in raw.split(",")]
     if not parts or any(part not in _ALLOWED_INCLUDES for part in parts):
         raise ReadRefusal("include must name only passages, observations, claims, or concepts.")
     return ",".join(dict.fromkeys(parts))
@@ -252,6 +261,17 @@ class ReadEndpoint:
                 ref = hit.get("material_reference") if isinstance(hit, dict) else None
                 if isinstance(ref, dict):
                     self._record_material(ref.get("material"), ref.get("file_sha256"), ref.get("pages"))
+        # Never grant a display path or a lead-only dictionary entry.
+        sources = payload.get("sources")
+        if (payload.get("contract") == "material-search-agent-v1"
+                and isinstance(sources, dict) and isinstance(hits, list)):
+            for hit in reversed(hits):
+                if not isinstance(hit, dict) or not isinstance(hit.get("src"), str):
+                    continue
+                source = sources.get(hit["src"])
+                if isinstance(source, dict) and type(hit.get("page")) is int:
+                    pages = hit.get("span_pages", f"pdf p. {hit['page']}")
+                    self._record_material(source.get("verified_material"), source.get("sha256"), pages)
         # research-context-v3 distinguishes display paths from verified PDF paths.
         primary = payload.get("primary_material_passages")
         items = primary.get("items") if isinstance(primary, dict) else None
@@ -368,6 +388,20 @@ class ReadEndpoint:
         omit_frontmatter = arguments.get("omit_frontmatter", False)
         expected_snapshot = arguments.get("expected_snapshot")
         projection = arguments.get("projection")
+        budget = arguments.get("budget_chars", _RESEARCH_BUDGET_CHARS)
+        if type(budget) is not int or not 1000 <= budget <= 20000:
+            raise ReadRefusal("budget_chars must be an integer between 1000 and 20000.")
+        if "budget_chars" in arguments and operation != "research-context":
+            raise ReadRefusal("Only research-context accepts budget_chars.")
+        for flag in ("associate", "alternatives"):
+            if flag in arguments and (operation != "material-search" or type(arguments[flag]) is not bool):
+                raise ReadRefusal(f"{flag} must be a boolean for material-search.")
+        if "projection" in arguments and operation not in ("search", "note-read", "material-search"):
+            raise ReadRefusal(f"{operation} does not accept projection.")
+        if "mode" in arguments and operation not in ("research-context", "material-search"):
+            raise ReadRefusal(f"{operation} does not accept mode.")
+        if any(value is None for value in arguments.values()):
+            raise ReadRefusal("Optional arguments must be omitted rather than null.")
         if not isinstance(pages_only, bool):
             raise ReadRefusal("pages_only must be a boolean.")
         if pages_only and operation != "material-search":
@@ -395,7 +429,7 @@ class ReadEndpoint:
             raise ReadRefusal("projection must be full or agent.")
         uses_note_options = (
             toc or section is not None or query is not None or context_sections is not None
-            or omit_frontmatter or expected_snapshot is not None
+            or omit_frontmatter or (expected_snapshot is not None and operation not in ("related", "research-context"))
         )
         if operation not in ("note-read", "search") and uses_note_options:
             raise ReadRefusal(f"{operation} does not accept note-read options.")
@@ -410,7 +444,7 @@ class ReadEndpoint:
         if expected_observations is not None and (
             not isinstance(expected_observations, str)
             or not expected_observations
-            or len(expected_observations) > 64
+            or expected_observations.startswith("-") or len(expected_observations) > 64
             or "\0" in expected_observations
         ):
             raise ReadRefusal(
@@ -434,6 +468,17 @@ class ReadEndpoint:
             raise ReadRefusal("offset must be an integer between 0 and 500000.")
         if pages is not None and (not isinstance(pages, str) or len(pages) > 64 or not _PAGES_RE.fullmatch(pages.strip())):
             raise ReadRefusal('pages must match "pdf p. N" or "pdf pp. A-B".')
+        fields = {
+            "note-read": {"toc", "section", "query", "context_sections", "omit_frontmatter", "projection", "offset", "expected_snapshot"},
+            "search": {"projection"},
+            "related": {"offset", "expected_snapshot"},
+            "material-search": {"also", "mode", "pages_only", "offset", "expected_observations", "projection", "associate", "alternatives", "hypotheses"},
+            "research-context": {"include", "mode", "budget_chars", "expected_snapshot"},
+            "material-span": {"pages", "layout", "picture"},
+        }
+        extras = set(arguments) - {"operation", "argument"} - fields.get(operation, set())
+        if extras:
+            raise ReadRefusal(f"{operation} does not accept {sorted(extras)[0]}.")
         if self.remaining <= 0:
             raise ReadRefusal("Read limit reached for this turn.")
         self.remaining -= 1
@@ -500,8 +545,21 @@ class ReadEndpoint:
                 self.root / "tools/learning_os/adapters/obsidian_chat_proposals" / f"{argument}.schema.json"
             ).read_text(encoding="utf-8")
 
+        if operation == "dossier":
+            if not self.unit or (argument and argument != self.unit):
+                raise ReadRefusal("Dossier requires the open unit.")
+            return self._invoke(["dossier", "--projection", "agent", "--json", "--", self.unit])
+
+        if operation == "related":
+            if not _NOTE_ID_RE.fullmatch(argument) or (offset and not expected_snapshot):
+                raise ReadRefusal("Related requires a record id and a pinned continuation.")
+            cmd = ["related", "--json", "--limit", "10", "--offset", str(offset)]
+            if expected_snapshot:
+                cmd.append(f"--expected-snapshot={expected_snapshot}")
+            return self._invoke([*cmd, "--", argument])
+
         if operation == "claim-check":
-            if (not _NOTE_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None
+            if (not re.fullmatch(r"note-[a-z0-9]+(?:-[a-z0-9]+)*", argument) or pages is not None or layout or include is not None
                     or offset != 0 or projection is not None):
                 raise ReadRefusal("Expected a valid canonical note id for claim-check.")
             return self._invoke(["claim-check", "--note", argument, "--json"])
@@ -509,6 +567,8 @@ class ReadEndpoint:
         if operation == "note-read":
             if not _NOTE_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None:
                 raise ReadRefusal("Expected a valid note or Garden seed id for note-read.")
+            if offset and (not expected_snapshot or toc or section is not None or query is not None):
+                raise ReadRefusal("Offset requires expected_snapshot on a windowed note-read.")
             if toc and (section is not None or query is not None):
                 raise ReadRefusal("note-read accepts only one of toc, section or query.")
             if section is not None and query is not None:
@@ -519,13 +579,13 @@ class ReadEndpoint:
             if offset:
                 cmd.extend(["--offset", str(offset)])
             if expected_snapshot is not None:
-                cmd.extend(["--expected-snapshot", expected_snapshot])
+                cmd.append(f"--expected-snapshot={expected_snapshot}")
             if toc:
                 cmd.append("--toc")
             if section is not None:
-                cmd.extend(["--section", section.strip()])
+                cmd.append(f"--section={section.strip()}")
             if query is not None:
-                cmd.extend(["--query", query.strip()])
+                cmd.append(f"--query={query.strip()}")
             if context_sections:
                 cmd.extend(["--context-sections", str(context_sections)])
             if omit_frontmatter:
@@ -611,6 +671,11 @@ class ReadEndpoint:
             if self.workspace:
                 query_args.extend(("--workspace", self.workspace))
             validated_include = _validate_include(include)
+            if not self.has_research:
+                if validated_include is None:
+                    validated_include = "passages,claims,concepts"
+                elif "observations" in validated_include.split(","):
+                    raise ReadRefusal("Private observations require an authorized research view.")
             if validated_include is not None:
                 query_args.extend(("--include", validated_include))
             response = self._invoke([
@@ -618,7 +683,7 @@ class ReadEndpoint:
                 "--qualified",
                 "--page-guide",
                 "--budget-chars",
-                str(_RESEARCH_BUDGET_CHARS),
+                str(budget),
                 *query_args,
                 "--",
                 argument,
@@ -627,6 +692,8 @@ class ReadEndpoint:
                 payload = _loads_strict_utf8(response.encode("utf-8"))
             except (ValueError, RecursionError) as exc:
                 raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
+            if expected_snapshot and (not isinstance(payload, dict) or payload.get("snapshot_id") != expected_snapshot):
+                raise ReadRefusal("Research snapshot changed. Restart discovery.")
             self._harvest_material_refs(payload)
             return response
 
@@ -639,7 +706,21 @@ class ReadEndpoint:
             raise ReadRefusal(
                 "continuation requires expected_observations from the previous response."
             )
-        cmd = ["material-search", "--text", "--compact", "--limit", "5", *query_args]
+        hypotheses = arguments.get("hypotheses")
+        if hypotheses is not None:
+            if (not isinstance(hypotheses, list) or not 1 <= len(hypotheses) <= 4
+                    or any(not isinstance(q, str) or not q.strip() or len(q) > 500 or "\0" in q for q in hypotheses)
+                    or also is not None or offset or expected_observations or projection is not None):
+                raise ReadRefusal("Use 1-4 hypotheses without also, projection or continuation.")
+            fmt = ["--json", "--hypotheses", json.dumps(hypotheses, ensure_ascii=False)]
+        else:
+            fmt = ["--json", "--projection", projection] if projection else ["--text", "--compact"]
+        cmd = ["material-search", *fmt, "--limit", "5", *query_args]
+        for flag in ("associate", "alternatives"):
+            if arguments.get(flag):
+                if pages_only:
+                    raise ReadRefusal("pages_only excludes associative and complementary leads.")
+                cmd.append("--" + flag)
         if pages_only:
             cmd.append("--pages-only")
         if offset:
@@ -649,8 +730,20 @@ class ReadEndpoint:
         if self.unit:
             cmd.extend(("--lecture", self.unit))
         if also_clean is not None:
-            cmd.extend(("--also", also_clean))
+            cmd.extend([f"--also={also_clean}"] if also_clean.startswith("-") else ["--also", also_clean])
         cmd.extend(("--", argument))
+        if hypotheses:
+            response = self._invoke(cmd)
+            batch = _loads_strict_utf8(response.encode("utf-8"))
+            if isinstance(batch, dict) and isinstance(batch.get("items"), list):
+                for answer in batch["items"]:
+                    if isinstance(answer, dict):
+                        self._harvest_material_refs(answer.get("result"))
+            return response
+        if projection:
+            response = self._invoke(cmd)
+            self._harvest_material_refs(_loads_strict_utf8(response.encode("utf-8")))
+            return response
         return self._invoke(cmd, expect_json=False)
 
     def dispatch(self, method: object, params: object) -> dict[str, object]:

@@ -86,8 +86,10 @@ def _anchor_page_key(anchor: Mapping[str, object]) -> tuple[str, str, object]:
     return str(anchor.get("source_id")), str(anchor.get("material_sha256")), page
 
 
-def _related(repo: Repo, note_id: str, claim: Mapping[str, object]) -> list[dict[str, object]]:
+def _related(repo: Repo, note_id: str, claim: Mapping[str, object],
+             life: ClaimLifecycle | None = None) -> list[dict[str, object]]:
     """Other canonical claims that cite the same anchor or the same page, or this claim."""
+    life = life or claim_lifecycle(repo)
     anchors = claim_rules.claim_anchors(claim)
     digests = {str(a.get("anchor_sha256")) for a in anchors}
     pages = {_anchor_page_key(anchor) for anchor in anchors}
@@ -98,7 +100,10 @@ def _related(repo: Repo, note_id: str, claim: Mapping[str, object]) -> list[dict
             if (isinstance(ref, Mapping) and ref.get("note_id") == note_id
                     and ref.get("claim_id") == claim.get("claim_id")):
                 out.append({"note_id": other_id, "claim_id": None,
-                            "match": "claim-ref", "relation": ref.get("relation")})
+                            "match": "claim-ref", "relation": ref.get("relation"),
+                            "lifecycle": life.owners[other_id],
+                            "applicability": ref_status(repo, ref)["status"],
+                            "target_claim_sha256": ref.get("claim_sha256")})
         for candidate in claim_rules.note_claims(other.meta):
             if other_id == note_id and candidate.get("claim_id") == claim.get("claim_id"):
                 continue
@@ -112,6 +117,8 @@ def _related(repo: Repo, note_id: str, claim: Mapping[str, object]) -> list[dict
             verdict, assessor = claim_rules.scientific_support(candidate)
             out.append({"note_id": other_id, "claim_id": candidate.get("claim_id"),
                         "match": match, "relation": None,
+                        "claim_sha256": candidate.get("claim_sha256"),
+                        "lifecycle": life.status((other_id, str(candidate.get("claim_id")))),
                         "scientific_support": verdict, "assessor_kind": assessor})
     return out
 
@@ -151,7 +158,7 @@ def _check_note(repo: Repo, note: Note, life: ClaimLifecycle) -> list[dict[str, 
             "lifecycle": life.status((note.id, str(claim.get("claim_id")))),
             "status": claim_status(note.meta, claim, statuses),
             "anchors": _anchor_rows(statuses, anchors),
-            "related_claims": _related(repo, note.id, claim),
+            "related_claims": _related(repo, note.id, claim, life),
         })
     return rows
 

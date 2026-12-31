@@ -950,6 +950,8 @@ def test_contradiction_from_a_deprecated_note_is_historical_not_current(world):
     items = _read(world)["canonical_notes_and_claims"]["items"]
     target = next(item for item in items if item["claim_id"] == "claim-health-target")
     assert target["conflicts"] == []
+    [historical] = target["historical_conflicts"]
+    assert historical["applicability"] == "current" and historical["referring_lifecycle"] == "deprecated"
     assert [(row["referring_note_id"], row["status"])
             for row in target["historical_conflicts"]] == [("note-health-deprecated", "historical")]
 
@@ -1305,3 +1307,97 @@ def test_single_category_small_exhaustive_feasibility():
                     feasible.append(selected)
             assert actual["overflow"] == (not feasible)
             assert bool(payload["canonical_notes_and_claims"]["items"]) == any(feasible)
+
+
+def test_study_broker_allows_only_canonical_claim_forms_and_research_expansion(world, tmp_path, monkeypatch):
+    from test_research_memory import SESSION_1
+
+    from learning_os.adapters.study_broker import StudyBroker
+
+    clock = tmp_path / "clock.json"
+    clock.write_text(json.dumps({"now": NOW}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(clock))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    (world / "tools/los.py").symlink_to(ROOT / "tools/los.py")
+    (world / "tools/learning_os").symlink_to(ROOT / "tools/learning_os", target_is_directory=True)
+    note = _add_claim(world, "permitted", [WS_DELEGATED], limitations="finite support")
+    for profile in ("study", "research", "keeper"):
+        broker = StudyBroker(world, SESSION_1, scratch_dir=scratch, profile=profile)
+
+        def ask(*args, broker=broker):
+            return broker.handle_request({"tool": "los", "argv": list(args), "cwd": str(world)})
+
+        try:
+            if profile == "keeper":
+                assert ask("research-context", QUERY, "--include", "claims").exit_code == 2
+                assert ask("claim-check", "--note", note).exit_code == 2
+                continue
+            if profile == "study":
+                for flags in ([], ["--include=observations"], ["--include", "claims,observations"],
+                              ["--include=claims", "--include", "observations"]):
+                    assert ask("research-context", QUERY, *flags).exit_code == 2
+                for flags in (["--cards"], ["--draft", "../file"], ["--workspace", WS_DELEGATED],
+                              ["--note", "../file"], ["--note", note, "--cards"]):
+                    assert ask("claim-check", *flags).exit_code == 2
+                result = ask("claim-check", "--note", note, "--json")
+                assert result.exit_code == 0, result.stderr
+                assert json.loads(result.stdout)["claims"][0]["limitations"] == "finite support"
+            else:
+                assert ask("research-context", QUERY, "--workspace", WS_OTHER).exit_code == 2
+            result = ask("research-context", QUERY, "--include", "claims", "--budget-chars", "20000",
+                         "--workspace", WS_DELEGATED)
+            assert result.exit_code == 0, result.stderr
+            answer = json.loads(result.stdout)
+            assert answer["private_research_observations"] == {"requested": False, "items": []}
+            assert answer["canonical_notes_and_claims"]["items"][0]["note_id"] == note
+        finally:
+            broker.close()
+
+
+def test_real_typed_discovery_inspection_guidance_and_exact_normalized_page(indexed_world):
+    from learning_os.adapters.obsidian_chat_gemini_read import ReadRefusal
+
+    world = indexed_world
+    (world / "tools/los.py").symlink_to(ROOT / "tools/los.py")
+    nid = _add_claim(world, "typed", [], limitations="only finite support")
+    endpoint = ReadEndpoint(world, "", "unit-demo-l01", "", has_research=False)
+
+    def call(op, arg, **options):
+        request = {"operation": op, "argument": arg, **options}
+        result = endpoint.dispatch("tools/call", {"name": "los_read", "arguments": request})
+        assert not result["isError"], result
+        return json.loads(result["content"][0]["text"])
+
+    assert call("note-read", nid, toc=True)["contract"] == "note-toc-v1"
+    assert call("note-read", nid, query="expected value")["contract"] == "note-section-read-v1"
+    assert call("search", "expected absentzzz", projection="agent")["representation"] == "guided-empty"
+    answer = call("research-context", "finite support", include="claims", budget_chars=1000)
+    assert answer["budget"]["omitted"]["claims"]
+    more = call("research-context", "finite support", include="claims", budget_chars=20000,
+                expected_snapshot=answer["snapshot_id"])
+    [row] = more["canonical_notes_and_claims"]["items"]
+    assert row["matched_in"] == ["limitations"]
+    [verified] = call("claim-check", nid)["claims"]
+    assert row["claim_sha256"] == verified["claim_sha256"]
+    assert verified["limitations"] == "only finite support"
+    assert call("dossier", "")["unit_id"] == "unit-demo-l01"
+    assert call("related", "concept-expected-value")["items"]
+    batch = call("material-search", QUERY, hypotheses=["probabilities"])
+    assert [item["result"]["query"] for item in batch["items"]] == [QUERY, "probabilities"]
+    data = call("material-search", QUERY, projection="agent", associate=True, alternatives=True)
+    hit = data["hits"][0]
+    source = data["sources"][hit["src"]]
+    path = source["verified_material"]
+    assert endpoint.digests[path] == source["sha256"]
+    assert "Expected value" in str(call("material-span", path))
+    (world.parent / "materials" / path).write_bytes(b"changed")
+    for args in ({"operation": "material-span", "argument": path},
+                 {"operation": "research-context", "argument": QUERY, "include": "observations"},
+                 {"operation": "research-context", "argument": QUERY, "expected_snapshot": "stale"},
+                 {"operation": "dossier", "argument": "unit-foreign"},
+                 {"operation": "material-search", "argument": QUERY, "explore": "memory"},
+                 {"operation": "claim-check", "argument": "seed-secret"},
+                 {"operation": "resume", "projection": "agent"}):
+        with pytest.raises(ReadRefusal):
+            endpoint.read(args)

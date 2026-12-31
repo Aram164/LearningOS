@@ -95,6 +95,9 @@ _OPERATION_ACTIVITY = {
     "resume": "reading LearningOS records",
     "search": "searching notes",
     "note-read": "reading notes",
+    "related": "finding related records",
+    "dossier": "reading unit dossier",
+    "claim-check": "checking claims",
     "proposal-schema": "checking LearningOS capabilities",
 }
 _DISALLOWED_HOME_ENTRIES = (".agents", "AGENTS.md", "GEMINI.md", ".env")

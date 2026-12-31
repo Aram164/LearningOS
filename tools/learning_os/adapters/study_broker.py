@@ -15,6 +15,7 @@ import contextlib
 import ctypes
 import json
 import os
+import re
 import selectors
 import socket
 import stat
@@ -1884,6 +1885,17 @@ class StudyBroker:
                 if code == 0:
                     return BrokerResult(exit_code=0, stdout=out, stderr=err)
                 return _refuse(err or f"study broker: invalid arguments for {target_cmd}")
+            # Neither the research observer nor private claim/draft inspection
+            # belongs to ordinary study. Check the same parser namespace used
+            # by Core, including repeated, comma-separated and = options.
+            if self.profile == "study" and target_cmd == "research-context":
+                if ns._operation != "research.context" or ns.include != ["claims"]:
+                    return _refuse("study broker: only research-context --include claims is allowed in study mode")
+            if self.profile == "study" and target_cmd == "claim-check":
+                if (ns._operation != "claim.check" or not re.fullmatch(r"note-[a-z0-9]+(?:-[a-z0-9]+)*", ns.note or "")
+                        or ns.draft or ns.draft_sha256 or ns.workspace or ns.cards or ns.session
+                        or ns.advisory_stance or ns.editions):
+                    return _refuse("study broker: this scope is not allowed in study mode. Use claim-check --note NOTE")
             if self.profile == "study" and target_cmd == "material-span" and getattr(ns, "extract", False) is True:
                 return _refuse(
                     probe_err or "study broker: invalid arguments for material-study-span"
