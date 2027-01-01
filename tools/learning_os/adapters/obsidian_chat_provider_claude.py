@@ -206,6 +206,7 @@ def _reported_version(output: str) -> str | None:
 def claude_env(binary: str) -> dict[str, str]:
     """Minimal environment for Claude turns; refuses builds the confinement kit has not verified."""
     env = claude_fence_env()
+    env["LOS_PICTURE_FORMAT"] = "data-uri"
     version = claude_version(binary, env)
     if version not in CLAUDE_VERIFIED_VERSIONS:
         from learning_os.adapters import agent_admission

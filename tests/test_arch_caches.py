@@ -1127,7 +1127,7 @@ def test_text_stale_key_never_adopts_views_the_node_did_not_record(
 
 
 #: Pinned with EXTRACTOR: see the test below before changing either.
-EXTRACTION_FINGERPRINT = "11ac64ebbbd75fb6c37f1999a7e9d73d8dd2163f212933177cd333b4a641d346"
+EXTRACTION_FINGERPRINT = "78b40ed475432b15345e4a17b584b7cd86e369b564476734044ae0d3587e0781"
 
 
 def test_text_extraction_code_is_pinned_to_its_extractor_name():

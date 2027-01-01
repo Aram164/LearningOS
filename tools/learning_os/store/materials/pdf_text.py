@@ -56,7 +56,7 @@ def glyph_advisory(
     doubts: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
     """Whether the page itself has to be looked at; None when its text can be used as it is."""
-    if not text:
+    if not text and not doubts:
         return None
     metrics = score_glyph_corruption(text)
     ctrl_total = int(metrics["ctrl_tokens"]) + int(metrics["raw_ctrl"])

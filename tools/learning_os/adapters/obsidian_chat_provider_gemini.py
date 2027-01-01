@@ -62,6 +62,8 @@ from learning_os.adapters.obsidian_chat_provider import (
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
+    page_card_paths,
+    prepare_page_store,
     read_jsonl_events,
     reported_usage,
 )
@@ -403,12 +405,12 @@ def endpoint_profile(
         str(Path(sys.base_prefix).resolve()),
     )
     extra = extra_read_paths(read_roots, base)
-    roots = (*base, *extra, str(scratch.resolve()))
+    roots = (*base, *extra, *page_card_paths(root.resolve()), str(scratch.resolve()))
     ancestors = " ".join(f"(path-ancestors {json.dumps(path, ensure_ascii=False)})" for path in roots)
     reads = " ".join(f"(subpath {json.dumps(path, ensure_ascii=False)})" for path in roots)
     writable = " ".join(
         f"(subpath {json.dumps(path, ensure_ascii=False)})"
-        for path in (str(scratch.resolve()), *chat_write_paths(root))
+        for path in (str(scratch.resolve()), *chat_write_paths(root), *page_card_paths(root.resolve()))
     )
     return (
         "(version 1)\n"
@@ -461,6 +463,7 @@ def configure_turn(
     if not python.is_file():
         python = Path(sys.executable)
     endpoint = Path(__file__).with_name("obsidian_chat_gemini_read.py")
+    prepare_page_store(root)
     write_private(profile, endpoint_profile(root, read_roots, endpoint_scratch).encode("utf-8"))
 
     turn_ws = private_directory(scratch / "workspace")

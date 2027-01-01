@@ -84,7 +84,6 @@ always names its file. Fix the defect; do not route around the guard.
 | Note body or saved reasoning | `note-read NOTE_ID` | [Read saved reasoning](procedures/start-here.md#search-beyond-note-summaries-then-read-the-saved-reasoning) |
 | Material or concept explanation | `practice-context` (for a topic), or `inspect`, `material-search`, and an exact `material-span` (or `material-study-span` in a study session) | [Retrieve explanations](procedures/retrieval-behavior.md#read-what-explains-it), [find and settle a PDF span](procedures/retrieval-behavior.md#find-the-page-inside-a-wide-route) |
 | Find where a topic sits inside a unit's PDF materials | `material-search --unit UNIT_ID "terms"`, then `material-span` (or `material-study-span` in a study session) with the hit's `span_reference` pages, settling open entries with `material-card-settle` | [Find the page](procedures/retrieval-behavior.md#find-the-page-inside-a-wide-route) |
-| A page reply begins with `LOOK FIRST` | look at the picture it names, work from that, then keep the formulas: `page-card HANDLE:PAGE --says "..."`. `ALREADY LOOKED AT` means somebody did; use that text and cite the page (ADR-035) |
 | Resume recorded study | `resume` or `resume --study` | [Resume without moving state](procedures/start-here.md#the-study-suggestion-never-moves-the-resume-pointer) |
 | Changes awaiting a decision | `intelligence-scan --brief --json` | [Read the decision queue](procedures/start-here.md#read-what-wants-a-decision) |
 | Ability evidence | `ability-context` horizon, then a known ability | [Read a bounded ability](procedures/start-here.md#read-one-ability-through-the-bounded-horizon) |
@@ -95,6 +94,8 @@ always names its file. Fix the defect; do not route around the guard.
 | Verify and export a practice item | `capabilities practice.context --json`, then `capabilities practice.verification.record --json` | [Inspect and deliver the reviewed item](procedures/export-verified-practice.md#check-apply-and-sync) |
 | Capture and inspect private research observations | `capabilities research.capture --json`, then `research-search` or `research-inspect` | [Capture, search, inspect, and recover](procedures/research-observations.md#capture-search-inspect-and-recover-observations) |
 | Check canonical claims | `claim-check --note NOTE_ID` or `claim-check --draft FILE` | [Check claims and leave the judgment to Aram](procedures/claim-provenance.md#check-claims-draft-claims-and-leave-the-judgment-to-aram) |
+
+A page reply begins with `LOOK FIRST`. Look at the picture it names, work from that, then keep the formulas: `page-card HANDLE:PAGE --says "..."`. `ALREADY LOOKED AT` means somebody did; use that text and cite the page (ADR-035)
 
 `capabilities NAME --json` takes a capability, a CLI command, or a task.
 `capabilities resume --json` and `capabilities resume.read --json` answer the

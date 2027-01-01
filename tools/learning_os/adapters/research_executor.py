@@ -76,7 +76,7 @@ _ENV_PREFIXES = ("LC_",)
 #: ``LOS_*`` variables are capabilities or runtime switches, not ambient
 #: configuration. Only the trace denial and checked lock paths are carried; every
 #: other LOS_* variable is dropped by the allowlist rather than by name.
-_ENV_ALLOWED_LOS = frozenset({"LOS_TRACE_STORE_DENY", "LOS_MRE_GIT_DIR", "LOS_MRE_STATE_DIR"})
+_ENV_ALLOWED_LOS = frozenset({"LOS_PAGE_READINGS", "LOS_TRACE_STORE_DENY", "LOS_MRE_GIT_DIR", "LOS_MRE_STATE_DIR"})
 #: Delegated-capability variables must not reach a managed child. The executor
 #: runs the ordinary read-only CLI directly, never through the study broker,
 #: a keeper/research ingress handshake, or a session observation writer; those
@@ -286,6 +286,7 @@ def managed_child_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for key in [name for name in env if name.startswith(_DROPPED_ENV_PREFIXES)]:
         env.pop(key, None)
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    env["LOS_PICTURE_FORMAT"] = "data-uri"
     env["LOS_REPLY"] = "json"  # the executor reads the machine form; a picture asks for --text itself
     return env
 

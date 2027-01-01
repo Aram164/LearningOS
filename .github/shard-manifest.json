@@ -240,6 +240,7 @@
       "tests/test_manifest_stages.py",
       "tests/test_master_promotion.py",
       "tests/test_material_slices.py",
+      "tests/test_page_text.py",
       "tests/test_material_summaries.py",
       "tests/test_materials_manifest.py",
       "tests/test_model_question_scoring.py",

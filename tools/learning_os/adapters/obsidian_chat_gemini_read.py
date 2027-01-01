@@ -293,7 +293,7 @@ class ReadEndpoint:
             proc = subprocess.Popen(
                 cmd,
                 cwd=self.root,
-                env=os.environ | {"LOS_REPLY": "json" if expect_json else "text"},
+                env=os.environ | {"LOS_PICTURE_FORMAT": "data-uri", "LOS_REPLY": "json" if expect_json else "text"},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -759,8 +759,15 @@ class ReadEndpoint:
             }
         if method == "ping":
             return {}
+        from learning_os.adapters.research_tool_server import PAGE_CARD_TOOL, page_card_reply
+
         if method == "tools/list":
-            return {"tools": [{"name": TOOL_NAME, "description": DESCRIPTION, "inputSchema": INPUT_SCHEMA}]}
+            return {"tools": [{"name": TOOL_NAME, "description": DESCRIPTION, "inputSchema": INPUT_SCHEMA},
+                              PAGE_CARD_TOOL]}
+        if method == "tools/call" and isinstance(params, dict) and params.get("name") == "page_card":
+            if self._cleanup_uncertain:
+                raise UncertainCleanupError("Previous read cleanup could not be verified.")
+            return page_card_reply(self.root, params.get("arguments"))
         if method != "tools/call" or not isinstance(params, dict) or params.get("name") != TOOL_NAME:
             raise ReadRefusal("Unknown endpoint method or tool.")
         try:

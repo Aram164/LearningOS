@@ -147,7 +147,7 @@ def sheet_box(text: str, left: int, size: int) -> str:
     return f"[0 {min(0, 690 - 30 * len(lines))} {max(612, width)} 792]"
 
 
-def write_minimal_pdf(path: Path, texts: list[str]) -> None:
+def write_minimal_pdf(path: Path, texts: list[str], *, fixed_letter: bool = False) -> None:
     """A dependency-free multi-page PDF: every page prints its text, line by line.
 
     Hand-built so fixtures need no PDF writer: pypdf reads the result and
@@ -158,8 +158,9 @@ def write_minimal_pdf(path: Path, texts: list[str]) -> None:
     kids = " ".join(f"{3 + i * 3} 0 R" for i in range(len(texts)))
     objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(texts)} >>".encode())
     for i, text in enumerate(texts):
+        box = "[0 0 612 792]" if fixed_letter else sheet_box(text, 100, 24)
         objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox {sheet_box(text, 100, 24)} "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox {box} "
             f"/Contents {4 + i * 3} 0 R "
             f"/Resources << /Font << /F1 {5 + i * 3} 0 R >> >> >>".encode()
         )

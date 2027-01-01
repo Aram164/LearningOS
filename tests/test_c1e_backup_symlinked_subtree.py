@@ -180,3 +180,19 @@ def test_a_linked_directory_inside_the_summary_tree_refuses_the_inventory(mini_r
     result = run_los(mini_repo, "backup-manifest", "--stdout")
     assert result.returncode != 0
     assert "symlinked directory" in result.stderr
+
+
+def test_page_card_versions_are_private_backup_content(mini_repo):
+    from repo_builders import run_los
+
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    _build_ui(mini_repo.parent)
+    for text in ("reading one", "reading two"):
+        ReadingStore(mini_repo).save_page("f" * 64, 1, text, reader="reader")
+    proc = run_los(mini_repo, "backup-manifest", "--stdout")
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(proc.stdout)
+    rows = report.get("result", report)["entries"]
+    assert sorted(row["path"] for row in rows if row["root"] == "reading-memory") == [
+        f"pages/records/{'f' * 64}/p1/v{n}.json" for n in (1, 2)]

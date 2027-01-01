@@ -1,0 +1,20 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"material-page-card-v1\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"page\":1,\"version\":1,\"saved_at\":\"2026-10-01T09:00:00+02:00\",\"replayed\":false}\n",
+  "stdout_json": {
+    "contract": "material-page-card-v1",
+    "file_sha256": "sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5",
+    "page": 1,
+    "replayed": false,
+    "saved_at": "2026-10-01T09:00:00+02:00",
+    "schema_version": 1,
+    "version": 1
+  }
+}

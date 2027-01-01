@@ -1,0 +1,22 @@
+operation: material.page.card
+fixture: rich_world
+observations: {now: "2026-10-01T09:00:00+02:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: keep
+    kind: success
+    transport: cli
+    argv: [page-card, "395ded80ff4a:1", --says, "First page of the demonstration book."]
+    a5_base: true
+    expect: {site: null}
+  - id: bad-form
+    kind: refusal
+    transport: cli
+    argv: [page-card, "not-a-page", --says, "Example"]
+    expect: {site: material.page.card.bad-form}
+  - id: missing
+    kind: refusal
+    transport: cli
+    argv: [page-card, "395ded80ff4a:991", --says, "Example"]
+    expect: {site: material.page.card.page-missing}
+untriggered:
+  - {site: material.page.card.store-unavailable, reason: os-error-only}

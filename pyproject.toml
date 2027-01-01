@@ -13,6 +13,7 @@ dependencies = [
   # material_slices, material_text and material_toc import it and tell the
   # operator "make setup" provides it; without this line it did not.
   "pypdf",
+  "fonttools==4.61.1",
 ]
 
 [project.optional-dependencies]
@@ -115,6 +116,8 @@ files = [
   "tools/learning_os/domain/verbatim.py",
   "tools/learning_os/store/materials/pdf_text.py",
   "tools/learning_os/store/materials/page_text.py",
+  "tools/learning_os/store/materials/font_signs.py",
+  "tools/learning_os/store/materials/page_signs.py",
   "tools/learning_os/store/materials/handles.py",
   "tools/learning_os/store/materials/anchors.py",
   "tools/learning_os/store/contracts/cli_operations.py",

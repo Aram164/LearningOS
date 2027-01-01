@@ -2416,8 +2416,7 @@ def _observations_digest(observations: Mapping[str, object]) -> str:
 class _PageCandidate:
     sha256: str
     page_no: int
-    #: 0 is nothing. A page that is full of all words of the question, and holds them as
-    #: one phrase, can pass 1. The same for every phrasing and every question.
+    #: The lexical component is bounded by the sum of all FTS5 phrase ceilings.
     score: float
     rowid: int | None = None
     fts_expression: str | None = None
@@ -2468,14 +2467,22 @@ def _rank_by_words(
     indexed: int,
 ) -> _WordRanking:
     """One scan over the eligible pages. A page's score is its share of the best possible BM25."""
+    frequency: dict[str, float] = {}
+
+    def weight(term: str) -> float:
+        if term not in frequency:
+            cur.execute("SELECT count(*) FROM material_fts WHERE material_fts MATCH ?;", (term,))
+            count = int(cur.fetchone()[0])
+            frequency[term] = (max(1e-6, math.log((indexed - count + 0.5) / (count + 0.5)))
+                               if count else 0.0)
+        return frequency[term]
+
     rarity: dict[str, float] = {}
     nowhere: list[str] = []
     for word in dict.fromkeys(content_words(normalize_query_terms(clean_query))):
-        cur.execute("SELECT count(*) FROM material_fts WHERE material_fts MATCH ?;", (_term(word),))
-        found = int(cur.fetchone()[0])
-        # The same formula and floor as bm25() of FTS5.
-        rarity[word] = max(1e-6, math.log((indexed - found + 0.5) / (found + 0.5)))
-        if not found:
+        found_weight = weight(_term(word))
+        rarity[word] = found_weight or math.log(2 * indexed + 1)
+        if not found_weight:
             cur.execute("SELECT 1 FROM material_fts WHERE material_fts MATCH ? LIMIT 1;", (_any_form(word),))
             if cur.fetchone() is None:
                 nowhere.append(word)
@@ -2487,7 +2494,9 @@ def _rank_by_words(
         (expression, *params, SCAN_PAGE_CAP + 1),
     )
     rows = cur.fetchall()
-    best = _BM25_CEILING * sum(rarity.values())
+    # FTS5 scores every quoted phrase occurrence, including aliases and
+    # repeated terms in the AND arm. Absent phrases cannot contribute.
+    best = _BM25_CEILING * sum(weight(term) for term in re.findall(r'"[^"]+"', expression)) or 1.0
     return _WordRanking(
         [
             _PageCandidate(str(sha), int(page), -float(score) / best, int(rowid), expression)

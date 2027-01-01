@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 3,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: there is no page 991 under 395ded80ff4a; take HANDLE:PAGE from the page reply\n",
+  "stdout": "",
+  "stdout_json": null
+}

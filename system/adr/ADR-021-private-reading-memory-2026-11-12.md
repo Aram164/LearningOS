@@ -97,3 +97,5 @@ a separate operation, not part of this decision.
   reads (cards are keyed by PDF page range).
 - Obsidian's `material-span` and the manifest are unchanged, so the UI needs no
   paired release for this decision.
+
+Amended by [ADR-035](ADR-035-one-page-text-and-page-cards-2027-01-01.md) for private readings of page pictures in study chat.

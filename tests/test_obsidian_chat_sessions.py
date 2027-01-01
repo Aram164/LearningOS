@@ -498,7 +498,7 @@ def test_managed_pdf_is_opt_in_and_switches_on_resume(vault, standin, monkeypatc
     argv = managed["argv"]
     settings = tomllib.loads("\n".join(argv[i + 1] for i, key in enumerate(argv) if key == "-c"))
     server = settings["mcp_servers"]["learningos_research"]
-    assert server["required"] and server["enabled_tools"] == ["material_span"]
+    assert server["required"] and server["enabled_tools"] == ["material_span", "page_card"]
     assert server["command"] == str(vault / ".venv/bin/python")
     args = server["args"]
     assert args[2] == str(vault / "tools/research_confined_server.py")

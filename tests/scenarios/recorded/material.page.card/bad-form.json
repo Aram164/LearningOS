@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: page-card takes HANDLE:PAGE, as the page reply names it, and --says with what the page really says (1 to 12000 characters)\n",
+  "stdout": "",
+  "stdout_json": null
+}

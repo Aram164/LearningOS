@@ -314,7 +314,7 @@ class PrivateJournalStore:
         """Create root, allowed subtrees, and .journal with owner-only 0o700 permissions."""
         self.check_root()
         try:
-            if self._has_subtree:
+            if self._has_subtree and not self.reading_memory_root.is_dir():
                 self._ensure_single_dir(self.reading_memory_root)
             self._ensure_single_dir(self.root)
             for name in self._allowed_subtrees:

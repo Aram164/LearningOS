@@ -17,7 +17,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 ## Entry points
 
 - `tools/learning_os/store/materials/resolution.py::resolve_material_target`
-- `tools/learning_os/store/materials/slices.py::build_unit_slices`; `page_text.py::read_page`: the one text of a page and its doubts, from `page_signs.py::page_sheets` and `font_signs.py::Face` (ADR-035)
+- `tools/learning_os/store/materials/slices.py::build_unit_slices`; `tools/learning_os/store/materials/page_text.py::read_page`: the one text of a page and its doubts, from `tools/learning_os/store/materials/page_signs.py::page_sheets` and `tools/learning_os/store/materials/font_signs.py::Face` (ADR-035)
 - `tools/learning_os/store/materials/search_index.py::execute_search`
 - `tools/learning_os/store/materials/reading_cards.py::ReadingStore`
 - `tools/learning_os/store/study_store.py::StudyStore`

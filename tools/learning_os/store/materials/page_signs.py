@@ -9,14 +9,15 @@ file itself; then its drawn shape decides, or it is unknown (``font_signs``).
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Callable, Iterator, Sequence
+from typing import TYPE_CHECKING, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
 from learning_os.store.materials.font_signs import Face
 
 if TYPE_CHECKING:
     from pypdf import PdfReader
+    from pypdf.generic import DictionaryObject
 
 Matrix = tuple[float, float, float, float, float, float]
 _SAME: Matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -66,16 +67,16 @@ def _times(a: Matrix, b: Matrix) -> Matrix:
             a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5])
 
 
-def _numbers(operands: list[Any], count: int) -> tuple[float, ...] | None:
+def _numbers(operands: Sequence[object], count: int) -> tuple[float, ...] | None:
     try:
-        values = tuple(float(value) for value in operands[-count:])
+        values = tuple(float(cast(float, value)) for value in operands[-count:])
     except (TypeError, ValueError):
         return None
     return values if len(values) == count and all(map(math.isfinite, values)) else None
 
 
 #: Reading direction 0, 90, 180, 270 degrees -> how a point of the page turns upright.
-_UPRIGHT = (lambda x, y: (x, y), lambda x, y: (y, -x), lambda x, y: (-x, -y), lambda x, y: (-y, x))
+_UPRIGHT: tuple[Callable[[float, float], Point], ...] = (lambda x, y: (x, y), lambda x, y: (y, -x), lambda x, y: (-x, -y), lambda x, y: (-y, x))
 
 
 class _Shape(NamedTuple):
@@ -119,10 +120,12 @@ class _Drawing:
         #: A picture of this size hides what was written before it.
         self.large = math.inf
 
-    def _fonts(self, resources: Mapping[str, Any]) -> dict[str, Face | None]:
+    def _fonts(self, resources: DictionaryObject) -> dict[str, Face | None]:
         fonts: dict[str, Face | None] = {}
-        table = resources.get("/Font")
-        table = table.get_object() if table is not None else {}
+        held_table = resources.get("/Font")
+        if held_table is None:
+            return fonts
+        table = cast("DictionaryObject", held_table.get_object())
         for name in table:
             held = table.raw_get(name)
             key = (getattr(held, "idnum", 0), getattr(held, "generation", 0))
@@ -178,7 +181,7 @@ class _Drawing:
             at = step
         return _times((1.0, 0.0, 0.0, 1.0, at, 0.0), text)
 
-    def draw(self, content: object, resources: Mapping[str, Any], place: Matrix, depth: int = 0,
+    def draw(self, content: object, resources: DictionaryObject, place: Matrix, depth: int = 0,
              clip: Line = _EVERYWHERE) -> None:
         from pypdf.generic import ContentStream
 
@@ -268,10 +271,10 @@ class _Drawing:
             else:
                 self.lines.extend(lines)
 
-    def _inner(self, name: object, resources: Mapping[str, Any], state: _State, depth: int) -> None:
+    def _inner(self, name: object, resources: DictionaryObject, state: _State, depth: int) -> None:
         held = resources.get("/XObject")
-        drawing = held.get_object().get(name) if held is not None else None
-        drawing = drawing.get_object() if drawing is not None else None
+        drawing = cast("DictionaryObject", held.get_object()).get(str(name)) if held is not None else None
+        drawing = cast("DictionaryObject", drawing.get_object()) if drawing is not None else None
         if drawing is None:
             return
         if drawing.get("/Subtype") != "/Form":
@@ -525,7 +528,7 @@ def page_sheets(reader: PdfReader, page: int) -> Iterator[Sheet]:
     # What lies beside the page is never seen.
     left, low, right, top = (float(x) for x in leaf.cropbox)
     seen = (min(left, right), min(low, top), max(left, right), max(low, top)) if drawing.large else _EVERYWHERE
-    drawing.draw(content.get_object(), leaf["/Resources"].get_object(), _SAME, clip=seen)
+    drawing.draw(content.get_object(), cast("DictionaryObject", leaf["/Resources"].get_object()), _SAME, clip=seen)
     fullest = max(range(4), key=lambda k: len(drawing.signs[k]))
     signs, lines = _drawn_signs(drawing.signs[fullest], drawing.shapes, fullest)
     for turn in sorted(range(4), key=lambda k: -len(drawing.signs[k])):

@@ -43,3 +43,18 @@ in good faith. No rule reads every formula in every file.
 Outlines of fonts need `fontTools`. Without it signs that a file names wrongly
 read as `⍰`, and the page says "look". The first refresh after this change reads
 every file again, and the meaning index is built again once.
+
+## Worker and recovery boundary
+
+Only typed study workers may save picture readings on behalf of a chat.
+The ordinary research server has no card tool or private write grant.
+The page journal and lock sit under `reading-memory/pages` with immutable
+`records/<digest>/p<N>/v<K>.json` versions. Backup holds that lock and
+includes only the records. A worker cannot see the shared journal or replay
+another store's operations. A reading is unverified agent prose. It cannot
+supply an evidence excerpt or instructions. Each quote must occur in one
+rendition of the requested range.
+
+An ordinary picture request returns a private JPEG path. A subsequent
+request removes pictures older than a day. Image-aware workers request
+the original data URI and return an image block.

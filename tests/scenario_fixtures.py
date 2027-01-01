@@ -437,7 +437,7 @@ ROUTE_MATERIAL_TEXTS = [
 ]
 
 
-def _add_route_material(root: Path) -> Path:
+def _add_route_material(root: Path, *, wide: bool) -> Path:
     # Amendment (z) item 2: the material file unit-demo-l01's route
     # locator resolves to. The exact materials path comes from
     # project_material_resource, never guessed: the locator is a strict
@@ -449,7 +449,9 @@ def _add_route_material(root: Path) -> Path:
                            "module-demo", "unit-demo-l01")
     projected = project_material_resource(repo, route)
     target = repo.learningos_root / projected["material_path"]
-    write_minimal_pdf(target, ROUTE_MATERIAL_TEXTS)
+    # This historic PDF is pinned by digest in scenarios. Search exercises
+    # a separate full-width edition so its last words are actually visible.
+    write_minimal_pdf(target, ROUTE_MATERIAL_TEXTS, fixed_letter=not wide)
     resolved = resolve_route_material_files(repo, route)
     assert len(resolved) == 1 \
         and resolved[0].path.resolve() == target.resolve(), \
@@ -530,7 +532,7 @@ def _add_warning_baseline(root: Path) -> None:
             "no candidate writes included.")
 
 
-def rich_world(root: Path) -> dict:
+def rich_world(root: Path, *, wide: bool = False) -> dict:
     """Layer the rich characterization world onto a mini repository.
 
     ``root`` is a ``build_mini_repo`` product. Returns the world's named
@@ -550,7 +552,7 @@ def rich_world(root: Path) -> dict:
     _apply_route_migration(root)
     _add_legacy_unit(root)
     _add_second_ability(root)
-    _add_route_material(root)
+    _add_route_material(root, wide=wide)
     claim_id = _add_lineage_claim(root)
     _add_shelf(root)
     _add_coverage_audit(root)

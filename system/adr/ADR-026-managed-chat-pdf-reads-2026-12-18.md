@@ -104,3 +104,5 @@ portable behavior only. Keep `tests/mre/` as historical experiment evidence,
 outside the runtime and default pytest collection. Do not run paid trials as
 a development gate. Verify adoption separately on a fresh vault copy with an
 ordinary question, at least one managed tool call and no native span command.
+
+Amended by [ADR-035](ADR-035-one-page-text-and-page-cards-2027-01-01.md) for private readings of page pictures in study chat.

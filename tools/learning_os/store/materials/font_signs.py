@@ -18,7 +18,7 @@ import unicodedata
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, cast
 
 if TYPE_CHECKING:
     from pypdf.generic import DictionaryObject
@@ -42,13 +42,22 @@ _HANGING = re.compile(r"(?i:cmex|mathx|[tp]xex)|MEX|MTEX|Extension|LMMathExt|EX[
 _NAME = re.compile(r"/([A-Za-z]+(?:_[A-Za-z]+)*)(?:\.[A-Za-z0-9]+)*")
 _JOINED = str.maketrans({"ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "\u00a0": " ", "\u00ad": "-",
                          "\u210e": "h", "\u2206": "Δ", "\u2126": "Ω", "\u00b5": "μ", "\u2223": "|", "\u23d0": "|", "\u2225": "‖",
-                         "\u22c5": "·", "\u25e6": "∘", **{code: unicodedata.normalize("NFKC", chr(code))
+                         "\u22c5": "·", "\u25e6": "∘", **{chr(code): unicodedata.normalize("NFKC", chr(code))
                                            for code in range(0x1D400, 0x1D800)}, "\U0001d4c1": "ℓ"})
 
 
+class _Tables(TypedDict):
+    signs: dict[str, str]
+    widths: dict[str, list[float]]
+
+
+class _Glyph(Protocol):
+    def draw(self, pen: object) -> None: ...
+
+
 @cache
-def _table() -> dict[str, Any]:
-    table: dict[str, Any] = json.loads(_TABLE.read_text(encoding="utf-8"))
+def _table() -> _Tables:
+    table: _Tables = json.loads(_TABLE.read_text(encoding="utf-8"))
     return table
 
 
@@ -217,7 +226,7 @@ class Face:
 
         self._font = font = Font.from_font_resource(resource)
         self._resource = resource
-        self._program: Any = None
+        self._program: _Program | Literal[False] | None = None
         self._read: dict[str, Read] = {}
         self._parts: set[str] = set()       # codes for a part of a tall bracket
         self._names = _given_names(resource)
@@ -285,6 +294,7 @@ class Face:
     def _reach(self, code: str) -> tuple[float, float] | None:
         """How far a bracket of a formula font, or one part of it, goes under and over its baseline."""
         if outline := self.outline(code):
+            assert self._program
             heights = [point[1] for _, points in outline for point in points if point]
             return min(heights) * self._program.unit, max(heights) * self._program.unit
         number = (self._numbers or {}).get(ord(code), ord(code))
@@ -394,7 +404,7 @@ class Face:
         outline = self.outline(code)
         return hashlib.sha1(repr(outline).encode(), usedforsecurity=False).hexdigest()[:12] if outline else None
 
-    def _inside(self) -> Any:
+    def _inside(self) -> _Program | Literal[False]:
         """The font program, or False when it cannot be read (or fontTools is missing)."""
         if self._program is None:
             try:
@@ -407,13 +417,15 @@ class Face:
         program = self._inside()
         return program.glyph(code, self._by_code) if program else None
 
-    def outline(self, code: str) -> list[Any] | None:
+    def outline(self, code: str) -> list[tuple[str, tuple[tuple[float, float], ...]]] | None:
         """The drawing of a sign, empty for a blank, None when it cannot be read."""
         name = self.glyph_name(code)
-        if name is None:
+        if name is None or not self._program:
             return None
         try:
-            from fontTools.pens.recordingPen import DecomposingRecordingPen
+            from fontTools.pens.recordingPen import (  # type: ignore[import-untyped]
+                DecomposingRecordingPen,
+            )
 
             pen = DecomposingRecordingPen(self._program.glyphs)
             self._program.glyphs[name].draw(pen)
@@ -430,27 +442,30 @@ class _Program:
         if "/DescendantFonts" in resource:
             holder = resource["/DescendantFonts"].get_object()[0].get_object()  # type: ignore[index]
         self._holder = holder
-        descriptor = holder["/FontDescriptor"].get_object()
+        from pypdf.generic import DictionaryObject as PDFDictionary
+        from pypdf.generic import StreamObject
+
+        descriptor = cast(PDFDictionary, holder["/FontDescriptor"].get_object())
         self.codes: dict[int, str] = {}
         self.unit = 0.001
         self._names = {code: name[1:] for code, name in _given_names(holder).items()}
         if "/FontFile2" in descriptor:
-            self._sfnt(descriptor["/FontFile2"].get_object().get_data())  # type: ignore[index]
+            self._sfnt(cast(StreamObject, descriptor["/FontFile2"].get_object()).get_data())
         elif "/FontFile3" in descriptor:
-            stream = descriptor["/FontFile3"].get_object()  # type: ignore[index]
+            stream = cast(StreamObject, descriptor["/FontFile3"].get_object())
             data = stream.get_data()
             if data[:4] in (b"OTTO", b"\0\1\0\0", b"true"):
                 self._sfnt(data)
             else:
                 self._compact(data)
         else:
-            self._type1(descriptor["/FontFile"].get_object().get_data())  # type: ignore[index]
+            self._type1(cast(StreamObject, descriptor["/FontFile"].get_object()).get_data())
 
     def _sfnt(self, data: bytes) -> None:
-        from fontTools.ttLib import TTFont
+        from fontTools.ttLib import TTFont  # type: ignore[import-untyped]
 
         font = TTFont(io.BytesIO(data), lazy=True)
-        self.glyphs: Any = font.getGlyphSet()
+        self.glyphs: Mapping[str, _Glyph] = font.getGlyphSet()
         self._order = font.getGlyphOrder()
         self.unit = 1.0 / font["head"].unitsPerEm
         if "cmap" in font:
@@ -459,7 +474,7 @@ class _Program:
                                    for code, name in table.cmap.items()})
 
     def _compact(self, data: bytes) -> None:
-        from fontTools.cffLib import CFFFontSet
+        from fontTools.cffLib import CFFFontSet  # type: ignore[import-untyped]
 
         fonts = CFFFontSet()
         fonts.decompile(io.BytesIO(data), None)
@@ -471,7 +486,7 @@ class _Program:
             self.codes = {code: name for code, name in enumerate(encoding) if name != ".notdef"}
 
     def _type1(self, data: bytes) -> None:
-        from fontTools.t1Lib import T1Font
+        from fontTools.t1Lib import T1Font  # type: ignore[import-untyped]
 
         font = T1Font.__new__(T1Font)
         font.data, font.encoding = data, "ascii"
@@ -487,12 +502,12 @@ class _Program:
         if by_code:
             table = self._holder.get("/CIDToGIDMap")
             table = table.get_object() if table is not None else None
-            if hasattr(table, "get_data"):
+            if table is not None and hasattr(table, "get_data"):
                 data = table.get_data()
                 number = int.from_bytes(data[2 * number:2 * number + 2], "big")
             elif self._order and str(self._order[-1]).startswith("cid"):
-                name = f"cid{number:05d}"
-                return name if name in self.glyphs else None
+                cid = f"cid{number:05d}"
+                return cid if cid in self.glyphs else None
             return self._order[number] if number < len(self._order) else None
         # A name given by the file wins over the order inside the font program.
         for name in (self._names.get(number), self.codes.get(number)):

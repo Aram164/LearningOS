@@ -143,7 +143,7 @@ def _template_world() -> Path:
     """Build the rich_world + text-cache + FTS5 index once per module."""
     container = Path(tempfile.mkdtemp(prefix="los-mat-search-tpl-"))
     root = build_mini_repo(container)
-    rich_world(root)
+    rich_world(root, wide=True)
     if shutil.which("pdftotext") is not None:
         _refresh_manifest_and_text_cache(root)
         builder.build_index_generation(root)
@@ -2863,7 +2863,7 @@ def test_private_text_discovery_without_pdf_word_and_with_scope(world):
         })
     ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
     def lookup(**kw):
-        result = REGISTRY["material.search"].handler(ctx, {"query": "bluemoonlemma conditional bound", "reply": "text", **kw})
+        result = REGISTRY["material.search"].handler(ctx, {"query": "bluemoonlemma conditional", "reply": "text", **kw})
         return result.text_view
 
     assert not lookup().get("leads")
@@ -3147,3 +3147,99 @@ def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch
     with pytest.raises(WriteRefused, match="no space left") as refused:
         keep("x")
     assert refused.value.site == "material.page.card.store-unavailable"
+
+
+@needs_pdftotext
+def test_typed_chats_keep_one_page_and_reject_other_fields(world: Path) -> None:
+    from learning_os.adapters.obsidian_chat_gemini_read import ReadEndpoint
+    from learning_os.adapters.research_tool_server import page_card_reply
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    sha, _ = _cached_pdf(world, world.parent / "materials/source-demo-book/lecture-01.pdf")
+    args = {"page": f"{sha[:12]}:1", "says": "A checked symbol."}
+    assert page_card_reply(world, {**args, "path": "/tmp"})["isError"]
+    assert page_card_reply(world, {**args, "page": "../../escape:1"})["isError"]
+    assert not page_card_reply(world, args)["isError"]
+    endpoint = ReadEndpoint(world, "", "", "")
+    again = endpoint.dispatch("tools/call", {"name": "page_card", "arguments": args})
+    assert not again["isError"]
+    card = ReadingStore(world).page_cards(sha, [1])[1]
+    assert card["version"] == 1 and card["text"] == args["says"]
+
+
+def test_phrase_and_alias_bm25_have_one_ceiling():
+    import sqlite3
+
+    con = sqlite3.connect(":memory:")
+    try:
+        con.execute("CREATE VIRTUAL TABLE material_fts USING fts5(sha256 UNINDEXED, page_no UNINDEXED, body)")
+        con.executemany("INSERT INTO material_fts VALUES ('abc', ?, ?)", enumerate(
+            ["expected value mean " * 50] + ["expected another value"] * 9, 1))
+        ranking = search_index._rank_by_words(con.cursor(), "expected value", ["mean"], None, set(), 10)
+        assert ranking.pages[0].page_no == 1
+        assert all(0 < page.score <= 1 for page in ranking.pages)
+    finally:
+        con.close()
+
+
+def test_quote_must_be_contiguous_in_one_reading(monkeypatch):
+    from types import SimpleNamespace
+
+    from learning_os.store.materials import evidence_verify as verify
+
+    monkeypatch.setattr(verify, "pdf_reader", lambda _: SimpleNamespace(pages=[1]))
+    monkeypatch.setattr(verify, "pdf_page_text", lambda *_: "first ending")
+    monkeypatch.setattr(verify, "pdf_page_plain", lambda *_: "next word")
+    monkeypatch.setattr(verify, "_extract_page_layout_fallback", lambda *_: None)
+
+    def check(quote):
+        return verify.verify_pdf_evidence(b"", evidence_type="text-quote",
+                                          spec={"page_start": 1, "exact_quote": quote})
+    assert check("next word")[0] == "text-matched"
+    with pytest.raises(verify.EvidenceVerifyError):
+        check("ending next")
+
+
+def test_page_card_isolation_recovery_and_versions(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
+    from learning_os.store.private_journal import PrivateJournalStore
+
+    root = tmp_path / "repository"
+    root.mkdir()
+    digest = "f" * 64
+    store = ReadingStore(root)
+    def save(text):
+        return ReadingStore(root).save_page(digest, 1, text, reader="reader")[0]["version"]
+
+    # A missing store, interrupted journal and unrelated journal.
+    with monkeypatch.context() as patcher:
+        patcher.setattr(PrivateJournalStore, "apply_operations",
+                        lambda *_: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(ReadingStoreError):
+            save("one")
+    sibling = store.root / ".journal"
+    sibling.mkdir()
+    (sibling / "private.json").write_text("private")
+    assert save("one") == 1
+    assert (sibling / "private.json").read_text() == "private"
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sorted(pool.map(save, ["two", "three", "four"])) == [2, 3, 4]
+    folder = store.root / "pages" / "records" / digest / "p1"
+    (folder / "v1.json").unlink()
+    assert save("five") == 5
+    latest = folder / "v5.json"
+    assert latest.stat().st_mode & 0o077 == 0
+    latest.write_text('{"schema_version":true}')
+    with pytest.raises(ReadingStoreError):
+        save("six")
+    latest.unlink()
+    latest.symlink_to(sibling / "private.json")
+    with pytest.raises(ReadingStoreError):
+        store.page_cards(digest, [1])
+    folder.rename(folder.with_name("old"))
+    folder.symlink_to(sibling)
+    with pytest.raises(ReadingStoreError):
+        save("seven")
+    assert sorted(p.name for p in sibling.iterdir()) == ["private.json"]

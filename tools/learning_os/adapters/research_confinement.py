@@ -336,6 +336,7 @@ def build_research_sandbox_profile(
     data_root: Path,
     scratch_dir: Path,
     python: Path,
+    page_cards: bool = False,
     runtime_read_roots: Sequence[Path] = (),
 ) -> str:
     """Return a macOS Seatbelt profile for one read-only MRE server instance.
@@ -390,6 +391,13 @@ def build_research_sandbox_profile(
     allowed_read_literals = list(_unique_paths(allowed_read_literals))
 
     allowed_writes = list(_unique_paths(list(_resolved_forms(scratch_dir))))
+    if page_cards:
+        from learning_os.adapters.obsidian_chat_provider import page_card_paths
+
+        # No authority over notes, user history or other reading records.
+        card_paths = [Path(p) for p in page_card_paths(data_root.resolve())]
+        allowed_read_paths.extend(card_paths)
+        allowed_writes.extend(card_paths)
     exec_literals = list(python_exec_paths(python))
 
     ancestor_metadata: set[Path] = set()
@@ -477,6 +485,7 @@ def confined_server_argv(
         scratch_dir=scratch_dir,
         python=python,
         runtime_read_roots=runtime_read_roots,
+        page_cards="--page-cards" in server_args,
     )
     return [
         str(SANDBOX_EXEC),
@@ -545,6 +554,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Model-visible tool response format forwarded to the server at startup.",
     )
+    parser.add_argument("--page-cards", action="store_true", help="Enable private page cards for a study chat.")
     return parser
 
 
@@ -562,7 +572,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         candidate = core_root / ".venv" / "bin" / "python"
         python = candidate if candidate.exists() else Path(sys.executable)
-    server_args: list[str] = []
+    server_args: list[str] = ["--page-cards"] if args.page_cards else []
     for flag, value in (
         ("--response-format", args.response_format),
         ("--max-concurrent", args.max_concurrent),

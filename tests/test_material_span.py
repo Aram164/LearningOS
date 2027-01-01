@@ -2029,7 +2029,7 @@ def test_real_repo_readable_material_span_handles_and_refusals() -> None:
 
 
 @pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="needs Poppler's pdftoppm")
-def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path) -> None:
+def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path, monkeypatch) -> None:
     """A chat's command tool turns exactly this output into a picture; nothing may stand beside it."""
     import base64
 
@@ -2041,6 +2041,19 @@ def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path) -> None:
         return run_los(mini_repo, "material-span", "--material", "source-demo-book/lecture-01.pdf",
                        "--pages", pages, "--extract", "--picture", *extra)
 
+    monkeypatch.delenv("LOS_PICTURE_FORMAT", raising=False)
+    direct = picture("pdf p. 1", "--text")
+    saved = Path(direct.stdout.strip())
+    assert saved.is_relative_to(mini_repo.resolve() / "generated/material-search/pictures")
+    assert saved.stat().st_mode & 0o077 == 0
+    assert saved.read_bytes().startswith(b"\xff\xd8")
+    import os
+    expired = saved.with_name("0" * 64 + "-9.jpg")
+    expired.write_bytes(b"old")
+    os.utime(expired, (1, 1))
+    assert picture("pdf p. 1", "--text").returncode == 0
+    assert not expired.exists() and saved.exists()
+    monkeypatch.setenv("LOS_PICTURE_FORMAT", "data-uri")
     first, second = picture("pdf p. 1", "--text"), picture("pdf p. 2", "--text")
     for reply in (first, second):
         assert reply.returncode == 0 and reply.stderr == ""
@@ -2054,8 +2067,9 @@ def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path) -> None:
     assert missing.returncode == 3 and "cannot be drawn" in missing.stderr
 
 
-def test_a_page_picture_waits_for_a_save_without_a_word(mini_repo: Path) -> None:
+def test_a_page_picture_waits_for_a_save_without_a_word(mini_repo: Path, monkeypatch) -> None:
     """A line beside the data URI reaches the chat as 170 KB of letters instead of a picture."""
+    monkeypatch.setenv("LOS_PICTURE_FORMAT", "data-uri")
     import threading
 
     from test_operator_lock import _hold_in_background

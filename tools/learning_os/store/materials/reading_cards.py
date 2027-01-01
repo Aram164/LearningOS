@@ -4,7 +4,7 @@ The store sits beside the repository, never inside it::
 
     <LearningOS>/reading-memory/
         cards/<sha256>/p<start>-<end>/v<N>.json   immutable card versions
-        pages/<sha256>/p<N>/v<N>.json             what an agent read from the picture of one page
+        pages/records/<sha256>/p<N>/v<N>.json             what an agent read from the picture of one page
         pending/<entry>.json                     open or overdue reading debts
         settled/<entry>.json                     settled debts (a dismissal covers its session)
         sessions/<session>.json                  last call, recorded end, Stop asks
@@ -362,7 +362,7 @@ class ReadingStore:
         try:
             self._journal = PrivateJournalStore(
                 self.core_root,
-                allowed_subtrees=("cards", "pages", "pending", "settled", "sessions", "log"),
+                allowed_subtrees=("cards", "pending", "settled", "sessions", "log"),
                 root=root,
                 is_private_authority_root=(root is not None),
                 recover_on_read=True,
@@ -370,6 +370,7 @@ class ReadingStore:
         except PrivateJournalError as exc:
             raise ReadingStoreError(f"the reading store root is refused: {exc}") from exc
         self.root = self._journal.root
+        self._explicit_root = root
         self._locked = False
         self._read_registry: Registry[object] | None = None
 
@@ -534,24 +535,75 @@ class ReadingStore:
 
     # ----------------------------------------------------------- whole pages
 
+    @contextlib.contextmanager
+    def page_lock(self, *, create: bool) -> Iterator[PrivateJournalStore]:
+        """A study worker must never see or replay the journal of unrelated records."""
+        try:
+            journal = PrivateJournalStore(
+                self.core_root, subtree="pages", allowed_subtrees=("records",),
+                root=self._explicit_root, is_private_authority_root=self._explicit_root is not None,
+            )
+            with journal.locked(create=create, recover=False) as present:
+                if present:
+                    def replay(ops: Sequence[Mapping[str, object]]) -> None:
+                        if len(ops) != 1 or not isinstance(ops[0], Mapping):
+                            raise PrivateJournalError("invalid page journal")
+                        op = ops[0]
+                        if op.get("create_only") is not True or not re.fullmatch(
+                            r"records/[0-9a-f]{64}/p[1-9][0-9]*/v[1-9][0-9]*\.json", str(op.get("path"))
+                        ):
+                            raise PrivateJournalError("invalid page version target")
+                        journal.apply_operations(ops, allowed_ops=frozenset({"write"}))
+                    journal.recover_pending(apply_fn=replay)
+                yield journal
+        except (OSError, PrivateJournalError) as exc:
+            raise ReadingStoreError(f"the page store is unavailable: {exc}") from exc
+
     def page_cards(self, digest: str, pages: Iterable[int]) -> dict[int, dict[str, object]]:
         """The newest card of each page somebody looked at. No lock: every version is a whole file."""
+        from learning_os.store.strict_json import loads_strict
+
         found: dict[int, dict[str, object]] = {}
         for page in pages:
             if versions := self._page_versions(digest, page):
                 try:
-                    record = json.loads(self._stored_bytes(versions[-1]))
+                    record = loads_strict(self._stored_bytes(versions[-1]).decode("utf-8"))
                 except ValueError as exc:
                     raise ReadingStoreError(f"the page card is unreadable: {versions[-1]}") from exc
-                if isinstance(record, dict) and isinstance(record.get("text"), str):
-                    found[page] = record
+                if not (
+                    isinstance(record, dict)
+                    and set(record) == {"schema_version", "file_sha256", "page", "version", "reader", "saved_at", "text"}
+                    and all(type(record[k]) is int for k in ("schema_version", "page", "version"))
+                    and record.get("schema_version") == 1
+                    and record.get("file_sha256") == digest and record.get("page") == page
+                    and record.get("version") == int(versions[-1].stem[1:])
+                    and _parse_time(record.get("saved_at")) is not None
+                    and isinstance(record.get("reader"), str) and record["reader"].strip()
+                    and isinstance(record.get("text"), str) and record["text"].strip() and len(record["text"]) <= 12_000
+                ):
+                    raise ReadingStoreError("the page card does not match this page")
+                found[page] = record
         return found
 
     def _page_versions(self, digest: str, page: int) -> list[Path]:
-        folder = self.root / "pages" / digest / f"p{page}"
+        if not DIGEST_RE.fullmatch(digest) or type(page) is not int or page < 1:
+            raise ReadingStoreError("invalid page identity")
+        folder = self.root / "pages" / "records" / digest / f"p{page}"
+        self._check_root()
+        for parent in (folder.parents[2], folder.parent.parent, folder.parent, folder):
+            if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                raise ReadingStoreError("a page card directory cannot be a link")
         if not folder.is_dir():
             return []
-        numbered = [(int(match[1]), path) for path in folder.iterdir() if (match := _VERSION_RE.fullmatch(path.name))]
+        numbered = []
+        for path in folder.iterdir():
+            match = _VERSION_RE.fullmatch(path.name)
+            if path.name == ".DS_Store":
+                continue
+            if (not match or path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+                    or path.stat().st_mode & 0o077 or path.stat().st_size > 160_000):
+                raise ReadingStoreError("invalid page version")
+            numbered.append((int(match[1]), path))
         return [path for _, path in sorted(numbered)]
 
     def save_page(
@@ -560,16 +612,19 @@ class ReadingStore:
         """Keep what a page really says; an earlier version stays. True when nothing new was said."""
         if not DIGEST_RE.fullmatch(digest) or page < 1:
             raise ReadingStoreError("a page card needs the whole file digest and a page")
-        with self.locked():
+        if type(page) is not int or not text.strip() or len(text) > 12_000 or not reader.strip():
+            raise ReadingStoreError("invalid page card")
+        with self.page_lock(create=True) as journal:
             newest = self.page_cards(digest, [page]).get(page)
             if newest is not None and newest["text"] == text and newest.get("reader") == reader:
                 return newest, True
-            version = len(self._page_versions(digest, page)) + 1
+            versions = self._page_versions(digest, page)
+            version = int(versions[-1].stem[1:]) + 1 if versions else 1
             record: dict[str, object] = {
                 "schema_version": 1, "file_sha256": digest, "page": page, "version": version, "text": text,
-                "reader": reader, "saved_at": _iso(now or dt.datetime.now(dt.UTC))}
-            self._commit([{"op": "write", "path": f"pages/{digest}/p{page}/v{version}.json",
-                           "data": _record_bytes(record).decode("utf-8")}])
+                "reader": reader, "saved_at": _iso(now or observations.now())}
+            journal.commit([{"op": "write", "path": f"records/{digest}/p{page}/v{version}.json",
+                             "create_only": True, "data": _record_bytes(record).decode("utf-8")}])
             return record, False
 
     # ----------------------------------------------------------------- reads

@@ -666,7 +666,7 @@ def test_endpoint_lists_one_tool_and_denies_another(tmp_path: Path) -> None:
     results = io.StringIO()
     serve(ReadEndpoint(tmp_path, "", "", ""), io.BytesIO(requests), results)
     tools, rejected = [json.loads(line) for line in results.getvalue().splitlines()]
-    assert [tool["name"] for tool in tools["result"]["tools"]] == ["los_read"]
+    assert [tool["name"] for tool in tools["result"]["tools"]] == ["los_read", "page_card"]
     assert rejected["error"]["code"] == -32601
 
 
@@ -1632,7 +1632,7 @@ def test_gemini_endpoint_real_material_search_prefers_own_slides_and_continues(
     own_path = mat_root / "source-demo-book" / "lecture-01.pdf"
     book_path = mat_root / "source-demo-book" / "book.pdf"
     write_minimal_pdf(own_path, [
-        f"Slide {i} vanishing gradient alpha{i} " + ("text " * 30) for i in range(1, 4)
+        f"Slide {i} vanishing gradient alpha{i} " + (f"example{i} " * 30) for i in range(1, 4)
     ])
     write_minimal_pdf(book_path, [
         f"Book page {i} vanishing gradient beta{i} " + ("text " * 30) for i in range(1, 13)

@@ -900,3 +900,39 @@ def test_launcher_refuses_an_inherited_handoff(tmp_path, monkeypatch):
         for key in inherited:
             monkeypatch.delenv(key)
     assert research_checkout_env(root) == env
+
+
+@pytest.mark.skipif(not DARWIN_SEATBELT, reason="macOS /usr/bin/sandbox-exec required")
+@pytest.mark.parametrize("backend", ["codex", "gemini"])
+def test_study_page_worker_cannot_touch_shared_journal_or_other_records(tmp_path, backend):
+    import subprocess
+
+    from learning_os.adapters.obsidian_chat_provider_gemini import endpoint_profile
+
+    _, core, data, _, scratch = _layout(tmp_path)
+    memory = data.parent / "reading-memory"
+    for folder in ("pages", "cards", ".journal", "sessions"):
+        (memory / folder).mkdir(parents=True)
+        (memory / folder / "test").write_text("private")
+    if backend == "codex":
+        profile = build_research_sandbox_profile(core_root=core, data_root=data, scratch_dir=scratch,
+                                                 python=Path(sys.executable), page_cards=True)
+    else:
+        profile = endpoint_profile(data, (), scratch)
+    probe = """
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+(root / "pages/test").write_text("ok")
+for name in ("cards", "sessions", ".journal"):
+    path = root / name / "test"
+    for action in (path.read_bytes, lambda: path.write_bytes(b"changed")):
+        try:
+            action()
+        except PermissionError:
+            continue
+        raise AssertionError(name)
+"""
+    subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, str(Path(sys.executable).resolve()), "-IB", "-c", probe, str(memory)],
+                   timeout=15, check=True)
+    assert (memory / "pages/test").read_text() == "ok"

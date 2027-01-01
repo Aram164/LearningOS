@@ -377,13 +377,23 @@ def chat_write_paths(root: Path) -> list[str]:
     """
     resolved = root.resolve()
     lock = resolved / ".git/learningos/operator.lock"
-    return [str(resolved / "generated"), *([str(lock)] if lock.is_file() else []), *page_card_paths(resolved)]
+    return [str(resolved / "generated"), *([str(lock)] if lock.is_file() else [])]
 
 
 def page_card_paths(root: Path) -> list[str]:
     """What saving a page card touches (ADR-035); the rest of the reading memory stays closed."""
     store = root.parent / "reading-memory"
-    return [str(store / name) for name in ("pages", ".journal", ".lock")] if (store / ".lock").is_file() else []
+    pages = store / "pages"
+    if store.is_symlink() or pages.is_symlink():
+        return []
+    return [str(pages)]
+
+
+def prepare_page_store(root: Path) -> None:
+    """Only the host can create a missing parent. Never expose its contents."""
+    store = root.resolve().parent / "reading-memory"
+    if not store.is_symlink() and not store.exists():
+        store.mkdir(mode=0o700, exist_ok=True)
 
 
 def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:
@@ -404,11 +414,13 @@ def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str
 
 def mre_flags(root: Path, scratch: Path) -> list[str]:
     """Start one required, independently confined material_span server per chat turn."""
+    prepare_page_store(root)
     python = str(root / ".venv/bin/python")
     args = [
         "-I",
         "-B",
         str(root / "tools/research_confined_server.py"),
+        "--page-cards",
         "--core-root",
         str(root),
         "--root",
@@ -432,7 +444,7 @@ def mre_flags(root: Path, scratch: Path) -> list[str]:
         "startup_timeout_sec": 30,
         "tool_timeout_sec": 240,
         "supports_parallel_tool_calls": True,
-        "enabled_tools": ["material_span"],
+        "enabled_tools": ["material_span", "page_card"],
     }
     flags = [
         "--enable",

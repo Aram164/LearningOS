@@ -69,6 +69,11 @@ class _Piece:
         self.tall = False
 
     @property
+    def glyphs(self) -> str:
+        """The signs of this run, before the final prose is assembled."""
+        return self.text
+
+    @property
     def middle(self) -> float:
         return (self.x0 + self.x1) / 2
 
@@ -265,7 +270,7 @@ def _pieces(signs: list[Sign], rules: Sequence[Rule]) -> list[_Piece]:
                 and not before and not alone and sign.text not in _ALONE and last.text.strip() not in _ALONE
                 and not (last.string != sign.string and _word_at_end(last.text))
                 and not parted(last.x1, sign) and not filled(last.signs[-1].x1, sign)):
-            if gap > 0.11 * size and not last.text.endswith(" "):
+            if gap > 0.11 * size and not last.glyphs.endswith(" "):
                 last.text += " "
             last.text += sign.text
             last.x1 = max(last.x1, sign.x1)
@@ -277,8 +282,8 @@ def _pieces(signs: list[Sign], rules: Sequence[Rule]) -> list[_Piece]:
     return [part for piece in out for part in _word_apart(piece)]
 
 
-def _word_at_end(text: str) -> re.Match[str] | None:
-    return _WORD_AT_END.fullmatch(text) if text.rstrip()[-1:] in "xnpfme" else None
+def _word_at_end(run: str) -> re.Match[str] | None:
+    return _WORD_AT_END.fullmatch(run) if run.rstrip()[-1:] in "xnpfme" else None
 
 
 def _word_apart(piece: _Piece) -> list[_Piece]:
@@ -408,7 +413,7 @@ class _Page:
         """f′ stays f′ where the stroke is as large as its letter."""
         size = stroke.size
         beside = [p for p in self._near(stroke.y, 0.75 * size, -0.1 * size)
-                  if "′" not in p.text and -0.3 * size < stroke.x0 - p.x1 < 0.4 * size]
+                  if "′" not in p.glyphs and -0.3 * size < stroke.x0 - p.x1 < 0.4 * size]
         if beside:
             stroke.size = min(size, 0.7 * max(p.size for p in beside))
 
@@ -512,7 +517,7 @@ class _Page:
     def level_out(self) -> None:
         """Bring hanging signs to the baseline of the text beside them."""
         for piece in self.pieces:
-            if piece.gone or not piece.hangs or "√" in piece.text:
+            if piece.gone or not piece.hangs or "√" in piece.glyphs:
                 continue
             size = piece.size
             # ∑ is at most 1.4 sizes tall and stands in the middle of its line; ∫ and brackets grow.
@@ -530,7 +535,7 @@ class _Page:
             piece.hangs = False
 
     def integrals(self) -> None:
-        for sign in [p for p in self.pieces if not p.gone and p.text.startswith("∫")]:
+        for sign in [p for p in self.pieces if not p.gone and p.glyphs.startswith("∫")]:
             size = sign.size
             beside = [p for p in self._near(sign.y, 1.7 * size, 1.7 * size)
                       if p is not sign and p.size <= 0.85 * size and abs(p.y - sign.y) > 0.25 * size
@@ -551,7 +556,7 @@ class _Page:
     def lines(self) -> None:
         """Roots, fractions and lines over letters; short lines first, so inner parts come first."""
         self.matrices(plain=True)
-        roots = [p for p in self.pieces if p.tall and "√" in p.text]
+        roots = [p for p in self.pieces if p.tall and "√" in p.glyphs]
         for rule in self.rules:
             deep = max((rule.y - p.bottom for p in roots if self._over(p, rule)), default=0.0)
             around = self._near(rule.y, max(2.2 * self.largest, deep), 1.75 * self.largest)
@@ -568,7 +573,7 @@ class _Page:
         return high and abs(sign.x1 - rule.x0) < 0.25 * sign.size + 0.6
 
     def _root(self, rule: Rule, around: list[_Piece]) -> bool:
-        sign = next((p for p in around if "√" in p.text and self._over(p, rule)), None)
+        sign = next((p for p in around if "√" in p.glyphs and self._over(p, rule)), None)
         if sign is None:
             return False
         floor = min(rule.y - 2.2 * self.body, sign.bottom if sign.tall else rule.y)
@@ -780,7 +785,7 @@ _SIGNS = re.compile(r"[^\w\s.,;:!?()„“”\"'’‘\-–—•/%&@#]")
 
 
 def _of_formula(piece: _Piece) -> bool:
-    return piece.kind != "text" or bool(_SIGNS.search(piece.text)) or len(piece.text.strip()) < 3
+    return piece.kind != "text" or bool(_SIGNS.search(piece.glyphs)) or len(piece.text.strip()) < 3
 
 
 def _scripts(line: str, at: int) -> tuple[int, str]:

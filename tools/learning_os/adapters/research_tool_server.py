@@ -2,7 +2,8 @@
 
 Read-only adapter for the Managed Research Executor. It speaks newline-delimited
 JSON-RPC 2.0 over stdin/stdout (the MCP stdio transport) without a third-party
-dependency, exposes exactly one read-only tool (``material_span``), and runs each
+dependency. By default it exposes only ``material_span``. Study chat also enables
+the separate page_card operation. The server runs each material_span
 call through :class:`learning_os.adapters.research_executor.ResearchExecutor`.
 
 Concurrent ``tools/call`` requests are accepted and answered independently while
@@ -264,6 +265,38 @@ def render_evidence_v1(outcome: ExecutionOutcome) -> tuple[dict[str, object], bo
     )
 
 
+PAGE_CARD_TOOL = {
+    "name": "page_card",
+    "description": "Keep a private reading of one PDF page. Inspect the picture first. Use the exact FILE:PAGE.",
+    "inputSchema": {
+        "type": "object", "additionalProperties": False, "required": ["page", "says"],
+        "properties": {
+            "page": {"type": "string", "pattern": "^[0-9a-f]{12}:[1-9][0-9]{0,4}$"},
+            "says": {"type": "string", "minLength": 1, "maxLength": 12000},
+        },
+    },
+    "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+}
+
+
+def page_card_reply(root: Path, arguments: object) -> dict[str, object]:
+    """Both typed study chats use the registered CLI operation and its lock."""
+    import re
+
+    from learning_os.app.pipeline import run_cli
+
+    error = True
+    message = "Use page (FILE:PAGE) and says (1–12000 characters from the picture)."
+    if isinstance(arguments, dict) and set(arguments) == {"page", "says"}:
+        page, says = arguments["page"], arguments["says"]
+        if (isinstance(page, str) and re.fullmatch(r"[a-f0-9]{12}:[1-9][0-9]{0,4}", page)
+                and isinstance(says, str) and 0 < len(says.strip()) <= 12_000 and len(says) <= 12_000):
+            result = run_cli(root, "material.page.card", argparse.Namespace(page=page, says=says, json=True))
+            error = not result.ok
+            message = "Page card was not saved. Check the page handle and store." if error else result.stdout.strip()
+    return {"content": [{"type": "text", "text": message}], "isError": error}
+
+
 class ResearchToolServer:
     """One connection: read requests, run tool calls concurrently, answer each."""
 
@@ -275,6 +308,7 @@ class ResearchToolServer:
         output_stream: IO[bytes],
         max_pending: int | None = None,
         shutdown_deadline_s: float = DEFAULT_SHUTDOWN_DEADLINE_S,
+        page_cards: bool = False,
         response_format: str = DEFAULT_RESPONSE_FORMAT,
     ) -> None:
         if max_pending is not None and (type(max_pending) is not int or max_pending < 1):
@@ -286,6 +320,7 @@ class ResearchToolServer:
                 f"response_format must be one of: {', '.join(RESPONSE_FORMATS)}"
             )
         self.executor = executor
+        self.page_cards = page_cards
         self._input = input_stream
         self._output = output_stream
         self.response_format = response_format
@@ -370,7 +405,7 @@ class ResearchToolServer:
         if event is not None:
             event.set()
 
-    def _start_tool_call(self, request_id: object, arguments: dict[str, object]) -> None:
+    def _start_tool_call(self, request_id: object, arguments: dict[str, object], *, save: bool = False) -> None:
         cancel_event = threading.Event()
         with self._pending_lock:
             if request_id in self._pending:
@@ -391,6 +426,10 @@ class ResearchToolServer:
             try:
                 if self._shutdown.is_set():
                     cancel_event.set()
+                if save:
+                    if not cancel_event.is_set():
+                        self._send(_jsonrpc_result(request_id, page_card_reply(self.executor.data_root, arguments)))
+                    return
                 outcome = self.executor.execute(arguments, cancel_event=cancel_event)
                 picture = (outcome.result or {}).get("picture")
                 if picture is not None:
@@ -489,18 +528,19 @@ class ResearchToolServer:
                         "destructiveHint": False,
                         "openWorldHint": False,
                     },
-                }],
+                }] + ([PAGE_CARD_TOOL] if self.page_cards else []),
             }))
             return
         if method == "tools/call":
-            if not isinstance(params, dict) or params.get("name") != TOOL_NAME:
+            save = self.page_cards and isinstance(params, dict) and params.get("name") == "page_card"
+            if not isinstance(params, dict) or (not save and params.get("name") != TOOL_NAME):
                 self._send(_jsonrpc_error(request_id, -32602, "unknown tool"))
                 return
             arguments = params.get("arguments", {})
             if not isinstance(arguments, dict):
                 self._send(_jsonrpc_error(request_id, -32602, "arguments must be an object"))
                 return
-            self._start_tool_call(request_id, arguments)
+            self._start_tool_call(request_id, arguments, save=save)
             return
         self._send(_jsonrpc_error(request_id, -32601, "method not found"))
 
@@ -604,6 +644,7 @@ def build_parser() -> argparse.ArgumentParser:
             f"(default {DEFAULT_RESPONSE_FORMAT})."
         ),
     )
+    parser.add_argument("--page-cards", action="store_true", help="Enable the private study chat page tool.")
     return parser
 
 
@@ -633,6 +674,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         core_root=core_root,
         limits=limits,
         budget=budget,
+        env=dict(os.environ, LOS_PAGE_READINGS="1" if args.page_cards else "0"),
     )
     server = ResearchToolServer(
         executor,
@@ -640,6 +682,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_stream=sys.stdout.buffer,
         max_pending=max_pending,
         response_format=args.response_format,
+        page_cards=args.page_cards,
     )
     handled = False
 

@@ -705,7 +705,9 @@ def build_backup_manifest(
             with (
                 ReadingStore(root, root=authority).locked(create=False)
                 if label == READING_MEMORY
-                else contextlib.nullcontext(True)
+                else contextlib.nullcontext(True),
+                ReadingStore(root, root=authority).page_lock(create=False)
+                if label == READING_MEMORY else contextlib.nullcontext(),
             ):
                 research_store = (
                     ResearchStore(root, root=authority, is_private_authority_root=True)

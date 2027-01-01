@@ -16,7 +16,7 @@ import os
 import re
 import stat
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
@@ -585,15 +585,16 @@ def _contains_token_sequence(haystack: str, needle: str) -> bool:
     return True
 
 
-def _extract_pdf_page(reader: PdfReader, content: bytes, page: int) -> str:
-    text = pdf_page_text(reader, page)
-    if not text.strip():
-        alt = _extract_page_layout_fallback(content, page)
-        if alt:
-            return alt
-        return text
-    # A page can be read in two ways; words found in one of them stand on it.
-    return f"{text}\n{pdf_page_plain(reader, page)}"
+def _page_readings(reader: PdfReader, content: bytes, start: int, end: int) -> Iterator[tuple[str, str]]:
+    """One complete rendition at a time. Never manufacture a quote at a reader boundary."""
+    pages = range(start, end + 1)
+    for read in (pdf_page_text, pdf_page_plain):
+        parts = [read(reader, p) for p in pages]
+        if all(part.strip() for part in parts):
+            yield "pypdf", " ".join(parts)
+    layout = [_extract_page_layout_fallback(content, p) or "" for p in pages]
+    if all(part.strip() for part in layout):
+        yield "pdftotext", " ".join(layout)
 
 
 def verify_pdf_evidence(
@@ -638,23 +639,15 @@ def verify_pdf_evidence(
                 "quote-mismatch", "text-quote requires non-empty exact_quote"
             )
         norm_quote = normalize_quote(quote_raw)
-        pages_text: list[str] = []
-        for p in range(p_start, p_end + 1):
-            pages_text.append(_extract_pdf_page(reader, content, p))
-        joined = normalize_quote(" ".join(pages_text))
-        if norm_quote not in joined:
-            alt_texts: list[str] = []
-            for p in range(p_start, p_end + 1):
-                alt = _extract_page_layout_fallback(content, p)
-                if alt:
-                    alt_texts.append(alt)
-            alt_joined = normalize_quote(" ".join(alt_texts)) if alt_texts else ""
-            if not alt_joined or norm_quote not in alt_joined:
-                raise EvidenceVerifyError(
-                    "quote-mismatch",
-                    f"exact quote does not appear on physical page(s) {p_start}-{p_end}",
-                )
-            extractor = "pdftotext"
+        for source, reading in _page_readings(reader, content, p_start, p_end):
+            if norm_quote in normalize_quote(reading):
+                extractor = source
+                break
+        else:
+            raise EvidenceVerifyError(
+                "quote-mismatch",
+                f"exact quote does not appear on physical page(s) {p_start}-{p_end}",
+            )
         quote_sha = hashlib.sha256(norm_quote.encode("utf-8")).hexdigest()
         return (
             "text-matched",
@@ -681,15 +674,15 @@ def verify_pdf_evidence(
             raise EvidenceVerifyError(
                 "value-not-found", "numerical-observation requires non-empty value_text"
             )
-        page_text = _extract_pdf_page(reader, content, page)
-        if not _contains_token_sequence(page_text, value_raw):
-            alt = _extract_page_layout_fallback(content, page)
-            if not alt or not _contains_token_sequence(alt, value_raw):
-                raise EvidenceVerifyError(
-                    "value-not-found",
-                    f"value_text {value_raw!r} tokens not found on physical page {page}",
-                )
-            extractor = "pdftotext"
+        for source, reading in _page_readings(reader, content, page, page):
+            if _contains_token_sequence(reading, value_raw):
+                extractor = source
+                break
+        else:
+            raise EvidenceVerifyError(
+                "value-not-found",
+                f"value_text {value_raw!r} tokens not found on physical page {page}",
+            )
         return (
             "page-token-matched",
             {"kind": "pdf-page", "page": page},
@@ -719,19 +712,12 @@ def verify_pdf_evidence(
                 "table-token-mismatch",
                 "table-observation requires non-empty table_label, row_key, column_key, and value_text",
             )
-        page_text = _extract_pdf_page(reader, content, page)
-        label_ok = _contains_token_sequence(page_text.casefold(), table_label.casefold())
-        value_ok = _contains_token_sequence(page_text, value_text)
-        if not (label_ok and value_ok):
-            alt = _extract_page_layout_fallback(content, page)
-            if alt:
-                alt_label_ok = _contains_token_sequence(alt.casefold(), table_label.casefold())
-                alt_value_ok = _contains_token_sequence(alt, value_text)
-                if alt_label_ok and alt_value_ok:
-                    extractor = "pdftotext"
-                    label_ok = True
-                    value_ok = True
-        if not (label_ok and value_ok):
+        for source, reading in _page_readings(reader, content, page, page):
+            if (_contains_token_sequence(reading.casefold(), table_label.casefold())
+                    and _contains_token_sequence(reading, value_text)):
+                extractor = source
+                break
+        else:
             raise EvidenceVerifyError(
                 "table-token-mismatch",
                 f"table tokens ({table_label!r}, {value_text!r}) not matched on physical page {page}",

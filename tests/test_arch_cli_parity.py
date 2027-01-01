@@ -1165,7 +1165,7 @@ def test_lazy_operation_map_matches_register_decorators():
     assert OPERATION_MODULES == scanned
     assert set(HANDLER_MODULES) == modules
     assert len(HANDLER_MODULES) == len(set(HANDLER_MODULES))
-    assert len(OPERATION_MODULES) == 112
+    assert len(OPERATION_MODULES) == 113
 
 
 def test_lazy_registration_imports_only_the_requested_handler():
