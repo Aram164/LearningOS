@@ -198,6 +198,7 @@ def search_text_view(
         ],
         "scope": result.scope,
         "words": asdict(result.words) if result.words is not None else None,
+        "refresh_due": (result.freshness or {}).get("matches_text_cache") is False,
         "meaning": result.semantic_index_status,
         "words_only": result.retrieval_mode == "lexical-fallback",
         "digest16": (result.observations_sha256 or "").removeprefix("sha256:")[:16],

@@ -54,6 +54,7 @@ from learning_os.store.materials.document_blocks import (
     hit_blocks,
 )
 from learning_os.store.materials.embedding_cache import EmbeddingRequestError
+from learning_os.store.materials.pdf_text import CACHE_EXTRACTOR
 from learning_os.store.materials.record_sections import (
     FoundPlace,
     arrange,
@@ -112,6 +113,7 @@ MEANING_SHARE = 0.3
 _MEANING_PAGES = 50
 #: FTS5 computes BM25 with k1 = 1.2: a word adds at most its rarity times k1 + 1.
 _BM25_CEILING = 2.2
+LEXICAL_BUILDER = "lexical-1"
 #: At most so many pages of the learner's own slides stand in front.
 _OWN_PLACES = 3
 
@@ -3333,6 +3335,9 @@ def execute_search(
             freshness = batch.freshness
         else:
             freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
+            if (reader.meta.get("extractor") != CACHE_EXTRACTOR
+                    or reader.meta.get("builder") != LEXICAL_BUILDER):
+                freshness = {"matches_text_cache": False, "changed_shas": sorted(reader.cache_records)}
             if batch is not None:
                 batch.freshness = freshness
         if batch is not None:

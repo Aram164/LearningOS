@@ -56,6 +56,7 @@ ENTRYPOINTS = (
     "migrations/route_identity_v13.py",
     "material_outline.py",
     "material_text.py",
+    "refresh_materials.py",
     "material_toc.py",
     "material_summarize.py",
     "materials_manifest.py",

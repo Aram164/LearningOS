@@ -32,10 +32,12 @@ from learning_os.store.fs import (
     sync_fd,
 )
 from learning_os.store.materials import semantic_model as model
+from learning_os.store.materials.pdf_text import CACHE_EXTRACTOR
 from learning_os.store.materials.resolution import sha256_file
 from learning_os.store.materials.semantic_chunks import Chunk, TokenCounter
 from learning_os.store.materials.semantic_index import (
     MMAP_BUNDLE_VERSION,
+    SEMANTIC_BUILDER,
     VECTOR_BYTES,
     VERIFIER_POLICY_VERSION,
     CacheDocument,
@@ -367,6 +369,7 @@ def _create_database(
             **bundle_meta,
             "identity": identity.sha256,
             "model_chunk_identity": identity.model_chunk_sha256,
+            "builder": SEMANTIC_BUILDER, "reader": CACHE_EXTRACTOR,
         }
         con.executemany("INSERT INTO meta VALUES (?,?)", [(key, str(value)) for key, value in meta.items()])
         con.commit()

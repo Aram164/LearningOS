@@ -63,7 +63,11 @@ SKIP_NAMES = frozenset({".DS_Store"})
 
 def _iter_non_symlink_files(base: Path):
     """Yield sorted regular non-symlink files under ``base`` (Python 3.12+ safe)."""
-    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+    def unreadable(error: OSError) -> None:
+        # Never mistake an inaccessible subtree for deliberate removals.
+        raise error
+
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False, onerror=unreadable):
         current = Path(dirpath)
         dirnames[:] = sorted(name for name in dirnames if not (current / name).is_symlink())
         for name in sorted(filenames):

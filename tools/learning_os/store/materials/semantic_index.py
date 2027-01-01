@@ -42,6 +42,7 @@ SemanticStatus = Literal["current", "missing", "stale", "model-missing", "runtim
 OfflineVerification = Literal["verified", "unverified", "failed"]
 GENERATION_PREFIX = f"vec-e5small-{model.MODEL_REVISION[:8]}-"
 VECTOR_BYTES = model.DIM * 4
+SEMANTIC_BUILDER = "semantic-1"
 VERIFIER_POLICY_VERSION = "semantic-verification-v1"
 MMAP_BUNDLE_VERSION = "1"
 DISABLE_MMAP_ENV = "LOS_DISABLE_SEMANTIC_MMAP"
@@ -174,7 +175,10 @@ def encoder_policy() -> dict[str, object]:
 def index_identity(docs: Sequence[CacheDocument]) -> IndexIdentity:
     encoder = encoder_policy()
     members = sorted((doc.sha256, doc.pages_sha256_digest) for doc in docs)
-    return IndexIdentity(_digest({**encoder, "text_cache": _digest(members)}), _digest(encoder))
+    # A new reader or builder invalidates the generation. Matching model,
+    # chunk policy and page bytes still permit reuse of individual vectors.
+    policy_id = {**encoder, "builder": SEMANTIC_BUILDER, "reader": CACHE_EXTRACTOR}
+    return IndexIdentity(_digest({**policy_id, "text_cache": _digest(members)}), _digest(encoder))
 
 
 def get_semantic_base_dir(repo_root: Path) -> Path:
@@ -1293,7 +1297,8 @@ def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex 
         meta, recorded, docs = _index_header(path, stamp)
         identity = meta["identity"]
         model_chunk = _digest(encoder_policy())
-        if (meta["model_chunk_identity"] != model_chunk or not _SHA.fullmatch(identity)
+        if (meta.get("builder") != SEMANTIC_BUILDER or meta.get("reader") != CACHE_EXTRACTOR
+                or meta["model_chunk_identity"] != model_chunk or not _SHA.fullmatch(identity)
                 or path.name != f"{GENERATION_PREFIX}{identity[:16]}.sqlite3"):
             return "stale", None
         cache_dir = text_cache_dir(repo_root)

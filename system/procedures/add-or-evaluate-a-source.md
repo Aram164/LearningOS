@@ -80,13 +80,13 @@ one.
    - web-native (ALL videos, courses, blogs, interactive): `url` on the record
      — videos are never downloaded;
    - free downloadable file that is exam- or thesis-critical: pull into the
-     materials topic tree via the PLACEMENT map + `tools/build_materials_tree.py`,
+     appropriate materials topic folder, run `make materials`,
      record `material://<source-id>/…`;
    - campus-license or paid: leave URL-only until Aram pulls/decides.
    - already registered but URL-only: once verified local bytes exist, attach
      them with `source.record.revise` (`los source-revise --check`, then the
      reviewed apply) — exact `material://` URI plus the live byte hash, after
-     `make inventory`. The same call may replace a stale evaluation with its
+     `make materials`. The same call may replace a stale evaluation with its
      explicit final form. It never changes identity or intake-owned fields,
      never replaces a held different material, and never rewrites a curated
      collection's `why` (workflow 6b stays a separate edit). When the attach

@@ -598,6 +598,7 @@ def material_search_text(view: dict[str, object]) -> str:
     if view.get("status") == "unavailable":
         reason = view.get("message") or view.get("reason") or "Page index unavailable."
         lines = [f"Search unavailable for {said}: {reason}"]
+        lines.append("Run `make materials` to refresh search.")
         if view.get("pages_only") is True:
             lines.append("Pages only. Knowledge and reading memory were not searched.")
         return "\n".join(lines)
@@ -714,6 +715,8 @@ _NO_MEANING = {
 def _search_facts(view: Mapping[str, object]) -> list[str]:
     """What the places alone do not say: a narrow scope, missing files, words found nowhere."""
     lines = []
+    if view.get("refresh_due") or view.get("meaning") == "stale":
+        lines.append("Search may miss pages. Reader or index out of date. Run `make materials`.")
     if view.get("pages_only") is True:
         lines.append("Pages only. Knowledge and reading memory were not searched.")
     scope = view.get("scope")
@@ -843,8 +846,8 @@ def _render_pdf_span_text(
         )
         look = format_command(see.format(page=got[0]), ctx)
         lines.append(
-            f"Next: the page before or after, {near_cmds}. "
-            f"A formula, table or figure the text lost: `{look}`"
+            (f"Next: the page before or after, {near_cmds}. " if near else "")
+            + f"A formula, table or figure the text lost: `{look}`"
         )
     return "\n".join(lines)
 

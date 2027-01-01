@@ -1217,3 +1217,71 @@ def test_manifest_sync_finds_an_edited_page_and_the_whole_range_of_a_note(
     assert earlier[0]["pages"] == {"1": 2, "2": 3, "3": 4}
     moved = run_los(root, "material-span", f"{prefix}:1", "--text")
     assert "This file was replaced on 24 Dec 2026; this page is now pdf p. 2." in moved.stdout
+
+
+def test_refresh_scan_follows_content_and_deep_rechecks_bytes(tmp_path, monkeypatch):
+    import refresh_materials as refresh
+
+    base = make_tree(tmp_path, {"a.pdf": "alpha", "b.pdf": "beta", "c.pdf": "gamma"})
+    old = refresh.scan(base, {}, False)
+    with patch.object(mm, "sha256", wraps=mm.sha256) as hash_file:
+        assert refresh.scan(base, old, False) == old
+        hash_file.assert_not_called()
+        assert refresh.scan(base, old, True) == old
+        assert hash_file.call_count == 3
+    (base / "a.pdf").rename(base / "moved.pdf")
+    (base / "b.pdf").write_text("else")
+    (base / "c.pdf").unlink()
+    (base / "new.pdf").write_text("new")
+    assert refresh.delta(old, refresh.scan(base, old, False)) == {
+        "new": ["new.pdf"], "renamed": {"a.pdf": "moved.pdf"},
+        "changed": ["b.pdf"], "missing": ["c.pdf"],
+    }
+    versions = refresh._versions()
+    monkeypatch.setattr(refresh.lexical, "LEXICAL_BUILDER", "next")
+    assert refresh._versions() != versions
+
+
+def test_refresh_check_never_writes_and_contends_with_publisher(tmp_path, monkeypatch, capsys):
+    import fcntl
+    import os
+
+    import refresh_materials as refresh
+
+    root = tmp_path / "repository"
+    root.mkdir()
+    make_tree(tmp_path / "materials", {"a.pdf": "alpha"})
+    monkeypatch.setattr(refresh, "ROOT", root)
+    assert refresh.main(["--check", "--deep"]) == 1
+    assert "1 new" in capsys.readouterr().out
+    assert list(root.iterdir()) == []
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert refresh.main([]) == 3
+        assert list(root.iterdir()) == []
+    finally:
+        os.close(fd)
+
+
+def test_refresh_failure_does_not_certify_partial_work(tmp_path, monkeypatch, capsys):
+    import refresh_materials as refresh
+
+    root = tmp_path / "repository"
+    root.mkdir()
+    make_tree(tmp_path / "materials", {"a.pdf": "alpha"})
+    monkeypatch.setattr(refresh, "ROOT", root)
+    with patch.object(refresh, "_run", side_effect=OSError("interrupted")):
+        assert refresh.main([]) == 1
+    assert "Stopped at inventory" in capsys.readouterr().out
+    directory = root / "generated/material-search"
+    assert not (directory / "refresh.json").exists()
+    log = directory / "refresh.log"
+    assert "interrupted" in log.read_text()
+    assert log.stat().st_mode & 0o077 == 0
+    log.unlink()
+    target = tmp_path / "protected"
+    target.write_text("unchanged")
+    log.symlink_to(target)
+    assert refresh.main([]) == 1
+    assert target.read_text() == "unchanged"

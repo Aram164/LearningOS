@@ -62,6 +62,7 @@ from learning_os.store.materials.resolution import (  # noqa: E402
 from learning_os.store.materials.search_index import (  # noqa: E402
     INDEX_TOKENIZER,
     LAYOUT_PARSED,
+    LEXICAL_BUILDER,
     SCHEMA_VERSION,
     DocRecord,
     ExcludedRecord,
@@ -142,6 +143,8 @@ def _is_already_current(
         return False, {}
 
     try:
+        if reader.meta.get("builder") != LEXICAL_BUILDER or reader.meta.get("extractor") != EXTRACTOR:
+            return False, {}
         if reader.meta.get("fingerprint") != fingerprint:
             return False, {}
         if reader.cache_records != cache_stats:
@@ -726,6 +729,7 @@ def build_index_generation(
                 "tokenizer": INDEX_TOKENIZER,
                 "fingerprint": fingerprint,
                 "extractor": EXTRACTOR,
+                "builder": LEXICAL_BUILDER,
                 "built_at": built_at,
                 "documents_indexed": str(documents_indexed),
                 "documents_total": str(len(doc_records)),
@@ -753,7 +757,8 @@ def build_index_generation(
 
             # Step 4.4 (8): Prune older files (and any pre-redesign sidecars)
             for existing in base_dir.iterdir():
-                if existing.name in (".build.lock", ".references.lock", "references.sqlite3"):
+                if existing.name in (".build.lock", ".references.lock", "references.sqlite3",
+                                     "refresh.log", "refresh.json", "pictures"):
                     continue
                 if existing.name.startswith(".references.") and existing.name.endswith(".sqlite3"):
                     continue

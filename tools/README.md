@@ -41,6 +41,7 @@ runtime coverage; the exact roots and historical allowlist live in
 | `build_material_semantic_index.py` | bounded materials maintenance | Reports, verifies, calibrates or builds the dense page-text index under `generated/material-semantic/`. See [semantic index maintenance](#semantic-index-maintenance). |
 | `build_materials_tree.py` | bounded materials maintenance | Maintains the physical topic tree and `.flat` compatibility links. Dry-run plan by default; acts only with `--apply`. |
 | `export_learnkit.py` | bounded delivery tool | Append-only LearnKit export into a separately marked practice vault: `--init` marks an absent/empty vault, `--check` writes an explicit plan, `--apply` publishes create-only and never edits an existing card. |
+| `refresh_materials.py` | bounded materials maintenance | `make materials` inventories local files and refreshes page text, outlines and both indexes. Use `ARGS=--check` for a read-only preview or `ARGS=--deep` to rehash. |
 | `material_text.py` | bounded authoring tool | Digest-keyed page-text cache for local materials; read cached pages instead of re-extracting. |
 | `material_toc.py` | bounded authoring tool | Reads local material structure while authoring or checking exact locators. |
 | `material_outline.py` | bounded materials maintenance | Harvests PDF bookmarks into the digest-keyed outline-section cache (`generated/material-outlines/<sha256>.json`) that `material.search` groups hits by; `--check` reports, `--refresh` writes missing or invalid entries and prunes orphans. |

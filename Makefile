@@ -69,7 +69,7 @@ views:
 	$(PY) tools/generate.py
 
 materials:
-	$(PY) tools/build_materials_index.py
+	@$(PY) -B tools/refresh_materials.py $(ARGS)
 
 inventory:
 	$(PY) tools/materials_manifest.py --build

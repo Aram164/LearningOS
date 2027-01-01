@@ -631,11 +631,16 @@ def test_open_reader_survives_prune_and_search_writes_no_file(world: Path) -> No
         con_a.execute("CREATE TABLE mutation_attempt (id INT);")
 
     # Add a new PDF and rebuild so a new index-<F16>.sqlite3 is published and db_a is pruned
+    log = db_a.parent / "refresh.log"
+    log.write_text("progress")
+    pictures = db_a.parent / "pictures"
+    pictures.mkdir(exist_ok=True)
     extra_pdf = world.parent / "materials" / "source-demo-book" / "extra.pdf"
     write_minimal_pdf(extra_pdf, ["Extra generation beta content"])
     _refresh_manifest_and_text_cache(world)
     builder.build_index_generation(world, force=True)
 
+    assert log.read_text() == "progress" and pictures.is_dir()
     assert not db_a.exists()
     # Open reader_a still queries the unlinked inode cleanly
     rows_a = con_a.execute(
@@ -3243,3 +3248,11 @@ def test_page_card_isolation_recovery_and_versions(tmp_path, monkeypatch):
     with pytest.raises(ReadingStoreError):
         save("seven")
     assert sorted(p.name for p in sibling.iterdir()) == ["private.json"]
+
+
+def test_reader_drift_warns_without_hiding_hits(world, monkeypatch):
+    from learning_os.store.materials import search_index
+
+    monkeypatch.setattr(search_index, "CACHE_EXTRACTOR", "a newer reader")
+    result = execute_search(world, "Chebyshev")
+    assert result.hits and result.freshness["matches_text_cache"] is False
