@@ -265,11 +265,11 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 outputs = _outputs(ROOT, set(pdfs))
                 if not outputs:
                     raise ValueError("incomplete index generation")
+                # A damaged file stays off the stamp, so the next run tries it again and search names it.
+                done = {rel: row for rel, row in files.items() if rel not in unreadable}
                 payload = {"_generated": text._generated_header("tools/refresh_materials.py"),
-                           "encrypted": encrypted, "files": files, "outputs": outputs, "versions": _versions()}
-                if not unreadable:  # without a stamp the next run tries the damaged file again
-                    atomic_write_text_exclusive(
-                        stamp, json.dumps(payload) + "\n", boundary=directory, error_factory=OSError)
+                           "encrypted": encrypted, "files": done, "outputs": outputs, "versions": _versions()}
+                atomic_write_text_exclusive(stamp, json.dumps(payload) + "\n", boundary=directory, error_factory=OSError)
             except Exception:
                 traceback.print_exc()
                 return 1, f"Stopped at {stage}. {summary}. Retry make materials. See {log.relative_to(ROOT)}."
