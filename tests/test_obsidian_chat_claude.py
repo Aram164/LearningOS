@@ -36,6 +36,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     TurnRecorder,
     chat_write_paths,
     get_provider,
+    page_card_paths,
 )
 from learning_os.adapters.obsidian_chat_provider_claude import (
     CLAUDE_PROVIDER,
@@ -150,10 +151,12 @@ def test_first_turn_argv_offers_only_bash_and_the_sandbox(tmp_path: Path) -> Non
     root = str((tmp_path / "LearningOS" / "repository").resolve())
     materials = str((tmp_path / "LearningOS" / "materials").resolve())
     scratch = str((tmp_path / "scratch").resolve())
+    # ADR-035: of the private reading memory, only the page cards.
+    cards = str((tmp_path / "LearningOS" / "reading-memory" / "pages").resolve())
     assert files["denyRead"] == ["/"]
     assert files["allowRead"] == [root, materials, "/opt/homebrew", "/usr", "/System", "/Library", "/bin",
-                                  "/dev", "/private/var/select/sh", str(leaf.resolve()), scratch]
-    assert files["allowWrite"] == [f"{root}/generated", scratch]
+                                  "/dev", "/private/var/select/sh", str(leaf.resolve()), cards, scratch]
+    assert files["allowWrite"] == [f"{root}/generated", cards, scratch]
     assert files["denyWrite"][-1] == materials and root not in files["denyWrite"]
     # D-14: no temp root, home or the chat's own home is readable.
     home = str(Path.home().resolve())
@@ -199,7 +202,8 @@ def test_settings_open_only_generated_and_the_lock_in_the_vault(tmp_path: Path) 
     for file in ("AGENTS.md", ".git/learningos/operator.lock", ".git/learningos/a-touched.json"):
         (root / file).write_text("{}")
     files = claude_settings(root, (), None)["sandbox"]["filesystem"]  # type: ignore[index]
-    opened = [str(root / "generated"), str(operator_lock_path(root))]
+    # The page cards lie beside the vault, and Bash is the only way this chat can save one.
+    opened = [str(root / "generated"), str(operator_lock_path(root)), str(tmp_path.resolve() / "reading-memory/pages")]
     assert files["allowWrite"] == opened  # type: ignore[index]
     # Claude Code lets no opening count inside a closed folder, so none of these may contain one.
     closed = files["denyWrite"]  # type: ignore[index]
@@ -425,7 +429,7 @@ def test_controller_runs_confined_claude_turns_and_keeps_the_token_out_of_its_pr
         assert not Path(launch["scratch"]).exists(), "the turn folder is removed after the turn"
         files = json.loads(launch["argv"][launch["argv"].index("--settings") + 1])["sandbox"]["filesystem"]
         assert files["allowWrite"][-1] == str(Path(launch["scratch"]).resolve())
-        assert set(files["allowWrite"][:-1]) == set(chat_write_paths(world))
+        assert set(files["allowWrite"][:-1]) == {*chat_write_paths(world), *page_card_paths(world)}
         assert str(world / "knowledge") in files["denyWrite"]
         assert "## Aram's message" in launch["stdin"]
     assert first["scratch"] != second["scratch"]
