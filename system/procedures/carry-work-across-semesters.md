@@ -139,7 +139,7 @@ $ (set -o pipefail; los validate | tail -n 1)
 ## Record the cross-effort dependency in coordination
 
 ```scrut
-$ eval "$(los inspect coordination | $H/los-bind COORD_SHA '$.content_sha256')" && echo "$COORD_SHA"
+$ eval "$(los inspect coordination --json | $H/los-bind COORD_SHA '$.content_sha256')" && echo "$COORD_SHA"
 sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655
 ```
 

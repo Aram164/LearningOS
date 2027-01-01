@@ -2,6 +2,10 @@
 
 **Date:** 2026-12-24. **Status:** accepted. **Supersedes nothing.**
 
+> **Amended by ADR-034 (2027-01-01):** Decision 2 (opt-in) and Decision 3: the
+> readable reply is the answer without an option, and the machine form is asked
+> for. Decisions 1 and 4 stand.
+
 ## Context
 
 Agents reading LearningOS records through `tools/los.py` receive 5–20 KB JSON

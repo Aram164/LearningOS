@@ -11,9 +11,9 @@ index, fetch one complete capability definition, start from the
 open-question brief, follow one printed bare-argument expansion with
 its snapshot pin, and read one named record, one unit brief, the
 scan, and saved reasoning. An empty search names per-term hit counts
-on stderr; `--json`
-on an always-JSON read changes nothing; the study suggestion never
-moves the resume pointer. `tests/test_procedures.py` runs it with
+on stderr; a study
+read answers as text for an agent and with `--json` as a record for a
+program; the study suggestion never moves the resume pointer. `tests/test_procedures.py` runs it with
 Scrut; `<REPO>` comes from the `LOS_REPO` environment variable the
 test sets.
 
@@ -40,9 +40,12 @@ Responses print follow-up reads as bare argument strings with no program
 prefix. Run one as `.venv/bin/python tools/los.py <expansion>` (or
 `.venv/bin/los <expansion>`); ALL-CAPS words are placeholders to fill from
 the response. A printed `--expected-snapshot` pins the follow-up to the same
-records — when it reports a conflict, re-read the parent first. On a read
-that always prints JSON, `--json` is accepted and changes nothing; an
-unknown flag answers with that subcommand's usage, not the whole list.
+records — when it reports a conflict, re-read the parent first. The study
+reads (`inspect`, `material-search`, `material-span`, `practice-context`,
+`resume`, `study-kept`, `search`, `note-read`) answer as text; add `--json`
+only where a program reads the fields. On the other reads `--json` changes
+nothing; an unknown flag answers with that subcommand's usage, not the whole
+list.
 
 Pick one entry read; do not stack them:
 
@@ -283,14 +286,14 @@ unit-demo-l02 plan-edit-context-brief
 ## Read one named record
 
 ```scrut
-$ los inspect unit-demo-l01 | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["revision"], d["module_id"])'
+$ los inspect unit-demo-l01 --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["revision"], d["module_id"])'
 unit-demo-l01 Expected value 3 module-demo
 ```
 
 ## Read one named stage with its working-note content
 
 ```scrut
-$ los inspect stage-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["module_id"], repr(d["stage"]["notes_text"]), d["stage"]["notes_updated"])'
+$ los inspect stage-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["module_id"], repr(d["stage"]["notes_text"]), d["stage"]["notes_updated"])'
 stage-demo module-demo '' 2026-10-01
 ```
 
@@ -311,32 +314,45 @@ $ los intelligence-scan --brief --json | $LOS_REPO/.venv/bin/python -c 'import j
 ## Search beyond note summaries, then read the saved reasoning
 
 ```scrut
-$ los search expected --type note | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
+$ los search expected --type note --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
 ['note-demo', 'note-demo-analysis']
 ```
 
 ```scrut
-$ los note-read note-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["note_id"], d["total_characters"], d["next_offset"])'
+$ los note-read note-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["note_id"], d["total_characters"], d["next_offset"])'
 note-demo 162 None
 ```
 
 ## An empty answer names per-term hit counts
 
 ```scrut
-$ los search zzzqqq-no-hit --type note
+$ los search zzzqqq-no-hit --type note --json
 []
 ```
 
 ```scrut {output_stream: stderr}
-$ los search zzzqqq-no-hit --type note
+$ los search zzzqqq-no-hit --type note --json
 los: no record matches all 1 term; per-term record hits: zzzqqq-no-hit=0
 ```
 
-## On an always-JSON read, --json changes nothing
+## One read, two forms: text for an agent, --json for a program
 
 ```scrut
-$ los inspect unit-demo-l01 > "$TMPDIR/start-here-plain.json" && los inspect unit-demo-l01 --json > "$TMPDIR/start-here-json.json" && cmp "$TMPDIR/start-here-plain.json" "$TMPDIR/start-here-json.json" && echo identical
-identical
+$ los inspect unit-demo-l01 | head -2
+Expected value · unit-demo-l01
+Your slides: Lecture 1
+```
+
+```scrut
+$ los note-read note-demo
+Demo note · note-demo
+
+Body prose.
+```
+
+```scrut
+$ los inspect unit-demo-l01 --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(json.load(sys.stdin))[:3])'
+['artifacts', 'current_study_map', 'id']
 ```
 
 ## The study suggestion never moves the resume pointer

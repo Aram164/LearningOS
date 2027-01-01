@@ -8,7 +8,7 @@
   "properties": {
     "json": {
       "type": "boolean",
-      "description": "machine-readable dossier",
+      "description": "print the record as JSON for a program; without it the reply is readable text",
       "x-los-cli": {
         "flags": [
           "--json"
@@ -75,7 +75,7 @@
         "text",
         "chat"
       ],
-      "description": "render a short readable reply instead of JSON",
+      "description": "ask for the readable reply, which is also the answer without any option",
       "x-los-cli": {
         "flags": [
           "--text"

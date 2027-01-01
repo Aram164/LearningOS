@@ -197,7 +197,7 @@ $ grep -c "worked variance examples" generated/source-index.md
 ## The consuming search surfaces the amended source
 
 ```scrut
-$ los search "worked variance" | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
+$ los search "worked variance" --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
 ['source-demo-book']
 ```
 

@@ -7,9 +7,23 @@ import os
 import sys
 
 
-def _apply_text_reply_env(args) -> None:
-    """Fill ``args.reply`` and ``args.lecture`` from chat env when text mode applies."""
+#: Options that only the machine form has. Whoever sets one asks for that form.
+_MACHINE_FORM_OPTIONS = ("compact", "projection", "navigation", "layout", "resource_index", "page")
+
+
+def _wants_machine_form(args) -> bool:
+    """A program says so: ``--json``, an option of that form, or ``LOS_REPLY=json`` for its whole process."""
     if getattr(args, "json", False):
+        return True
+    if getattr(args, "reply", None) is not None:
+        return False
+    return os.environ.get("LOS_REPLY") == "json" or any(
+        getattr(args, name, None) not in (None, False, "full") for name in _MACHINE_FORM_OPTIONS)
+
+
+def _choose_reply_form(args) -> None:
+    """The readable form is the normal one; fill ``args.lecture`` from the chat's open lecture with it."""
+    if _wants_machine_form(args):
         return
     operation = getattr(args, "_operation", None)
     if not isinstance(operation, str):
@@ -21,7 +35,7 @@ def _apply_text_reply_env(args) -> None:
     entry = REGISTRY.get(operation)
     if entry is None or entry.text is None:
         return
-    if os.environ.get("LOS_REPLY") == "text" and getattr(args, "reply", None) is None:
+    if getattr(args, "reply", None) is None:
         args.reply = "chat"
     if (
         getattr(args, "reply", None) in ("text", "chat")
@@ -47,7 +61,7 @@ def run(args) -> int:
             file=sys.stderr,
         )
         return 2
-    _apply_text_reply_env(args)
+    _choose_reply_form(args)
     if args.lock_timeout is not None:
         from learning_os.app.lock import LOS_LOCK_TIMEOUT_ENV
 

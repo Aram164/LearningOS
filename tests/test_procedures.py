@@ -269,6 +269,7 @@ def _procedure_child_env(*, log_path: Path, token: str) -> dict:
     child then installs the same hook, with no install gap.
     """
     env = dict(os.environ)
+    env.pop("LOS_REPLY", None)  # a transcript shows what an agent sees, not what the suite reads
     env["LOS_REPO"] = str(ROOT)
     env["LOS_ARCH_RENDER_CHECK"] = "1"
     env["LOS_ARCH_AUDIT_LOG"] = str(log_path)

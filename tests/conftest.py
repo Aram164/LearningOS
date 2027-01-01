@@ -41,6 +41,9 @@ os.environ[TRACE_STORE_DENY_ENV] = os.pathsep.join(
 # snapshots are built once.
 SHARED_GENERATED_AT = "shared-test-snapshot"
 
+#: The suite reads replies as a program does. Tests of the readable form, which is the normal one, set it themselves.
+os.environ.setdefault("LOS_REPLY", "json")
+
 
 @pytest.fixture(scope="session", autouse=True)
 def _register_all_handlers():

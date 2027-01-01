@@ -77,12 +77,12 @@ sha256: bd0dbb3ba778d397c2afbe6cfb46e6c6697fd884fda3797cb565abffb1f2b30f
 The deck's subject is new to the repository, and its recall page is not.
 
 ```scrut
-$ los search "linearity"
+$ los search "linearity" --json
 []
 ```
 
 ```scrut
-$ los search "expected value" | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([r["id"] for r in json.load(sys.stdin)])'
+$ los search "expected value" --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([r["id"] for r in json.load(sys.stdin)])'
 ['unit-demo-l01', 'concept-expected-value', 'note-demo-analysis', 'study-map-demo-l01', 'unit-demo-l02', 'workspace-demo', 'workspace-second', 'note-demo', 'source-demo-book', 'source-map-demo']
 ```
 

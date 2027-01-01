@@ -426,7 +426,7 @@ def _run_subprocess_bounded(
     argv: list[str], *, cwd: Path, timeout_s: float | None,
 ) -> tuple[int, str, str]:
     wait_s = None if timeout_s is None else max(0.01, float(timeout_s))
-    env = clean_git_env()
+    env = clean_git_env() | {"LOS_REPLY": "json"}  # steps hand machine replies to each other
     if subprocess.run is not _ORIGINAL_SUBPROCESS_RUN:
         try:
             proc = subprocess.run(

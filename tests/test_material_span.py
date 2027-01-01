@@ -108,6 +108,19 @@ def test_pages_flag_reads_past_the_default_twenty_page_bound(mini_repo: Path):
     assert span["binding"] == default_span["binding"]
 
 
+def test_a_path_with_its_page_opens_that_page(mini_repo: Path):
+    _thirty_page_deck(mini_repo)
+    by_path = run_los(mini_repo, "material-span", "demo/lecture-01.pdf:25")
+    by_option = run_los(mini_repo, "material-span", "--material", "demo/lecture-01.pdf",
+                        "--pages", "pdf p. 25", "--extract")
+    assert by_path.returncode == 0, by_path.stderr
+    assert by_path.stdout == by_option.stdout
+    span = json.loads(by_path.stdout)["spans"][0]
+    assert span["pages"] == [25] and "TARGET-25" in span["excerpt"]
+    several = json.loads(run_los(mini_repo, "material-span", "demo/lecture-01.pdf:24-26").stdout)
+    assert several["spans"][0]["pages"] == [24, 25, 26]
+
+
 def test_pages_flag_keeps_the_cap_and_the_out_of_range_refusal(mini_repo: Path):
     route_id = _thirty_page_deck(mini_repo)
     capped = run_los(mini_repo, "material-span", "unit-demo-l01",

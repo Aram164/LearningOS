@@ -313,6 +313,8 @@ def _build_child_env(
     child_env.update(runtime_env or {})
     child_env[GATE_SOCK_ENV] = str(sock_path)
     child_env["LOS_SESSION_ID"] = session_id
+    # The reading memory of a study session is kept from the machine form of its reads.
+    child_env.setdefault("LOS_REPLY", "json")
     child_env["LOS_SCRATCH_DIR"] = str(scratch_dir)
     child_env["TMPDIR"] = str(scratch_dir)
     child_env["PWD"] = str(child_cwd)

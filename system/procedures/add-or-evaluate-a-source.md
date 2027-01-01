@@ -33,29 +33,29 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world_topics)" && e
 6. rebuild the source index.
 
 ```scrut
-$ los search "Bare Essay"
+$ los search "Bare Essay" --json
 []
 ```
 
 ```scrut {output_stream: stderr}
-$ los search "Bare Essay"
+$ los search "Bare Essay" --json
 los: no record matches all 2 terms; per-term record hits: bare=0 essay=0
 ```
 
 ## Search by author, identifier and URL before registering
 
 ```scrut
-$ los search "A. Author" | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([r["id"] for r in json.load(sys.stdin)])'
+$ los search "A. Author" --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([r["id"] for r in json.load(sys.stdin)])'
 ['source-demo-book']
 ```
 
 ```scrut
-$ los inspect source-demo-book | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["material"])'
+$ los inspect source-demo-book --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["material"])'
 source-demo-book Demo Book material://source-demo-book/book.pdf
 ```
 
 ```scrut
-$ los search "https://example.com/bare-essay"
+$ los search "https://example.com/bare-essay" --json
 []
 ```
 
@@ -475,6 +475,6 @@ $ $H/los-assert-receipt --last --capability source.topics.revise
 ```
 
 ```scrut
-$ los inspect source-scenario-bare | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["topics"])'
+$ los inspect source-scenario-bare --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["topics"])'
 source-scenario-bare ['topic-probability']
 ```

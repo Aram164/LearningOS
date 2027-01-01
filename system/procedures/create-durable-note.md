@@ -41,14 +41,14 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 9. validate, then rebuild generated outputs.
 
 ```scrut
-$ los search demo --type note | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
+$ los search demo --type note --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
 ['note-demo', 'note-demo-analysis']
 ```
 
 ## No note yet covers triangulation
 
 ```scrut
-$ los search triangulation-memo --type note
+$ los search triangulation-memo --type note --json
 []
 ```
 

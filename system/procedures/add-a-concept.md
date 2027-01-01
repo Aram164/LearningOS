@@ -32,31 +32,31 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 5. rebuild generated outputs.
 
 ```scrut
-$ los search "sample mean"
+$ los search "sample mean" --json
 []
 ```
 
 ```scrut {output_stream: stderr}
-$ los search "sample mean"
+$ los search "sample mean" --json
 los: no record matches all 2 terms; per-term record hits: sample=0 mean=1
 ```
 
 ## Search the German alias
 
 ```scrut
-$ los search "Stichprobenmittel"
+$ los search "Stichprobenmittel" --json
 []
 ```
 
 ```scrut {output_stream: stderr}
-$ los search "Stichprobenmittel"
+$ los search "Stichprobenmittel" --json
 los: no record matches all 1 term; per-term record hits: stichprobenmittel=0
 ```
 
 ## The nearest neighbor is not equivalent
 
 ```scrut
-$ los inspect concept-expected-value
+$ los inspect concept-expected-value --json
 {"aliases":["Erwartungswert"],"deprecated":false,"id":"concept-expected-value","path":"knowledge/concepts.yaml","title":"Expected value","type":"concept"}
 ```
 
@@ -120,6 +120,6 @@ $ grep -n "Sample mean" generated/concept-index.md
 ## The registry resolves the new ID
 
 ```scrut
-$ los inspect concept-sample-mean
+$ los inspect concept-sample-mean --json
 {"aliases":["Stichprobenmittel"],"deprecated":false,"description":"Mean of a finite sample; not the population expectation.","id":"concept-sample-mean","path":"knowledge/concepts.yaml","title":"Sample mean","type":"concept"}
 ```

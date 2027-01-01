@@ -41,7 +41,7 @@ page-02.jpg
 7. rebuild generated outputs.
 
 ```scrut
-$ los search probe-derivation --type note
+$ los search probe-derivation --type note --json
 []
 ```
 
@@ -187,11 +187,11 @@ published generated/manifest.json (atomic contract snapshot)
 ## The note retrieves through its concept with its metadata
 
 ```scrut
-$ los inspect note-probe-derivation | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["authorship"], d["transcription"], d["semantic_review"], len(d["attachments"]))'
+$ los inspect note-probe-derivation --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["authorship"], d["transcription"], d["semantic_review"], len(d["attachments"]))'
 note-probe-derivation user ai-assisted unreviewed 2
 ```
 
 ```scrut
-$ los search "estimator derivation" --type note | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
+$ los search "estimator derivation" --type note --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(sorted(r["id"] for r in json.load(sys.stdin)))'
 ['note-probe-derivation']
 ```

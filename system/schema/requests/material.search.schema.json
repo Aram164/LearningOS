@@ -10,7 +10,7 @@
   "properties": {
     "json": {
       "type": "boolean",
-      "description": "no-op: this command always prints JSON",
+      "description": "print the record as JSON for a program; without it the reply is readable text",
       "x-los-cli": {
         "flags": [
           "--json"
@@ -373,7 +373,7 @@
     "also": {
       "type": "string",
       "maxLength": 500,
-      "description": "second-language query for readable (--text) merged search; refused with --json",
+      "description": "the same question in the other language; both are ranked together (readable reply only)",
       "x-los-cli": {
         "flags": [
           "--also"
@@ -398,7 +398,7 @@
         "text",
         "chat"
       ],
-      "description": "render a short readable reply instead of JSON",
+      "description": "ask for the readable reply, which is also the answer without any option",
       "x-los-cli": {
         "flags": [
           "--text"

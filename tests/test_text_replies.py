@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from repo_builders import LOS, add_curriculum, rich_fixture, run_los
 
-from learning_os.adapters.cli_entry import _apply_text_reply_env
+from learning_os.adapters.cli_entry import _choose_reply_form
 from learning_os.app import pipeline as pipeline_module
 from learning_os.app.handlers import load_all
 from learning_os.app.proposal import Result
@@ -59,6 +59,68 @@ def test_five_commands_keep_default_and_json_identical(mini_repo):
         else:
             assert plain.stdout == as_json.stdout, cmd
             assert json.loads(plain.stdout) == json.loads(as_json.stdout), cmd
+
+
+def _as_agent(repo, *argv: str) -> subprocess.CompletedProcess[str]:
+    """What an agent gets: no reply form set for the process, no option."""
+    env = {key: value for key, value in os.environ.items() if key != "LOS_REPLY"}
+    return subprocess.run([sys.executable, "-B", str(LOS), "--root", str(repo), *argv],
+                          capture_output=True, text=True, cwd=repo, env=env)
+
+
+def _is_record(text: str) -> bool:
+    try:
+        return isinstance(json.loads(text), (dict, list))
+    except json.JSONDecodeError:
+        return False
+
+
+def test_a_study_read_answers_as_text_and_json_gives_the_record(mini_repo):
+    route_id, _ = rich_fixture(mini_repo)
+    for cmd in (
+        ("inspect", "unit-demo-l01"), ("material-span", "unit-demo-l01", route_id), ("resume",),
+        ("material-search", "variance"), ("study-kept",),
+        ("search", "expected"), ("note-read", "note-demo"),
+    ):
+        plain, record = _as_agent(mini_repo, *cmd), _as_agent(mini_repo, *cmd, "--json")
+        assert plain.returncode == 0, (cmd, plain.stderr)
+        assert plain.stdout.strip() and not _is_record(plain.stdout), cmd
+        assert _is_record(record.stdout), (cmd, record.stderr)
+        assert record.stdout == run_los(mini_repo, *cmd, "--json").stdout, cmd
+
+
+def test_an_option_only_the_record_has_gives_the_record(mini_repo):
+    rich_fixture(mini_repo)
+    for cmd in (("search", "expected", "--page"), ("search", "expected", "--projection", "agent"),
+                ("note-read", "note-demo", "--projection", "agent"), ("material-search", "variance", "--compact")):
+        assert _is_record(_as_agent(mini_repo, *cmd).stdout), cmd
+    assert not _is_record(_as_agent(mini_repo, "material-search", "variance", "--projection", "full").stdout)
+
+
+def test_a_note_reads_as_it_stands_by_headings_and_by_part(mini_repo):
+    path = mini_repo / "knowledge/notes/mathematics/note-demo.md"
+    head = path.read_text(encoding="utf-8").partition("Body prose.")[0]
+    body = "# One\n\nA $\\frac{1}{2}$ stands here.\n\n## Two\n\n" + "word " * 1800 + "\n\n## Three\n\nlast words\n"
+    path.write_text(head + body, encoding="utf-8")
+    whole = _as_agent(mini_repo, "note-read", "note-demo").stdout
+    assert whole.startswith("Demo note · note-demo\n\n# One\n\nA $\\frac{1}{2}$ stands here.")
+    assert "type: note" not in whole
+    assert "Cut here. Still to read: 1 Two; 2 Three." in whole and "`note-read note-demo --section 1,2`" in whole
+    assert _as_agent(mini_repo, "note-read", "note-demo", "--toc").stdout.splitlines()[1:] == [
+        "0 One", "  1 Two", "  2 Three", "Read a part: `note-read note-demo --section N` (also 3,4)"]
+    part = _as_agent(mini_repo, "note-read", "note-demo", "--section", "Three").stdout
+    assert "last words" in part and "word word" not in part
+
+
+def test_record_search_names_each_match_once_and_says_what_is_missing(mini_repo):
+    rich_fixture(mini_repo)
+    found = _as_agent(mini_repo, "search", "expected value").stdout
+    assert "Expected value · concept-expected-value" in found
+    assert "knowledge/concepts.yaml" not in found
+    none = _as_agent(mini_repo, "search", "expected zzqq")
+    assert none.stdout.startswith('None of his records holds all of "expected zzqq"') and "zzqq=0" in none.stdout
+    notes = _as_agent(mini_repo, "search", "prose", "--type", "note", "--content").stdout
+    assert "Demo note · note-demo\n  line " in notes and "`note-read NOTE-ID" in notes
 
 
 def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_path):
@@ -144,7 +206,7 @@ def test_los_reply_env_preserves_unit_note_text_argument(mini_repo, monkeypatch)
     add_curriculum(mini_repo)
     monkeypatch.setenv("LOS_REPLY", "text")
     parsed = los.build_parser().parse_args(["unit-note", "unit-demo-l01", "--text", "words"])
-    _apply_text_reply_env(parsed)
+    _choose_reply_form(parsed)
     assert parsed.text == "words"
     assert not hasattr(parsed, "reply")
 

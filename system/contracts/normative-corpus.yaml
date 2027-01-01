@@ -1579,6 +1579,19 @@ documents:
       or private card reads. Integrated discovery remains the default.
     amends: []
 
+  - path: system/adr/ADR-034-one-of-each-for-material-2027-01-01.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Finding, reading and keeping material has one of each: the readable reply
+      is the answer without an option, and the machine form is asked for.
+    amends:
+      - system/adr/ADR-029-readable-replies-beside-machine-contracts-2026-12-24.md
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

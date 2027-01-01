@@ -100,7 +100,7 @@ $ grep -n "status: completed" curriculum/modules/module-demo/module.yaml
 ## Confirm the durable knowledge landed before archiving
 
 ```scrut
-$ los inspect note-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"])'
+$ los inspect note-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"])'
 note-demo Demo note
 ```
 
@@ -135,7 +135,7 @@ $ grep "Demo module deferred" work/COORDINATION.md
 ```
 
 ```scrut
-$ eval "$(los inspect coordination | $H/los-bind COORD_SHA '$.content_sha256')" && echo "$COORD_SHA"
+$ eval "$(los inspect coordination --json | $H/los-bind COORD_SHA '$.content_sha256')" && echo "$COORD_SHA"
 sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655
 ```
 

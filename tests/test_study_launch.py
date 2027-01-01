@@ -656,7 +656,7 @@ def test_child_env_is_scoped_to_runtime_and_drops_host_session_state(tmp_path: P
         },
     }
     launcher_set = {study_launch.GATE_SOCK_ENV, "LOS_SESSION_ID", "LOS_SCRATCH_DIR", "TMPDIR", "PWD",
-                    "PYTHONDONTWRITEBYTECODE"}
+                    "PYTHONDONTWRITEBYTECODE", "LOS_REPLY"}
     for runtime, allowed in expected.items():
         child = study_launch._build_child_env(
             host, runtime=runtime, sock_path=tmp_path / "gate.sock", session_id=S1,

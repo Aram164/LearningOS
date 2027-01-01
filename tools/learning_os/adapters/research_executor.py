@@ -286,6 +286,7 @@ def managed_child_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for key in [name for name in env if name.startswith(_DROPPED_ENV_PREFIXES)]:
         env.pop(key, None)
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    env["LOS_REPLY"] = "json"  # the executor reads the machine form; a picture asks for --text itself
     return env
 
 

@@ -293,6 +293,7 @@ class ReadEndpoint:
             proc = subprocess.Popen(
                 cmd,
                 cwd=self.root,
+                env=os.environ | {"LOS_REPLY": "json" if expect_json else "text"},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

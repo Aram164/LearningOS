@@ -88,7 +88,7 @@ def test_chat_path_creates_no_reading_entries(mini_repo: Path, monkeypatch, tmp_
     span_res = subprocess.run(
         [
             sys.executable, str(LOS), "--root", str(mini_repo),
-            "material-span", "unit-demo-l01", route_id, "--extract", "--pages", "pdf p. 1",
+            "material-span", "unit-demo-l01", route_id, "--extract", "--pages", "pdf p. 1", "--json",
         ],
         capture_output=True, text=True, env=chat_env, timeout=120, check=False,
     )

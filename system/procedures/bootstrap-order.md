@@ -148,7 +148,7 @@ $ los unit-list --compact
 ## Batch known record ids in one inspect call
 
 ```scrut {interpolated: true}
-$ los inspect note-demo concept-expected-value
+$ los inspect note-demo concept-expected-value --json
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
 {"schema_version":1,"snapshot_id":"$LOS_FIXTURE_SNAPSHOT_1","contract":"record-batch","requested_ids":["note-demo","concept-expected-value"],"records":[{"atlas_question":null,"attachments":[],"authorship":null,"claim_refs":[],"claims":[],"concepts":["concept-expected-value"],"contexts":[],"domain":"mathematics","domain_bucket":"mathematics","evidence":[],"id":"note-demo","material_analysis":null,"path":"knowledge/notes/mathematics/note-demo.md","reviewed":null,"role":"synthesis","semantic_review":null,"sources":["source-demo-book"],"state":null,"summary":"Body prose.","supersedes":[],"title":"Demo note","transcription":null,"type":"note"},{"aliases":["Erwartungswert"],"deprecated":false,"id":"concept-expected-value","path":"knowledge/concepts.yaml","title":"Expected value","type":"concept"}]}
 ```
@@ -156,7 +156,7 @@ $ los inspect note-demo concept-expected-value
 ## Resolve the id through its alias
 
 ```scrut
-$ los search Erwartungswert
+$ los search Erwartungswert --json
 [{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false,"semantic_review":null,"authorship":null}]
 ```
 
@@ -171,7 +171,7 @@ $ los related concept-expected-value
 ## Open the note body
 
 ```scrut {interpolated: true}
-$ los note-read note-demo
+$ los note-read note-demo --json
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
 {"schema_version":1,"snapshot_id":"$LOS_FIXTURE_SNAPSHOT_1","contract":"note-content","note_id":"note-demo","path":"knowledge/notes/mathematics/note-demo.md","content_sha256":"sha256:5bfb18040cdeba3b47d06700b13c0edf6ebcac90d085e6fc78cfe8565261d276","offset":0,"offset_unit":"unicode_characters","total_characters":162,"start_line":1,"content":"---\nid: note-demo\ntype: note\ntitle: Demo note\ncreated: 2026-07-16\nrole: synthesis\nconcepts: [concept-expected-value]\nsources: [source-demo-book]\n---\n\nBody prose.\n","next_offset":null}
 ```
@@ -179,29 +179,12 @@ $ los note-read note-demo
 ## Return to interrupted study without re-deriving it
 
 ```scrut
-$ los resume | grep -v "decide per goal id" | grep -v "^  Next"
-Demo Module · Expected value · stage-demo
-  (via resume pointer; pointer updated 2026-09-20 (11 days ago))
-
-  Recorded aims (compare with current dates and state):
-    Coordination priorities (undated): (none)
-      source: work/COORDINATION.md#Priorities
-    Workspace workspace-demo: Do the demo thing.
-      source: work/active/workspace-demo/CONTEXT.md#Next-Action
-
-  Requirement  req-demo-l01-demo
-               concept: knowledge-demo-expectation
-               capability: {"kind": "explain", "operands": ["expectation"]}
-               under: unfamiliar-example
-               evidence: explain-reason
-
-  Evidence     none recorded yet
-  Last result  none
-  Stage note   nothing recorded yet (curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md)
-
-  Open here    —
-
-  Exam         2. Termin — 2026-10-09 (8 days)
+$ los resume
+Where you were: Expected value · unit-demo-l01
+Step saved by you: Derive expected value (step 1 of 2).
+Last questions: none kept.
+Exams ahead: Demo Module, 9 Oct 2026.
+Next: `inspect unit-demo-l01` · all open plans: `bootstrap --compact`
 ```
 
 ## Enter a mutation through the capability contract

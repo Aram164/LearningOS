@@ -68,7 +68,7 @@ published generated/manifest.json (atomic contract snapshot)
 ## The note resolves by ID at its new path
 
 ```scrut
-$ los inspect note-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["domain"], d["path"])'
+$ los inspect note-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["domain"], d["path"])'
 note-demo statistics knowledge/notes/statistics/note-demo.md
 ```
 

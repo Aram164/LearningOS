@@ -10,7 +10,7 @@
   "properties": {
     "json": {
       "type": "boolean",
-      "description": "no-op: this command always prints JSON",
+      "description": "print the record as JSON for a program; without it the reply is readable text",
       "x-los-cli": {
         "flags": [
           "--json"
@@ -243,6 +243,31 @@
         "required": false,
         "stdin": false,
         "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "reply": {
+      "type": "string",
+      "enum": [
+        "text",
+        "chat"
+      ],
+      "description": "ask for the readable reply, which is also the answer without any option",
+      "x-los-cli": {
+        "flags": [
+          "--text"
+        ],
+        "position": null,
+        "action": "store_const",
+        "nargs": 0,
+        "const": "text",
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
         "envelope_owned": false
       }
     }

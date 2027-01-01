@@ -40,6 +40,7 @@ from learning_os.app.note_claim_admission import (
 from learning_os.app.projection import fresh_manifest as _fresh_manifest
 from learning_os.app.proposal import Presentation, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
+from learning_os.app.study_replies import note_text, record_search_text, text_reply_payload
 from learning_os.derive.garden import garden_id
 from learning_os.derive.retention import closest_passages, comparable_notes
 from learning_os.derive.search.index import NoteBlob, build_registry
@@ -893,10 +894,29 @@ def _render_note_read_payload(
     }
 
 
-@register("note.content", kind="query", effects=OperationEffects.READ)
+def _note_result(req: dict, body: dict[str, object], meta: dict, content: str) -> Result:
+    """The machine form, or with ``reply`` the note as readable text with its headings."""
+    if not req.get("reply") or req.get("json"):
+        return Result(body)
+    front, sections = split_note_sections(content)
+    state = [str(meta[key]) for key in ("authorship", "semantic_review") if meta.get(key)]
+    return Result(text_reply_payload(body["snapshot_id"]), text_view={
+        "snapshot_id": body["snapshot_id"],
+        "form": "toc" if req.get("toc") else "text",
+        "title": meta.get("title"),
+        "state": ", ".join(state),
+        "note": body,
+        "outline": [{"index": row.index, "level": row.level, "heading": row.heading,
+                     "end": row.end_char - len(front)} for row in sections],
+    })
+
+
+@register("note.content", kind="query", text=note_text, effects=OperationEffects.READ)
 def note_read(ctx: OpContext, req: dict) -> Result:
     """Read a bounded segment, TOC, or heading section(s) of a durable note or garden seed."""
     root = ctx.root
+    if req.get("reply") and not req.get("json"):
+        req = {**req, "omit_frontmatter": True}
     try:
         offset, limit = _window_values(
             req["offset"], req["limit"], req.get("expected_snapshot"), 16000)
@@ -932,7 +952,7 @@ def note_read(ctx: OpContext, req: dict) -> Result:
                 req=req,
             )
             _snapshot(root, snapshot)
-            return Result(result_body)
+            return _note_result(req, result_body, {"title": garden.slug}, content)
         raw = _note_bytes(root, note)
         content = raw.decode("utf-8")
         result_body = _render_note_read_payload(
@@ -946,7 +966,7 @@ def note_read(ctx: OpContext, req: dict) -> Result:
             req=req,
         )
         _snapshot(root, snapshot)
-        return Result(result_body)
+        return _note_result(req, result_body, note.meta, content)
     except StaleSnapshot as exc:
         raise StaleSnapshot(
             str(exc),
@@ -1505,11 +1525,44 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
         ) from exc
 
 
-@register("note.search", kind="query", effects=OperationEffects.DERIVED_WRITE)
+#: Rows of the readable reply; a caller that wants more says ``--limit``.
+_READABLE_ROWS = 8
+_MACHINE_ROWS = 50
+
+
+def _search_readable(ctx: OpContext, req: dict) -> Result:
+    """The same matches as the machine form, as one line each."""
+    limit = _READABLE_ROWS if req["limit"] == _MACHINE_ROWS else req["limit"]
+    view: dict[str, object] = {"query": req["query"], "notes_only": bool(req.get("content"))}
+    if req.get("content"):
+        found = _content_search(ctx, {**req, "limit": limit, "projection": "full"})
+        payload = found.payload
+        assert isinstance(payload, dict)
+        view.update(snapshot_id=payload["snapshot_id"], items=payload["items"], total=payload["total"],
+                    closest=payload.get("closest"))
+        notices = found.human_view.notices if isinstance(found.human_view, Presentation) else ()
+        view["hint"] = notices[0].removeprefix("los: ").partition("; ")[2] if notices else None
+    else:
+        offset, limit = _array_window({**req, "limit": limit})
+        snapshot = _snapshot(ctx.root, req.get("expected_snapshot"))
+        matches, words, hits = _metadata_matches(ctx.root, req, snapshot)
+        _snapshot(ctx.root, snapshot)
+        kinds: dict[str, int] = {}
+        for row in matches:
+            kinds[str(row.get("type"))] = kinds.get(str(row.get("type")), 0) + 1
+        view.update(snapshot_id=snapshot, items=matches[offset:offset + limit], total=len(matches), kinds=kinds)
+        if not matches and words:
+            view["hint"] = empty_search_hint("record", words, hits).partition("; ")[2]
+    return Result(text_reply_payload(view["snapshot_id"]), text_view=view)
+
+
+@register("note.search", kind="query", text=record_search_text, effects=OperationEffects.DERIVED_WRITE)
 def search(ctx: OpContext, req: dict) -> Result:
     """Search records, garden seeds, and inbox filenames; empty query lists rows."""
     if req["type"] is not None and req["type"] not in VALID_RECORD_TYPES:
         raise WriteRefused(_unknown_record_type(req["type"]))
+    if req.get("reply") and not req.get("json"):
+        return _search_readable(ctx, req)
     projection = req.get("projection") or "full"
     if projection not in ("full", "agent"):
         raise WriteRefused(

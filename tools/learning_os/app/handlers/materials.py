@@ -1263,6 +1263,7 @@ _ALLOW_CACHED_FALLBACK: ContextVar[bool] = ContextVar("_allow_cached_fallback", 
 
 
 _SPAN_HANDLE_RE = re.compile(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?")
+_PATH_PAGE_RE = re.compile(r"(.+\.pdf):(\d+)(?:-(\d+))?", re.IGNORECASE)
 _READABLE_EXCERPT_LIMIT = 12000
 
 
@@ -1316,6 +1317,11 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
     root = ctx.root
     is_text = bool(req.get("reply") and not req.get("json"))
     excerpt_limit = _READABLE_EXCERPT_LIMIT if is_text else MAX_EXCERPT
+    by_path = _PATH_PAGE_RE.fullmatch(req.get("unit_id") or "") if req.get("route_id") is None else None
+    if by_path is not None and req.get("material") is None and req.get("pages") is None:
+        first, last = by_path.group(2), by_path.group(3) or by_path.group(2)
+        req = {**req, "unit_id": None, "material": by_path.group(1), "extract": True,
+               "pages": f"pdf pp. {first}-{last}"}
     try:
         if req.get("material") is not None:
             return _material_form_span(

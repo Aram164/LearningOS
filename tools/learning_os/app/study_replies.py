@@ -952,6 +952,79 @@ _MONTH_ABBR: tuple[str, ...] = (
 )
 
 
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _heading(text: object) -> str:
+    return re.sub(r"\s+", " ", _TAG_RE.sub("", str(text or ""))).strip()
+
+
+def note_text(view: dict[str, object]) -> str:
+    """Render one of his notes as it stands: whole, by its headings, or the parts asked for."""
+    note = cast(Mapping[str, object], view["note"])
+    note_id = str(note["note_id"])
+    outline = _mapping_list(view.get("outline"))
+    lines = [" · ".join(str(part) for part in (view.get("title"), note_id, view.get("state")) if part)]
+    if view.get("form") == "toc":
+        beliefs = note.get("beliefs")
+        for key, label in (("shows", "Shows"), ("needs", "Needs"), ("leaves_out", "Leaves out")):
+            if isinstance(beliefs, Mapping) and beliefs.get(key):
+                lines.append(f"{label}: {beliefs[key]}")
+        lines += [f"{'  ' * max(0, _as_int(row['level']) - 1)}{row['index']} {_heading(row['heading'])}"
+                  for row in outline]
+        lines.append(f"Read a part: `note-read {note_id} --section N` (also 3,4)")
+        return "\n".join(lines)
+    sections = _mapping_list(note.get("sections"))
+    if sections:
+        for row in sections:
+            lines += ["", str(row["text"]).rstrip()]
+        lines += ["", f"Parts shown: {', '.join(str(row['index']) for row in sections)} of {len(outline)}. "
+                      f"All headings: `note-read {note_id} --toc`"]
+        return "\n".join(lines)
+    lines += ["", str(note.get("content") or "").strip("\n")]
+    if note.get("next_offset") is not None:
+        left = [row for row in outline if _as_int(row["end"]) > _as_int(note["next_offset"])]
+        lines += ["", "Cut here. Still to read: "
+                  + "; ".join(f"{row['index']} {_heading(row['heading'])}" for row in left) + ".",
+                  f"Read on: `note-read {note_id} --section {','.join(str(row['index']) for row in left[:3])}`"]
+    return "\n".join(lines)
+
+
+def record_search_text(view: dict[str, object]) -> str:
+    """Render what of his own holds the words: one line per record or note, the best first."""
+    query, total = str(view["query"]), _as_int(view.get("total"))
+    notes_only = bool(view.get("notes_only"))
+    what = "notes" if notes_only else "records"
+    lines: list[str] = []
+    if total:
+        lines.append(f'{total} {what[:-1] if total == 1 else what} hold{"s" if total == 1 else ""} "{query}".')
+    else:
+        hint = view.get("hint")
+        lines.append(f'None of his {what} holds all of "{query}"' + (f" ({hint})" if hint else "") + ".")
+    for row in _mapping_list(view.get("items")):
+        lines.append(f"{row.get('title') or row['id']} · {row['id']}")
+        points = [str(stage.get("title") or stage.get("id")) for stage in _mapping_list(row.get("matched_stages"))]
+        if points:
+            lines.append("  points: " + "; ".join(points))
+        for snippet in _mapping_list(row.get("snippets"))[:2]:
+            lines.append(f"  line {snippet['line']}: {cut(str(snippet['text']).strip(), 160)}")
+    closest = _mapping_list(view.get("closest"))
+    if closest:
+        lines.append("Closest passages:")
+        for row in closest:
+            lines.append(f"{row.get('title')} · {row['id']} · {_heading(row.get('section'))}")
+            lines.append("  " + cut(re.sub(r"\s+", " ", str(row.get("text") or "")), 300))
+    shown = len(_mapping_list(view.get("items")))
+    kinds = view.get("kinds")
+    if total > shown and isinstance(kinds, Mapping) and len(kinds) > 1:
+        lines.append("One kind only, with `--type`: " + ", ".join(f"{kind} {count}" for kind, count in kinds.items()))
+    if total > shown:
+        lines.append(f"{total - shown} more: `--limit {min(100, shown * 3)}`")
+    if notes_only and (shown or closest):
+        lines.append("Read the fitting parts: `note-read NOTE-ID --query \"…\"`, or its headings: `--toc`")
+    return "\n".join(lines)
+
+
 def _format_day(iso_date: str) -> str:
     parsed = _dt.date.fromisoformat(iso_date)
     return f"{parsed.day} {_MONTH_ABBR[parsed.month]} {parsed.year}"

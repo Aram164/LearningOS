@@ -93,14 +93,14 @@ $ $H/los-assert-file generated/reports/health.md --absent
 ## Resolve the concept through its alias
 
 ```scrut
-$ los search Erwartungswert
+$ los search Erwartungswert --json
 [{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false,"semantic_review":null,"authorship":null}]
 ```
 
 ## Read the concept
 
 ```scrut
-$ los inspect concept-expected-value
+$ los inspect concept-expected-value --json
 {"aliases":["Erwartungswert"],"deprecated":false,"id":"concept-expected-value","path":"knowledge/concepts.yaml","title":"Expected value","type":"concept"}
 ```
 
@@ -115,7 +115,7 @@ $ los related concept-expected-value
 ## Read what explains it
 
 ```scrut
-$ los inspect note-demo-analysis | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["type"], d["id"], d["title"]); print(d["material_analysis"]["material"], d["material_analysis"]["resolution"])'
+$ los inspect note-demo-analysis --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["type"], d["id"], d["title"]); print(d["material_analysis"]["material"], d["material_analysis"]["resolution"])'
 note note-demo-analysis Expected value — analysis of Demo Book §1
 source-demo-book/book.pdf resolved
 ```
@@ -225,7 +225,7 @@ $ export S=11111111-1111-4111-8111-111111111111 R=route-b2f1f80014860a929a3af0bc
 ```
 
 ```scrut
-$ los material-search --unit unit-demo-l01 "Chebyshev" --session "$S" | $PY -c 'import json,sys; d = json.load(sys.stdin); h = d["hits"][0]; print(d["contract"], d["status"], d["study"]["cards"]); print(h["material"], h["page"], h["span_reference"]["pages"], h["cards"])'
+$ los material-search --unit unit-demo-l01 "Chebyshev" --session "$S" --json | $PY -c 'import json,sys; d = json.load(sys.stdin); h = d["hits"][0]; print(d["contract"], d["status"], d["study"]["cards"]); print(h["material"], h["page"], h["span_reference"]["pages"], h["cards"])'
 material-search-v1 ok 0
 source-demo-book/lecture-01.pdf 19 pdf p. 19 []
 ```
@@ -262,7 +262,7 @@ material-card-settle-v1 dismissed-irrelevant settled None []
 On a repeat lookup, `material-search` returns the saved card inline on `hits[].cards`, and `material-study-span ... --omit-covered-text` reuses it (`state: "covered"`, `excerpt_omitted: "covered"`, `open_entries: []`):
 
 ```scrut
-$ los material-search --unit unit-demo-l01 "Chebyshev" --session "$S" | $PY -c 'import json,sys; d = json.load(sys.stdin); c = d["hits"][0]["cards"][0]; print(d["study"]["cards"], c["card"], c["kinds"], c["paraphrase"])'
+$ los material-search --unit unit-demo-l01 "Chebyshev" --session "$S" --json | $PY -c 'import json,sys; d = json.load(sys.stdin); c = d["hits"][0]["cards"][0]; print(d["study"]["cards"], c["card"], c["kinds"], c["paraphrase"])'
 1 card-395ded80ff4a721e-p19-19 ['statement'] Chebyshev bounds tail deviations by squaring the distance from the mean.
 ```
 
@@ -274,7 +274,7 @@ covered ['card-395ded80ff4a721e-p19-19'] covered card-395ded80ff4a721e-p19-19 []
 The learner's own notes are searched separately, over their full bodies:
 
 ```scrut
-$ los search --type note --content "expected value" | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["contract"], d["total"]); [print(i["id"], i["path"]) for i in d["items"]]'
+$ los search --type note --content "expected value" --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["contract"], d["total"]); [print(i["id"], i["path"]) for i in d["items"]]'
 note-content-search 2
 note-demo knowledge/notes/mathematics/note-demo.md
 note-demo-analysis knowledge/notes/mathematics/note-demo-analysis.md
@@ -283,14 +283,14 @@ note-demo-analysis knowledge/notes/mathematics/note-demo-analysis.md
 ## Open the explaining note body
 
 ```scrut
-$ los note-read note-demo-analysis | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["note_id"], d["path"], d["content_sha256"], d["total_characters"])'
+$ los note-read note-demo-analysis --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["note_id"], d["path"], d["content_sha256"], d["total_characters"])'
 note-demo-analysis knowledge/notes/mathematics/note-demo-analysis.md sha256:ecd673fe86ebb2952d5efaf15ee8c4dc49f2f10c3710b795f3b8b0cafd23330c 750
 ```
 
 ## Read the source's contextual evaluations
 
 ```scrut
-$ los inspect source-demo-book | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["source_type"]); print(d["material"], d["material_exists"]); [print(e["level"], e["roles"], e["concepts"]) for e in d["evaluations"]]'
+$ los inspect source-demo-book --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["source_type"]); print(d["material"], d["material_exists"]); [print(e["level"], e["roles"], e["concepts"]) for e in d["evaluations"]]'
 source-demo-book Demo Book book
 material://source-demo-book/book.pdf True
 introductory ['first-learning'] ['concept-expected-value']
@@ -299,14 +299,14 @@ introductory ['first-learning'] ['concept-expected-value']
 ## Find exam artifacts by role and concept
 
 ```scrut
-$ los search --type note "reference expected-value"
+$ los search --type note "reference expected-value" --json
 [{"id":"note-demo-analysis","type":"note","title":"Expected value — analysis of Demo Book §1","path":"knowledge/notes/mathematics/note-demo-analysis.md","status":null,"state":null,"deprecated":null,"semantic_review":null,"authorship":null}]
 ```
 
 ## Show the trails behind worked-through questions
 
 ```scrut
-$ los inspect note-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["role"]); print(d["evidence"]); print(d["concepts"], d["sources"])'
+$ los inspect note-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["role"]); print(d["evidence"]); print(d["concepts"], d["sources"])'
 note-demo synthesis
 []
 ['concept-expected-value'] ['source-demo-book']
@@ -315,7 +315,7 @@ note-demo synthesis
 ## Answer exam questions from the owning module
 
 ```scrut
-$ los inspect module-demo | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["semester"]); [print(a["termin"], a["date"], a["result"]) for a in d["attempts"]]; [print(s["termin"], s["date"], s["label"]) for s in d["examination"]["sittings"]]'
+$ los inspect module-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["title"], d["semester"]); [print(a["termin"], a["date"], a["result"]) for a in d["attempts"]]; [print(s["termin"], s["date"], s["label"]) for s in d["examination"]["sittings"]]'
 module-demo Demo Module sose-2026
 1 2026-07-27 withdrawn
 2 2026-10-09 registered
@@ -335,7 +335,7 @@ confirmed unit-demo-l01
 ## Read coordination when priorities matter
 
 ```scrut
-$ los inspect coordination
+$ los inspect coordination --json
 {"id":"coordination","path":"work/COORDINATION.md","sections":{"Commitments":"(none)","Deferrals":"- Demo module deferred to 2. Termin (date lives in records/modules.yaml)","Dependencies":"(none)","Priorities":"(none)"},"type":"coordination","content_sha256":"sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655","section_sha256":{"Commitments":"sha256:552e423045fcbd949252397b4bee754f0b8f99b1bbbe41edc9b25dbfc81b146a","Deferrals":"sha256:c7fd808ba806ad0f53559df2a76f3f3afb32b3cd79e3227ed0d6133abdc962b2","Dependencies":"sha256:552e423045fcbd949252397b4bee754f0b8f99b1bbbe41edc9b25dbfc81b146a","Priorities":"sha256:552e423045fcbd949252397b4bee754f0b8f99b1bbbe41edc9b25dbfc81b146a"}}
 ```
 

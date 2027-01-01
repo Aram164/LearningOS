@@ -29,7 +29,7 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 6. rebuild generated outputs.
 
 ```scrut
-$ los inspect concept-variance concept-expected-value | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print([(r["id"], r["title"]) for r in d["records"]])'
+$ los inspect concept-variance concept-expected-value --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print([(r["id"], r["title"]) for r in d["records"]])'
 [('concept-variance', 'Variance'), ('concept-expected-value', 'Expected value')]
 ```
 
