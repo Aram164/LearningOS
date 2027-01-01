@@ -5,6 +5,9 @@ For code, architecture, contracts, tests or documentation changes, start with
 the operator route below. Audience selects reading order, never an exemption
 from relevant binding rules.
 
+To answer, explain, practise or continue study without saving anything, read
+[`system/STUDY.md`](system/STUDY.md); it is enough. For everything else:
+
 Read and obey [`system/OPERATOR.md`](system/OPERATOR.md). Discover capabilities
 with `.venv/bin/python tools/los.py capabilities --compact --json`; start with the entry
 read OPERATOR.md names for the task — a named route or stage starts with its

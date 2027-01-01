@@ -182,7 +182,7 @@ authored repository and interface as independent Git repositories.
 ```text
 repository/
 ├── system/                 normative prose, contracts, schemas, skills and templates
-│   ├── *.md                20 documents — indexed in system/contracts/normative-corpus.yaml
+│   ├── *.md                21 documents — indexed in system/contracts/normative-corpus.yaml
 │   ├── adr/                decision records — indexed in the same file
 │   ├── developer/          developer routing, architecture map and component pages
 │   ├── contracts/          machine-checked declarations — see contract-register.yaml

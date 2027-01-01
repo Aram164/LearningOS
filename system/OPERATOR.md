@@ -95,7 +95,7 @@ always names its file. Fix the defect; do not route around the guard.
 | Capture and inspect private research observations | `capabilities research.capture --json`, then `research-search` or `research-inspect` | [Capture, search, inspect, and recover](procedures/research-observations.md#capture-search-inspect-and-recover-observations) |
 | Check canonical claims | `claim-check --note NOTE_ID` or `claim-check --draft FILE` | [Check claims and leave the judgment to Aram](procedures/claim-provenance.md#check-claims-draft-claims-and-leave-the-judgment-to-aram) |
 
-A page reply begins with `LOOK FIRST`. Look at the picture it names, work from that, then keep the formulas: `page-card HANDLE:PAGE --says "..."`. `ALREADY LOOKED AT` means somebody did; use that text and cite the page (ADR-035)
+Reading and explaining follow [STUDY.md](STUDY.md), including what `LOOK FIRST` and `ALREADY LOOKED AT` on a page mean (ADR-035).
 
 `capabilities NAME --json` takes a capability, a CLI command, or a task.
 `capabilities resume --json` and `capabilities resume.read --json` answer the

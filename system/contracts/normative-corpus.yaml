@@ -80,6 +80,17 @@ documents:
     summary: >-
       Setup and command guide; the binding operator contract governs operations.
 
+  - path: system/STUDY.md
+    audience: operator
+    applies_to: []
+    class: adapter
+    status: current
+    authority: binding
+    owner: operator-contract
+    summary: >-
+      The short read-only guide for study work; anything that saves goes through
+      OPERATOR.md.
+
   - path: system/OPERATOR.md
     audience: both
     applies_to: [discover-capabilities, log-a-line, record-stage-progress, record-a-reported-result, temporary-study-order, create-or-revise-a-durable-note, save-source-analyses, edit-a-known-material-route, edit-a-known-stage, unit-coverage-and-unknown-ids, open-work-or-priority-question, known-record-or-stage-note, note-body-or-saved-reasoning, material-or-concept-explanation, find-a-page-in-unit-materials, resume-recorded-study, changes-awaiting-a-decision, ability-evidence, governance-question, process-a-lecture, untranscribable-workflows, refresh-atlas-board, export-verified-practice, capture-research-observations, check-canonical-claims]

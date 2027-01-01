@@ -96,11 +96,11 @@ def filled(
         "notes": ("search with projection agent, then note-read with toc, section or query"
                   if typed else '`search "words" --type note --content`, then `note-read NOTE-ID` with --toc, --section or --query'),
         "evidence": (
-            "research-context with include claims,concepts. Expand one category with budget_chars 20000 and "
+            "research-context with include claims. Expand one category with budget_chars 20000 and "
             "expected_snapshot. Use claim-check on a note, research-inspect only for authorized observations. "
             "Use dossier for the open unit, related for records, associate or alternatives on material-search."
             if typed else
-            '`research-context "WORDS" --include claims,concepts`, `claim-check --note NOTE`. '
+            '`research-context "WORDS" --include claims`, `claim-check --note NOTE`. '
             'Only for authorized research, reopen observations with `research-inspect OBS --compact`. '
             'Use `related ID` or `dossier UNIT --projection agent` for context.'
         ),

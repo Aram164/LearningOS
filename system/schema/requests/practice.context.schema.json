@@ -10,7 +10,7 @@
   "properties": {
     "note_id": {
       "type": "string",
-      "description": "id of the exercise-bank or mock-exam note whose practice items to read",
+      "description": "a topic, lecture or source name (readable reply), or the id of an exercise-bank or mock-exam note whose practice items to read",
       "x-los-cli": {
         "flags": [],
         "position": 0,
