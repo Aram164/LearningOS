@@ -601,28 +601,17 @@ def material_search_text(view: dict[str, object]) -> str:
         if view.get("pages_only") is True:
             lines.append("Pages only. Knowledge and reading memory were not searched.")
         return "\n".join(lines)
-    own_count = _as_int(view.get("own_count"))
-    lecture_id = view.get("lecture_id")
-    own_flag = (
-        " Your slides first."
-        if own_count
-        else (" No page of your slides holds all these words." if lecture_id else "")
-    )
+    searched = view.get("documents_searched")
     lines = [
-        f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "
-        f"documents for {said}.{own_flag}"
+        (f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} documents"
+         if searched is None else
+         f"Searched only the {searched} document{'' if searched == 1 else 's'} of the range you named")
+        + f" for {said}.{_own_slides(view)}",
+        *_search_facts(view),
     ]
-    if view.get("pages_only") is True:
-        lines.append("Pages only. Knowledge and reading memory were not searched.")
-
-    completeness = view.get("completeness")
-    comp_map = completeness if isinstance(completeness, Mapping) else {}
-    notice = comp_map.get("notice")
-    if isinstance(notice, str) and notice:
-        lines.append(notice)
     leads = view.get("leads")
     if isinstance(leads, list) and leads:
-        lines.append("Navigation only · private cards unreviewed · verify claims against the cited pages")
+        lines.append("Own notes and cards (they point to pages, they prove nothing):")
         lines.extend(str(lead) for lead in leads)
     assoc = view.get("associative")
     if isinstance(assoc, Mapping):
@@ -677,9 +666,9 @@ def material_search_text(view: dict[str, object]) -> str:
         lines.append(
             f"{row.get('rank')} {book} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
         )
-        alternatives = row.get("alternatives")
-        if isinstance(alternatives, list) and alternatives:
-            lines[-1] += " · same section by rank " + ", ".join(map(str, alternatives[:3]))
+        others = row.get("others")
+        if isinstance(others, list) and others:
+            lines[-1] += " · also p. " + ", ".join(map(str, others))
         snippet = re.sub(r"[\[\]]", "", str(row.get("snippet") or ""))
         lines.append("   " + cut(snippet, 110))
     if any(row.get("machine_read") for row in rows):
@@ -688,29 +677,77 @@ def material_search_text(view: dict[str, object]) -> str:
         lines.append(
             'Only one language searched. Add `--also "the same in the other language"`.'
         )
-    offset = _as_int(view.get("offset"))
-    limit = _as_int(view.get("limit")) or 10
-    total_rows = _as_int(view.get("total_rows"))
-    continuation = comp_map.get("continuation")
-    cont_map = continuation if isinstance(continuation, Mapping) else {}
-    next_offset = cont_map.get("next_offset")
+    completeness = view.get("completeness")
+    continuation = completeness.get("continuation") if isinstance(completeness, Mapping) else None
+    next_offset = continuation.get("next_offset") if isinstance(continuation, Mapping) else None
+    last = []
+    if rows:
+        open_page = format_command(f"material-span {rows[0].get('handle')}", view)
+        last.append(f"Open a page: `{open_page}`.")
     if isinstance(next_offset, int):
-        more = (
-            f"; more: the same call with `--offset {next_offset} "
-            f"--expected-observations {view.get('digest16')}`"
+        last.append(
+            f"More: the same call with `--offset {next_offset} "
+            f"--expected-observations {view.get('digest16')}`."
         )
-    elif not comp_map and total_rows > offset + limit:
-        more = (
-            f"; more: the same call with `--offset {offset + limit} "
-            f"--expected-observations {view.get('digest16')}`"
-        )
-    else:
-        more = ""
-    example = view.get("next_example") or "…"
-    span_cmd = format_command("material-span FILE:PAGE", view)
-    ex_cmd = format_command(f"material-span {example}", view)
-    lines.append(f"Next: `{span_cmd}`, for example `{ex_cmd}`{more}")
+    elif isinstance(completeness, Mapping) and completeness.get("scan_truncated"):
+        last.append("The list ends here. Weaker pages were not looked at; ask with more words.")
+    if last:
+        lines.append(" ".join(last))
     return "\n".join(lines)
+
+
+def _own_slides(view: Mapping[str, object]) -> str:
+    if _as_int(view.get("own_count")):
+        return " Your slides first."
+    return " No page of your slides holds all these words." if view.get("lecture_id") else ""
+
+
+#: Why a search saw the words only, in the reader's terms.
+_NO_MEANING = {
+    "missing": "there is no meaning index yet",
+    "stale": "the meaning index does not fit the files any more",
+    "model-missing": "the language model is not on this computer",
+    "runtime-missing": "a program library for the language model is missing",
+}
+
+
+def _search_facts(view: Mapping[str, object]) -> list[str]:
+    """What the places alone do not say: a narrow scope, missing files, words found nowhere."""
+    lines = []
+    if view.get("pages_only") is True:
+        lines.append("Pages only. Knowledge and reading memory were not searched.")
+    scope = view.get("scope")
+    if isinstance(scope, Mapping) and scope.get("state") != "indexed":
+        lines.append(f"{str(scope.get('explanation') or '').capitalize()}.")
+        lines.extend(
+            f"Not searched: {row.get('material')} ({row.get('reason')})"
+            for row in _mapping_list(scope.get("unindexed"))[:3]
+        )
+    missing = view.get("not_searched")
+    if isinstance(missing, list) and missing:
+        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+        lines.append(f"Not in the index yet, so not searched: {', '.join(map(str, missing[:3]))}{more}.")
+    if view.get("words_only"):
+        why = _NO_MEANING.get(str(view.get("meaning")), "the language model gave no answer")
+        lines.append(f"Searched by words only: {why}.")
+    words = view.get("words")
+    if isinstance(words, Mapping):
+        nowhere, held, missing_words = (_quoted(words.get(key)) for key in ("nowhere", "held", "missing"))
+        if nowhere:
+            only = "" if held else " The places below only come close in meaning."
+            lines.append(f"On no page of the library: {nowhere}.{only}")
+        if held and missing_words and float(words.get("share") or 0) < _HELD_ENOUGH:
+            lines.append(f"No page holds the whole question. The best one has {held}, not {missing_words}.")
+    return lines
+
+
+#: Below this share of the question on the best page the library probably does not treat it.
+#: Measured: 86% of the questions about absent terms lie below, 0.3% of the present terms.
+_HELD_ENOUGH = 0.6
+
+
+def _quoted(words: object) -> str:
+    return ", ".join(f'"{word}"' for word in words) if isinstance(words, list) else ""
 
 
 def _format_page_ranges(nums: Sequence[int]) -> str:
@@ -1006,6 +1043,13 @@ def record_search_text(view: dict[str, object]) -> str:
         points = [str(stage.get("title") or stage.get("id")) for stage in _mapping_list(row.get("matched_stages"))]
         if points:
             lines.append("  points: " + "; ".join(points))
+        passage = row.get("passage")
+        if isinstance(passage, Mapping):
+            section = _heading(passage.get("section")).split(" > ")[-1]
+            named = f"{section}: " if section and section != row.get("title") else ""
+            text = re.sub(r"\s+", " ", str(passage.get("text") or ""))
+            lines.append(f"  {named}{cut(text, 140)}")
+            continue
         for snippet in _mapping_list(row.get("snippets"))[:2]:
             lines.append(f"  line {snippet['line']}: {cut(str(snippet['text']).strip(), 160)}")
     closest = _mapping_list(view.get("closest"))

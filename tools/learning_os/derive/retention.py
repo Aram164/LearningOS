@@ -276,11 +276,13 @@ def evidence_overlap_bonus(
     return best
 
 
-def closest_passages(notes: Sequence[Note] | PassageIndex, text: str, limit: int = 5) -> list[dict[str, str]]:
+def closest_passages(
+    notes: Sequence[Note] | PassageIndex, text: str, limit: int = 5, per_note: int = 2,
+) -> list[dict[str, str]]:
     """Where a text comes closest to something already kept: shown, not judged.
 
     Plain word search needs no model. Applies C1+ passage diversification
-    (max 2 per note, 2 reserved distinct notes when available) so a single long
+    (max ``per_note`` per note, 2 reserved distinct notes when available) so a single long
     note never monopolizes 3+ slots.
     """
     scored, rare = _scored_pieces(notes, text)
@@ -299,13 +301,13 @@ def closest_passages(notes: Sequence[Note] | PassageIndex, text: str, limit: int
     distinct_notes = {str(row["id"]) for row in positive_rows}
     if len(distinct_notes) >= 2:
         picked = diversify_passages(
-            positive_rows, limit=limit, max_per_note=2, reserved_distinct=2,
+            positive_rows, limit=limit, max_per_note=per_note, reserved_distinct=2,
         )
     else:
         positive_rows.sort(
             key=lambda row: (-float(cast(float, row["score"])), int(cast(int, row["piece_idx"])))
         )
-        picked = positive_rows[:limit]
+        picked = positive_rows[:min(limit, per_note) if per_note < 2 else limit]
     return [
         {
             "id": cast(_Piece, row["piece"])["note"].id,

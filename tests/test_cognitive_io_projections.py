@@ -359,7 +359,7 @@ def test_agent_note_content_search_guides_empty_literal_and_results() -> None:
     assert projected["snapshot_id"] == SNAP
     assert projected["reason"] == "literal_and_no_match"
     assert projected["term_hits"] == {"query": 5, "pushdown": 2, "compiler": 0}
-    assert "material-search --mode hybrid" in str(projected["routing_hint"])
+    assert "use material-search" in str(projected["routing_hint"])
     assert projected["closest"][0]["section_index"] == 3
     assert projected["closest"][0]["read_command"] == "note-read note-1 --section 3"
     assert len(projected["closest"][0]["text"]) <= 240

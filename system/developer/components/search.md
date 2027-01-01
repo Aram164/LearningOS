@@ -37,11 +37,12 @@ materials only; video transcripts, notebooks and scanned pages are not
 searched. `--source` and `--material` narrow that search to one registered
 source or one PDF, ranking passages only inside the scope and reporting what the
 scope could not cover; independent record leads are scored against the whole
-indexed library first, so a scope filters them without changing scores. Both `material-search` and `research-context` accept `--mode`
-for material passage retrieval. Non-lexical requests disclose the requested mode
+indexed library first, so a scope filters them without changing scores. Both `material-search` and `research-context` go by words and by
+meaning; `--mode` is for tests and comparisons. Non-lexical requests disclose the requested mode
 and, when current, the semantic scope coverage and integrity described in
 [materials](materials.md). The learner's own notes are searched over their full bodies with
-`search QUERY --type note --content`.
+`search QUERY --type note --content`: every word has to stand in the note, and the readable
+reply puts the best fitting note first and names its best section.
 
 ## Pinning tests
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -156,25 +157,25 @@ def test_l4_bloom_bounded_window_is_never_exhaustive_and_all_surfaces_agree(
     ]
 
     # The text/UI reply view is derived from the same builder.
-    view, digest = search_text_view(
+    view = search_text_view(
         bloom_world, load_repo(bloom_world), query="Bloom", limit=10,
     )
     assert view["completeness"] == completeness
     rendered = material_search_text(view)
-    assert notice in rendered
-    first_row = next(line for line in rendered.splitlines()
-                     if line[:2].strip().isdigit())
-    assert rendered.index(notice) < rendered.index(first_row)
-    assert f"--offset 10 --expected-observations {digest[:16]}" in rendered
+    # The last line says that there is more and gives the complete way to it.
+    assert rendered.splitlines()[-1].endswith(
+        f"More: the same call with `--offset 10 --expected-observations {view['digest16']}`."
+    )
+    assert search_text_view(
+        bloom_world, load_repo(bloom_world), query="Bloom", limit=10, offset=10,
+        expected_observations=view["digest16"],
+    )["rows"]
     # Same ordered first page: text rows name the same physical pages as full JSON.
-    text_handles = [
-        (line.rsplit(" · ", 1)[-1]) for line in rendered.splitlines()
-        if line[:2].strip().isdigit()
-    ]
     full_handles = [
         f"{str(hit['sha256'])[:12]}:{hit['page']}" for hit in full["hits"]
     ]
-    assert text_handles == full_handles
+    assert [row["handle"] for row in view["rows"]] == full_handles
+    assert re.findall(r"^\d+ .*?\b([0-9a-f]{12}:\d+)\b", rendered, re.M) == full_handles
 
     # Direct engine result preserves ranking/hits and exposes the same completeness.
     direct = execute_search(bloom_world, "Bloom", limit=10)
@@ -190,9 +191,7 @@ def test_l4_cli_text_and_compact_surfaces_show_continuation(bloom_world: Path) -
         bloom_world, "material-search", "Bloom", "--limit", "10", "--text",
     )
     assert text.returncode == 0, text.stderr
-    assert "Showing 10 of " in text.stdout
-    assert "More results exist" in text.stdout
-    assert "--offset 10" in text.stdout
+    assert "More: the same call with `--offset 10 --expected-observations " in text.stdout
     compact = run_los(
         bloom_world, "material-search", "Bloom", "--limit", "10",
         "--compact", "--json",
@@ -230,13 +229,12 @@ def test_complete_result_has_no_false_truncation_or_notice(bloom_world: Path) ->
     assert completeness["notice"] is None
     assert compact["completeness"] == completeness
 
-    view, _digest = search_text_view(
+    view = search_text_view(
         bloom_world, load_repo(bloom_world), query="Bloom", limit=50,
     )
     assert view["completeness"] == completeness
     rendered = material_search_text(view)
-    assert "Showing " not in rendered
-    assert "More results exist" not in rendered
+    assert "More:" not in rendered and "--offset" not in rendered
 
 
 @needs_pdftotext

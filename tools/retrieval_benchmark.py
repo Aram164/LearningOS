@@ -37,7 +37,7 @@ import yaml
 
 from learning_os.domain.snapshot import Repo
 from learning_os.store.contracts.write_scopes import WriteScopeError, guard_tool_output_path
-from learning_os.store.materials.search_index import Fusion, RetrievalMode, execute_search
+from learning_os.store.materials.search_index import MEANING_SHARE, RetrievalMode, execute_search
 
 SUBGROUPS = ("paraphrase", "exact", "crosslingual", "negative")
 POSITIVE_SUBGROUPS = ("paraphrase", "exact", "crosslingual")
@@ -326,7 +326,7 @@ class ArmResult:
     rows: list[RowScore] = field(default_factory=list)
     cold_start_ms: float = 0.0
     retrieval_modes: list[str] = field(default_factory=list)
-    fusion: Fusion | None = None
+    meaning_share: float | None = None
     fallbacks: int = 0
 
     def negative_passes(self) -> set[str]:
@@ -355,7 +355,7 @@ def summarise(arm: str, scores: Sequence[RowScore], peak_rss_mib: float) -> ArmR
         peak_rss_mib=peak_rss_mib,
         rows=list(scores),
         retrieval_modes=sorted({s.retrieval_mode for s in scores if s.retrieval_mode is not None}),
-        fusion=HYBRID_FUSIONS.get(arm.removesuffix("+KG")),
+        meaning_share=MIXED_ARMS.get(arm.removesuffix("+KG")),
         fallbacks=sum(1 for s in scores if s.retrieval_mode == "lexical-fallback"),
     )
 
@@ -384,7 +384,7 @@ def default_decision(results: Mapping[str, ArmResult], baseline: str = BASELINE_
             continue
         cand = results[name]
         failed: list[str] = []
-        if name not in HYBRID_FUSIONS:
+        if name not in MIXED_ARMS:
             failed.append("diagnostic arm outside the deployable hybrid configurations")
         if k != DEFAULT_K:
             failed.append("production decision requires the protocol's top-10 window")
@@ -466,11 +466,11 @@ def _hits_from(payload_hits: Sequence[Mapping[str, object]]) -> tuple[Hit, ...]:
 
 
 def _arm_search(
-    world: World, row: GoldRow, k: int, *, mode: RetrievalMode, fusion: Fusion | None = None,
+    world: World, row: GoldRow, k: int, *, mode: RetrievalMode, meaning_share: float = MEANING_SHARE,
 ) -> Answer:
     started = time.perf_counter()
     result = execute_search(world.repo_root, row.query, limit=k, repo=world.repo,
-                            source_id=row.scope_source, mode=mode, fusion=fusion)
+                            source_id=row.scope_source, mode=mode, meaning_share=meaning_share)
     elapsed = (time.perf_counter() - started) * 1000.0
     if result.status != "ok":
         raise RuntimeError(f"{mode}: material.search is {result.status}: "
@@ -526,19 +526,15 @@ def arm_graph(world: World, row: GoldRow, k: int) -> Answer:
     return _with_graph(arm_lexical, world, row, k)
 
 
-HYBRID_FUSIONS: dict[str, Fusion] = {
-    "H-RRF": ("rrf", 60),
-    "H-CC30": ("convex", 0.3),
-    "H-CC50": ("convex", 0.5),
-    "H-CC70": ("convex", 0.7),
-}
+#: Words and meaning together, by the share of the meaning in the score of a page.
+MIXED_ARMS: dict[str, float] = {"H-CC30": 0.3, "H-CC50": 0.5, "H-CC70": 0.7}
 ARMS: dict[str, Callable[[World, GoldRow, int], Answer]] = {
     "L": arm_lexical,
     "D": partial(_arm_search, mode="semantic"),
     "KG": arm_graph,
 }
-for _name, _fusion in HYBRID_FUSIONS.items():
-    _retrieve = partial(_arm_search, mode="hybrid", fusion=_fusion)
+for _name, _share in MIXED_ARMS.items():
+    _retrieve = partial(_arm_search, mode="hybrid", meaning_share=_share)
     ARMS[_name] = _retrieve
     ARMS[f"{_name}+KG"] = partial(_with_graph, _retrieve)
 
@@ -608,8 +604,8 @@ def render_table(results: Mapping[str, ArmResult], decision: tuple[str, list[Ver
     for name in sorted(results):
         result = results[name]
         modes = ", ".join(result.retrieval_modes)
-        fusion = f", fusion {result.fusion[0]} {result.fusion[1]}" if result.fusion else ""
-        lines.append(f"- {name} actual retrieval: {modes}{fusion}")
+        share = f", share of the meaning {result.meaning_share}" if result.meaning_share else ""
+        lines.append(f"- {name} actual retrieval: {modes}{share}")
     lines.append(f"Default (EVALUATION-PROTOCOL §2.3): **{chosen}**")
     if not verdicts:
         lines.append("- no candidate arm ran; lexical stays the default")

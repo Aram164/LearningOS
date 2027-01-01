@@ -181,6 +181,9 @@ BM25, and the response reports them in `expansion`. Only an exact name
 expands: a concept word inside a longer question does not. The OR tier stays
 the query's own words.
 
+> **Amended by ADR-034 (2027-01-01):** the three tiers became one query with one
+> score, and the other names are phrases of that query.
+
 
 ## 2026-11-20: the page-text cache moves to a dot-folder
 

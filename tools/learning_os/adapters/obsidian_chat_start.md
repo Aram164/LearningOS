@@ -32,6 +32,6 @@ AROUND THE TOPIC. LearningOS prints four lines under your answer; do not write t
 
 EVIDENCE. {evidence} Keep qualifications. Prefer current claims. Private findings need `research.capture`.
 
-LIMITS. 600 seconds for a turn, 120 for a command. If a statement is cut, use the call the reply names. For paraphrases use `{hybrid}`. {more} Technical trouble: he types /status.
+LIMITS. 600 seconds for a turn, 120 for a command. If a statement is cut, use the call the reply names. {more} Technical trouble: he types /status.
 
 Reuse inspected pages. Memory is a lead. Inspect "witness" for finite checks only.

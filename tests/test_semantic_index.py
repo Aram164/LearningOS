@@ -430,7 +430,7 @@ def test_coverage_counts_lexical_scope_and_embedded_pages(indexed_world, monkeyp
     assert answer["semantic_index_status"] == "current"
     assert answer["semantic"]["requested_mode"] == mode
     assert answer["semantic"]["coverage"] == {
-        "documents_in_scope": 2, "documents_embedded": 1, "pages_in_scope": 15, "pages_embedded": 1,
+        "documents_in_scope": 2, "documents_embedded": 1, "pages_in_scope": 15, "pages_embedded": 2,
     }
     scoped = search.execute_search(root, "expected value", mode=mode, material=MLE_PDF).to_dict()
     _validate_response(scoped)
@@ -786,15 +786,30 @@ def test_dense_only_live_scope_and_chunk_snippets(indexed_world, monkeypatch):
     assert all(hit["sha256"] != best["sha256"] for hit in stale_pdf.hits)
 
 
-@pytest.mark.parametrize("fusion", [("rrf", 60), ("convex", 0.5)])
-def test_fusion_ties_use_lexical_rank_before_digest(fusion):
-    lexical = [search._PageCandidate(SHA_B, 1, -3, 5, "words"),
-               search._PageCandidate(SHA_A, 1, -1, 6, "words")]
-    dense = [DensePage(SHA_A, 1, 0, 40, 0.5), DensePage(SHA_B, 1, 1, 40, 0.1)]
-    ranked = search._fused_pages(lexical, dense, fusion)
-    assert ranked == search._fused_pages(lexical, dense, fusion)
-    assert [page.sha256 for page in ranked] == [SHA_B, SHA_A]
-    assert all(page.channels == ["lexical", "semantic"] for page in ranked)
+def test_one_score_joins_words_and_meaning():
+    words = [search._PageCandidate(SHA_B, 1, 0.9, 5, "words"),
+             search._PageCandidate(SHA_A, 1, 0.5, 6, "words")]
+    meaning = [DensePage(SHA_A, 1, 0, 40, 0.88), DensePage(SHA_A, 2, 0, 40, 0.86),
+               DensePage(SHA_B, 1, 1, 40, 0.80)]
+    joined = {page.key: page for page in search._joined(words, meaning, 0.3)}
+    # The best page by meaning counts 1, the last one 0, whatever the raw cosine.
+    assert joined[SHA_B, 1].score == pytest.approx(0.7 * 0.9)
+    assert joined[SHA_A, 1].score == pytest.approx(0.7 * 0.5 + 0.3)
+    assert joined[SHA_A, 2].score == pytest.approx(0.3 * 0.75)
+    assert joined[SHA_A, 1].channels == ["lexical", "semantic"] and joined[SHA_A, 2].channels == ["semantic"]
+    assert search._joined(words, [], 0.3) == words
+
+
+def test_a_page_counts_with_the_phrasing_that_fits_it_best():
+    page = search._PageCandidate
+    english = [page(SHA_A, 1, 0.9, 1, "en"), page(SHA_A, 2, 0.2, 2, "en")]
+    german = [page(SHA_A, 2, 0.6, 2, "de"), page(SHA_B, 7, 0.4, 3, "de")]
+    ranked = search._best_phrasing([english, german])
+    assert [(row.key, row.fts_expression) for row in ranked] == [
+        ((SHA_A, 1), "en"), ((SHA_A, 2), "de"), ((SHA_B, 7), "de")]
+    # Equal scores: a page that holds words before one found by meaning alone, then by name.
+    even = [page(SHA_A, 1, 0.5), page(SHA_B, 1, 0.5, 9, "w"), page(SHA_A, 3, 0.5, 8, "w")]
+    assert [row.key for row in search._best_phrasing([even])] == [(SHA_A, 3), (SHA_B, 1), (SHA_A, 1)]
 
 
 @pytest.mark.skipif(model.MODEL_DIR_ENV not in os.environ, reason="pinned local model was not enabled")

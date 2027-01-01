@@ -1398,6 +1398,17 @@ def _note_collection(root):
 _SENTENCE_WORDS = 4
 
 
+def _by_fit(repo: Repo, matches: list[dict], query: str) -> list[dict]:
+    """The same notes, the best one first, each with the part that fits best."""
+    found = {row["id"]: row for row in matches}
+    best = closest_passages(
+        [note for note in comparable_notes(repo) if note.id in found], query,
+        limit=len(found), per_note=1,
+    )
+    first = [{**found.pop(row["id"]), "passage": row} for row in best]
+    return [*first, *found.values()]
+
+
 def _content_search(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
@@ -1437,6 +1448,8 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
         def finish(matches) -> Result:
             notices = []
             hint_hits = None
+            if req.get("by_fit"):
+                matches = _by_fit(repo, matches, req["query"])
             payload = {
                 "schema_version": 1, "snapshot_id": snapshot,
                 "contract": "note-content-search",
@@ -1535,7 +1548,7 @@ def _search_readable(ctx: OpContext, req: dict) -> Result:
     limit = _READABLE_ROWS if req["limit"] == _MACHINE_ROWS else req["limit"]
     view: dict[str, object] = {"query": req["query"], "notes_only": bool(req.get("content"))}
     if req.get("content"):
-        found = _content_search(ctx, {**req, "limit": limit, "projection": "full"})
+        found = _content_search(ctx, {**req, "limit": limit, "projection": "full", "by_fit": True})
         payload = found.payload
         assert isinstance(payload, dict)
         view.update(snapshot_id=payload["snapshot_id"], items=payload["items"], total=payload["total"],

@@ -120,7 +120,30 @@ def test_record_search_names_each_match_once_and_says_what_is_missing(mini_repo)
     none = _as_agent(mini_repo, "search", "expected zzqq")
     assert none.stdout.startswith('None of his records holds all of "expected zzqq"') and "zzqq=0" in none.stdout
     notes = _as_agent(mini_repo, "search", "prose", "--type", "note", "--content").stdout
-    assert "Demo note · note-demo\n  line " in notes and "`note-read NOTE-ID" in notes
+    assert "Demo note · note-demo\n  " in notes and "`note-read NOTE-ID" in notes
+
+
+def test_notes_that_hold_the_words_come_in_the_order_of_their_fit(mini_repo):
+    """The note about a thing stands before notes that only mention it, and its section opens by name."""
+    path = mini_repo / "knowledge/notes/mathematics/note-demo.md"
+    head = path.read_text(encoding="utf-8").partition("Body prose.")[0]
+    filler = "other words about something else entirely " * 20
+    path.write_text(head + f"# Demo note\n\n{filler}kernel trick\n\n{filler}\n", encoding="utf-8")
+    path.with_name("note-zz-kernel.md").write_text(
+        head.replace("note-demo", "note-zz-kernel").replace("Demo note", "Kernel note")
+        + f"# Kernel note\n\n{filler}\n\n## The trick\n\nThe kernel trick: a kernel replaces the product. {'Long part. ' * 60}\n",
+        encoding="utf-8")
+    lines = _as_agent(mini_repo, "search", "kernel trick", "--type", "note", "--content").stdout.splitlines()
+    assert lines[1] == "Kernel note · note-zz-kernel"
+    assert lines[2].startswith("  The trick: The kernel trick: a kernel replaces the product. Long part.")
+    assert lines[3] == "Demo note · note-demo"
+    opened = _as_agent(mini_repo, "note-read", "note-zz-kernel", "--section", "The trick").stdout
+    assert "a kernel replaces the product" in opened and "other words" not in opened
+    # A program keeps the order of the contract.
+    record = json.loads(run_los(
+        mini_repo, "search", "kernel trick", "--type", "note", "--content", "--json").stdout)
+    assert [row["id"] for row in record["items"]] == ["note-demo", "note-zz-kernel"]
+    assert "passage" not in record["items"][0]
 
 
 def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_path):
@@ -159,6 +182,9 @@ def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_
                 "los capability unit.note.append --payload-file",
             )
             got_stdout = got.stdout
+            if argv[0] == "material-search":
+                # ADR-034: words and meaning together are the default, and the record says so.
+                got_stdout = got_stdout.replace('"semantic":{"requested_mode":"hybrid"},', "")
             if argv[0] in ("material-search", "material-span"):
                 # I-7 added one completeness block to these two; nothing else may move.
                 block = json.loads(got_stdout)["completeness"]
@@ -350,7 +376,7 @@ def test_same_reply_material_titles_keep_every_hit_and_source_boundary():
             ("Short", "b" * 64), ("Short", "b" * 64),
         ], 1)
     ]
-    rows[2].update(machine_read=True, alternatives=[2])
+    rows[2].update(machine_read=True, others=[4, 9])
     view = {"query": "systems", "rows": rows, "digest16": "f" * 16,
             "completeness": {"continuation": {"next_offset": 8}}}
     rendered = material_search_text(view)
@@ -358,7 +384,7 @@ def test_same_reply_material_titles_keep_every_hit_and_source_boundary():
     assert len(rendered) < len(plain)
     assert rendered.replace("same title as rank 1", title) == plain
     assert "3 same title as rank 1 · pdf p. 3 · Chapter 3 · read by machine" in rendered
-    assert "same section by rank 2" in rendered and "--offset 8 --expected-observations" in rendered
+    assert " · also p. 4, 9" in rendered and "--offset 8 --expected-observations" in rendered
     assert rows[2]["book"] == title
     assert material_search_text({"hypotheses": [view, view]}).count("same title as rank 1") == 2
 

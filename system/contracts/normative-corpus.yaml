@@ -1588,8 +1588,10 @@ documents:
     owner: architecture
     summary: >-
       Finding, reading and keeping material has one of each: the readable reply
-      is the answer without an option, and the machine form is asked for.
+      is the answer without an option, and the machine form is asked for. Found
+      pages have one score and one order rule, by words and meaning together.
     amends:
+      - system/adr/ADR-020-derived-material-search-index-2026-11-08.md
       - system/adr/ADR-029-readable-replies-beside-machine-contracts-2026-12-24.md
 
   - path: system/adr/external-review-2026-07-16.md

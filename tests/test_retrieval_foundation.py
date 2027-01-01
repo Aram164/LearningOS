@@ -1,9 +1,8 @@
 """II-2A retrieval foundation: record sections, shared hygiene, completeness, prepared state.
 
-The 17-trace hygiene fixture below is a synthetic reproduction of the recorded
-T1 defect class (post-truncation dropping underfilled 10/17 bounded windows);
-it asserts the owned upstream hygiene fills every window and keeps flagged
-index/TOC/catalog pages suppressed unless explicitly requested.
+The order rule is one lazy function (``record_sections.arrange``). It never drops a
+place, so a bounded window is always full and a continued one always complete (the
+recorded T1 defect was a drop after the cut, which left 10 of 17 windows short).
 """
 
 from __future__ import annotations
@@ -17,7 +16,9 @@ import pytest
 from learning_os.store.materials import record_sections
 from learning_os.store.materials.record_sections import (
     ENHANCED_CARD_FIELDS,
-    apply_hygiene,
+    FoundPlace,
+    arrange,
+    asks_for_a_list,
     card_record,
     card_trigger_fields,
     enhanced_card_sections,
@@ -125,82 +126,81 @@ def test_is_index_page_detector_covers_catalog_outline_and_dense_lines() -> None
     dense = "\n".join(f"term {i}, {i + 1}, {i + 2}" for i in range(12))
     assert is_index_or_catalog_page("book.pdf", dense, "")[0]
     assert not is_index_or_catalog_page("book.pdf", "ordinary page text", "Chapter 1")[0]
+    # Most books print the page number above the word "Index".
+    assert is_index_or_catalog_page("book.pdf", "•\n736\nIndex\nFIFO queues. See First-in", "")[0]
+    entries = "\n".join(f"{word} method, {300 + i}–{302 + i}" for i, word in enumerate("abcdefghijkl"))
+    assert is_index_or_catalog_page("book.pdf", entries, "Graphs")[1] == "dense_index_lines"
 
 
-def _fixture_hits(root: Path) -> tuple[list[dict[str, object]], list[int]]:
-    cache = root / "generated" / ".text-cache"
-    hits: list[dict[str, object]] = []
-    for index in range(4):
-        digest = f"{index + 1:064x}"
-        page_dir = cache / digest
-        page_dir.mkdir(parents=True, exist_ok=True)
-        (page_dir / "pp-0001.txt").write_text("ordinary body text", encoding="utf-8")
-        for page in range(1, 5):
-            hits.append({
-                "rank": len(hits) + 1,
-                "sha256": digest,
-                "handle": f"{digest[:12]}:{page}",
-                "page": page,
-                "material": f"book-{index}.pdf",
-                "section": {"title": f"Chapter {page}"},
-                "snippet": f"snippet {page}",
-            })
-    flagged = dict(hits[0])
-    flagged["page"] = 1
-    flagged["material"] = "book-0.pdf"
-    flagged["section"] = {"title": "Index"}
-    return hits, [0]
+@pytest.mark.parametrize("title", [
+    "Index Structures", "Index einer Untergruppe", "The Gini Index", "Contents of a Cell", "Indexing",
+])
+def test_a_page_about_an_index_is_not_a_printed_index(title: str) -> None:
+    assert is_index_or_catalog_page("book.pdf", f"{title}\nHere the subject itself is explained.", title) \
+        == (False, "")
 
 
-def test_t1_hygiene_17_trace_fixture_never_underfills(tmp_path: Path) -> None:
-    """17 bounded windows; the naive post-truncation drop underfills 10/17,
-    owned upstream hygiene underfills 0/17 while suppressing flagged pages."""
-    root = tmp_path
-    hits, _ = _fixture_hits(root)
-    # Add one flagged index hit at the top (outline title) with its own sha.
-    index_sha = "f" * 64
-    index_dir = root / "generated" / ".text-cache" / index_sha
-    index_dir.mkdir(parents=True)
-    (index_dir / "pp-0001.txt").write_text("index page body", encoding="utf-8")
-    flagged = {
-        "rank": 0,
-        "sha256": index_sha,
-        "handle": f"{index_sha[:12]}:1",
-        "page": 1,
-        "material": "book-index.pdf",
-        "section": {"title": "Subject Index"},
-        "snippet": "index snippet",
-    }
-    naive_underfilled = 0
-    owned_underfilled = 0
-    for trace in range(17):
-        limit = 5 if trace < 10 else 4
-        # The recorded T1 class: on 10 of 17 windows a flagged page ranked
-        # inside the window; the naive post-truncation drop underfilled them.
-        raw = [flagged, *hits] if trace < 10 else list(hits)
-        window = raw[:limit]
-        naive = [hit for hit in window if hit is not flagged]
-        if len(naive) < limit:
-            naive_underfilled += 1
-        hygienic = apply_hygiene(root, f"question {trace}", raw, limit=limit, cap=2)
-        assert len(hygienic) == limit
-        assert all("Index" not in str(hit.get("section")) for hit in hygienic)
-        counts: dict[str, int] = {}
-        for hit in hygienic:
-            counts[str(hit["sha256"])] = counts.get(str(hit["sha256"]), 0) + 1
-        assert all(count <= 2 for count in counts.values()) or len(counts) < limit // 2
-        if len(hygienic) < limit:
-            owned_underfilled += 1
-    assert naive_underfilled == 10
-    assert owned_underfilled == 0
-    # Explicitly asking for the index keeps the flagged hit.
-    explicit_raw = [flagged, *hits]
-    explicit = apply_hygiene(root, "show the index", explicit_raw, limit=5, cap=2)
-    assert any(hit is flagged for hit in explicit)
-    # Determinism: second run identical order.
-    first = apply_hygiene(root, "question", explicit_raw, limit=5, cap=2)
-    second = apply_hygiene(root, "question", explicit_raw, limit=5, cap=2)
-    assert [id(hit) for hit in first] == [id(hit) for hit in second]
+def test_references_are_a_list_of_sources_only_with_years() -> None:
+    chapter = "References\nA reference is another name for an object. int& r = x; binds r to x."
+    assert not is_index_or_catalog_page("cpp.pdf", chapter, "References")[0]
+    sources = "References\nKnuth 1968. The Art. Codd 1970. A model. Bayer 1972. B-trees."
+    assert is_index_or_catalog_page("db.pdf", sources, "References")[0]
+
+
+@pytest.mark.parametrize(("question", "wanted"), [
+    ("show the index", True), ("Inhaltsverzeichnis Lineare Algebra", True), ("Modulhandbuch Informatik", True),
+    ("B-tree index", False), ("index of a subgroup", False), ("rvalue references", False),
+])
+def test_only_a_request_for_a_list_asks_for_a_list(question: str, wanted: bool) -> None:
+    assert asks_for_a_list(question) is wanted
+
+
+def _place(document: str, page: int, title: str = "", body: str = "") -> FoundPlace[str]:
+    return FoundPlace(
+        key=f"{document}:{page}", document=document, material=f"{document}.pdf", title=title,
+        body=lambda: body or " ".join(f"{document}{page}word{n}" for n in range(12)),
+    )
+
+
+def test_every_document_gets_three_places_before_one_gets_a_fourth() -> None:
+    found = [_place("a", page) for page in range(1, 6)] + [_place("b", 1), _place("c", 1)]
+    assert list(arrange(found)) == ["a:1", "a:2", "a:3", "b:1", "c:1", "a:4", "a:5"]
+    # One document alone keeps its plain order, whatever the window.
+    assert list(arrange(found[:5])) == ["a:1", "a:2", "a:3", "a:4", "a:5"]
+
+
+def test_lists_and_copies_come_last_and_nothing_is_lost() -> None:
+    text = "A closed and bounded subset of the real line is compact, as Heine and Borel showed."
+    found = [
+        _place("book", 300, "Subject Index"), _place("slides", 4, body=text),
+        _place("reprint", 9, body=text + " 9"), _place("book", 12),
+    ]
+    assert list(arrange(found)) == ["slides:4", "book:12", "book:300", "reprint:9"]
+    assert list(arrange(found, asks_for_list=True)) == ["book:300", "slides:4", "book:12", "reprint:9"]
+    # Where only a list is left, the window still gets it.
+    assert list(arrange([found[0]])) == ["book:300"]
+
+
+def test_lead_places_stand_in_front_and_count_for_their_document() -> None:
+    own = [_place("own", page) for page in (7, 8)]
+    found = [_place("book", 1), _place("own", 1), _place("own", 2), _place("book", 2)]
+    assert list(arrange(found, lead=own)) == ["own:7", "own:8", "book:1", "own:1", "book:2", "own:2"]
+
+
+def test_the_order_rule_reads_no_more_pages_than_the_window_needs() -> None:
+    read: list[int] = []
+
+    def body(page: int) -> str:
+        read.append(page)
+        return " ".join(f"p{page}w{n}" for n in range(12))
+
+    found = (
+        FoundPlace(key=page, document=str(page), material="x.pdf", title="", body=lambda page=page: body(page))
+        for page in range(1000)
+    )
+    order = arrange(found)
+    assert [next(order) for _ in range(3)] == [0, 1, 2]
+    assert set(read) == {0, 1, 2}
 
 
 def test_completeness_vocabulary_is_shared_and_prominent() -> None:
@@ -338,61 +338,20 @@ def test_fingerprint_tracks_content_invalidation_and_profile(tmp_path: Path) -> 
     assert second.digest != first.digest
 
 
-def test_hygiene_prefers_substantive_overflow_before_flagged_index(tmp_path: Path) -> None:
-    root = tmp_path
-    main_sha = "a" * 64
-    index_sha = "b" * 64
-    for sha, body in ((main_sha, "proof body"), (index_sha, "index body")):
-        cache = root / "generated" / ".text-cache" / sha
-        cache.mkdir(parents=True)
-        for page in (1, 2, 3):
-            (cache / f"pp-{page:04d}.txt").write_text(body, encoding="utf-8")
-    ordinary = [
-        {
-            "rank": page - 1, "sha256": main_sha,
-            "handle": f"{main_sha[:12]}:{page}", "page": page,
-            "material": "book-main.pdf", "section": {"title": f"Chapter {page}"},
-            "snippet": f"proof page {page}",
-        }
-        for page in (1, 2, 3)
-    ]
-    flagged = {
-        "rank": 0, "sha256": index_sha, "handle": f"{index_sha[:12]}:1",
-        "page": 1, "material": "book-index.pdf",
-        "section": {"title": "Subject Index"}, "snippet": "Subject Index",
-    }
-    raw = [flagged, *ordinary]
-    picked = apply_hygiene(root, "proof", raw, limit=3, cap=2)
-    # Page 3 from the substantive document's overflow beats the flagged index.
-    assert [hit["page"] for hit in picked] == [1, 2, 3]
-    assert all(hit is not flagged for hit in picked)
-    # Full (limit=None) ordering also puts every substantive page before the index.
-    full = apply_hygiene(root, "proof", raw, limit=None, cap=2)
-    assert full[-1] is flagged
-    assert [hit["page"] for hit in full[:3]] == [1, 2, 3]
-    # Explicit index request keeps the index page.
-    explicit = apply_hygiene(root, "show the index", raw, limit=3, cap=2)
-    assert flagged in explicit
-    # Legitimate fallback when substantive candidates are insufficient: never underfill.
-    fallback = apply_hygiene(root, "proof", [ordinary[0], flagged], limit=2, cap=2)
-    assert len(fallback) == 2
-    assert fallback[0] is ordinary[0] and fallback[1] is flagged
-
-
-def test_only_one_owned_hygiene_and_trigger_definition() -> None:
-    """No handler-specific duplicate copies of hygiene or the 8 card fields."""
+def test_only_one_owned_order_rule_and_trigger_definition() -> None:
+    """No handler-specific duplicate copies of the order rule or the 8 card fields."""
     tools = Path(__file__).resolve().parents[1] / "tools"
-    hygiene_definitions = []
+    order_rules = []
     trigger_definitions = []
     for path in tools.rglob("*.py"):
         if "__pycache__" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        if "def apply_hygiene(" in text:
-            hygiene_definitions.append(path.relative_to(tools).as_posix())
+        if re.search(r"^def (arrange|is_index_or_catalog_page)\b", text, re.M):
+            order_rules.append(path.relative_to(tools).as_posix())
         if re.search(r"^ENHANCED_CARD_FIELDS\s*[:=]", text, re.M):
             trigger_definitions.append(path.relative_to(tools).as_posix())
-    assert hygiene_definitions == ["learning_os/store/materials/record_sections.py"]
+    assert order_rules == ["learning_os/store/materials/record_sections.py"]
     assert trigger_definitions == ["learning_os/store/materials/record_sections.py"]
 
 

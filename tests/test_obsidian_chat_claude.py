@@ -1097,7 +1097,7 @@ def test_phase6_dynamic_research_context_matrix(
     thesis_launch = json.loads(log.read_text().splitlines()[-1])
     assert "workspace-thesis-mle-medical" in thesis_launch["stdin"]
     assert "Private research memory: available: 3 observation(s) in workspace-thesis-mle-medical" in thesis_launch["stdin"]
-    assert "Semantic retrieval: current: `--mode hybrid` is available" in thesis_launch["stdin"]
+    assert "Semantic retrieval: current: searches go by words and by meaning" in thesis_launch["stdin"]
     assert "Preflight: PRECHECK-NOTICE" in thesis_launch["stdin"]
     allow_read = json.loads(
         thesis_launch["argv"][thesis_launch["argv"].index("--settings") + 1]
@@ -1118,7 +1118,7 @@ def test_phase6_dynamic_research_context_matrix(
     course_launch = json.loads(log.read_text().splitlines()[-1])
     assert "module-demo, unit-demo-l01, stage-demo" in course_launch["stdin"]
     assert "Private research memory: absent: there is no private research store yet" in course_launch["stdin"]
-    assert "Semantic retrieval: missing: `--mode hybrid` falls back to lexical" in course_launch["stdin"]
+    assert "Semantic retrieval: missing: searches go by words only" in course_launch["stdin"]
 
     # 3. Corrupt/unavailable research memory never implies delivery.
     for state_name, expected_text in (

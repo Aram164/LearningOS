@@ -3696,12 +3696,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
 
     queries = (clean_query, *(q.strip() for q in hypotheses or ()))
     page_repo = repo
-    page_queries = queries
-    if hypotheses and req.get("reply") and not req.get("json"):
-        from learning_os.derive.search.two_languages import search_words
-
-        page_queries = tuple(search_words(q) for q in queries)
-    batch.queries = page_queries if hypotheses else ()
+    batch.queries = queries if hypotheses else ()
     ranking = None
     if hypotheses and not pages_only:
         from learning_os.derive.search.t1_ranking import RankingBatch
@@ -3736,7 +3731,6 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
 
     def one(clean_query, pages: set[tuple[str, int]] | None = None):
         terms = normalize_query_terms(clean_query)
-        batch.alternatives.clear()
         if req.get("reply") and not req.get("json"):
             lecture_raw = req.get("lecture")
             lecture_id: str | None = None
@@ -3761,7 +3755,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                             exit_code=2,
                         )
             with timed_phase("ranking/primary_retrieval"):
-                view, _digest = search_text_view(
+                view = search_text_view(
                     root,
                     repo,
                     query=clean_query,
@@ -3782,14 +3776,11 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                 )
             from learning_os.derive.search.signposts import format_leads
 
-            documents = view.pop("_documents", {})
-            library = view.pop("_library", {})
-            paths = view.pop("_scope_paths", None)
-            if (not pages_only and not offset and view.get("status") != "unavailable"
-                    and isinstance(documents, dict)):
+            documents = batch.documents
+            if not pages_only and not offset and view.get("status") != "unavailable":
                 lead_query = " ".join(filter(None, (clean_query, clean_also)))
                 try:
-                    ranked_text = rank_answer(lead_query, documents, library, paths)
+                    ranked_text = rank_answer(lead_query, documents, batch.library, batch.paths)
                     view["leads"] = format_leads(documents, ranked_text)
                     _optional_leads(view, record_repo, documents, ranked_text, req, card_rows)
                 except (OSError, ReadingStoreError):
@@ -3819,9 +3810,6 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                 expected_observations_arg=expected_raw,
                 pages_only=pages_only,
                 mode=req.get("mode"),
-                hygiene=not any(
-                    (unit_filter, module_filter, source_filter, material_filter)
-                ),
                 prepared_context=prepared_context,
             )
 

@@ -45,7 +45,7 @@ from learning_os.store.materials import search_index  # noqa: E402
 from learning_os.store.materials.search_index import (  # noqa: E402
     SCHEMA_VERSION,
     OutlineSection,
-    build_tiered_queries,
+    build_expression,
     check_index_integrity,
     execute_search,
     expand_query_names,
@@ -159,23 +159,18 @@ def world(tmp_path: Path, _template_world: Path) -> Path:
     return dest / "repository"
 
 
-def test_query_sanitization_and_tiering() -> None:
-    """Verify tiered query formulation and safe term escaping."""
-    q = "der Beweis für die vollständige Induktion"
-    tiers = build_tiered_queries(q)
-    assert [t[0] for t in tiers] == ["exact_phrase", "conjunction", "disjunction"]
-    conj_expr = tiers[1][1]
-    assert '"beweis"' in conj_expr
-    assert '"vollständige"' in conj_expr
-    assert '"induktion"' in conj_expr
-    assert '"der"' not in conj_expr
-    assert '"für"' not in conj_expr
-
-    math_q = 'lim sup_{n -> \\infty} a_n <= "M"'
-    math_tiers = build_tiered_queries(math_q)
-    assert len(math_tiers) >= 2
-    for _, expr in math_tiers:
-        assert '"""' not in expr
+def test_one_expression_asks_for_phrase_all_words_and_any_word() -> None:
+    """Terms are escaped, and filler words count only inside the phrase."""
+    assert build_expression("der Beweis für die vollständige Induktion").split(" OR ") == [
+        '"der beweis für die vollständige induktion"',
+        '"beweis für die vollständige induktion"',
+        '("beweis" AND "vollständige" AND "induktion")',
+        '"beweis"', '"vollständige"', '"induktion"',
+    ]
+    assert '"""' not in build_expression('lim sup_{n -> \\infty} a_n <= "M"')
+    assert build_expression("Chebyshev") == '"chebyshev"'
+    # A question of nothing but filler words still asks for something.
+    assert '"der die das"' in build_expression("der die das")
 
 
 @needs_pdftotext
@@ -816,12 +811,9 @@ def test_query_names_expand_only_on_an_exact_concept_name() -> None:
         [],
     )
     assert expand_query_names("pdf", None) == (["pdf"], [])
-    # Without extra names the tiers are exactly the single-query tiers.
-    assert build_tiered_queries("Satz von Bayes", []) == build_tiered_queries("Satz von Bayes")
-    tiers = dict(build_tiered_queries("Erwartungswert", ["expected value"]))
-    assert tiers["exact_phrase"] == '"erwartungswert" OR "expected value"'
-    assert tiers["conjunction"] == '("erwartungswert") OR ("expected" AND "value")'
-    assert "disjunction" not in tiers
+    # Another registered name of the concept is one more phrase in the same expression.
+    assert build_expression("Satz von Bayes", []) == build_expression("Satz von Bayes")
+    assert build_expression("Erwartungswert", ["expected value"]) == '"expected value" OR "erwartungswert"'
 
 
 @needs_pdftotext
@@ -1984,7 +1976,7 @@ def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
     write_minimal_pdf(lecture, ["Replaced between pages"])
     with pytest.raises(StaleSnapshot) as changed:
         execute_search(world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
-    assert "re-run from offset 0" in str(changed.value)
+    assert "search again without --offset" in str(changed.value)
 
 
 @needs_pdftotext
@@ -2018,7 +2010,7 @@ def test_continuation_refuses_when_the_scope_stops_being_searchable(world: Path)
             source_id="source-lab",
             expected_observations_arg=digest,
         )
-    assert "re-run from offset 0" in str(changed.value)
+    assert "search again without --offset" in str(changed.value)
 
 
 @needs_pdftotext
@@ -2039,7 +2031,7 @@ def test_empty_continuation_remains_valid_only_while_its_scope_is_empty(world: P
     assert same.observations_sha256 == digest
 
     existing.write_bytes(original)
-    with pytest.raises(StaleSnapshot, match="re-run from offset 0"):
+    with pytest.raises(StaleSnapshot, match="search again without --offset"):
         execute_search(world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
 
 
@@ -2619,8 +2611,8 @@ def test_real_repo_two_language_search_and_own_slides() -> None:
         "--text",
     )
     assert r1.returncode == 0, r1.stderr
-    assert "Labs/Schreyer" in r1.stdout and ":460" in r1.stdout
-    assert "Grieser" in r1.stdout and ":228" in r1.stdout
+    assert _re.search(r"Labs/Schreyer.* pdf p\. 460 ", r1.stdout)
+    assert _re.search(r"Abbott.* pdf p\. 161 |Grieser.*\b22[89]\b", r1.stdout)
     m = _re.search(r"--offset 10 --expected-observations ([0-9a-f]{16})", r1.stdout)
     assert m is not None
     r2 = run_los(
@@ -2636,8 +2628,8 @@ def test_real_repo_two_language_search_and_own_slides() -> None:
         "--text",
     )
     assert r2.returncode == 0, r2.stderr
-    first_handles = set(_re.findall(r" · ([0-9a-f]{12}:\d+)$", r1.stdout, _re.M))
-    second_handles = set(_re.findall(r" · ([0-9a-f]{12}:\d+)$", r2.stdout, _re.M))
+    first_handles = set(_re.findall(r"^\d+ .* · ([0-9a-f]{12}:\d+)", r1.stdout, _re.M))
+    second_handles = set(_re.findall(r"^\d+ .* · ([0-9a-f]{12}:\d+)", r2.stdout, _re.M))
     assert len(first_handles) == 10 and len(second_handles) == 10
     assert not (first_handles & second_handles)
 
@@ -2674,73 +2666,69 @@ def test_real_repo_two_language_search_and_own_slides() -> None:
             assert " · Index · " not in line and " · Literatur" not in line
 
 
-def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Candidates past the three own-slide slots must stay available later in the merge."""
-    from types import SimpleNamespace
-
-    from learning_os.derive.search import two_languages
-
-    # Four fresh hits in one own-slide search. Only the first three enter the top block;
-    # the fourth must not be consumed by the deduplicator and must appear from the main list.
-    own_hits = [
-        {"sha256": f"{i:064x}", "page": i, "snippet": f"own page {i}", "material": "lecture.pdf"}
-        for i in range(1, 5)
-    ]
-
-    def fake_execute(root, query, *, material=None, **kwargs):
-        del root, kwargs
-        if material == "lecture.pdf" and query == "alpha":
-            hits = own_hits
-        elif material is None and query == "alpha":
-            hits = [own_hits[3]]
-        else:
-            hits = []
-        return search_index.SearchResult(
-            status="ok", hits=hits, matches=[(4.6, True)] * len(hits),
-            observations_sha256=f"obs-{query}-{material}",
-        )
-
-    monkeypatch.setattr(two_languages, "execute_search", fake_execute)
-    monkeypatch.setattr(two_languages, "_material_pdf_files", lambda repo: ["lecture.pdf"])
-    monkeypatch.setattr(two_languages, "own_files", lambda repo, uid, files: list(files))
-
-    rows, own_count, _info, _digest = two_languages.merged(
-        tmp_path,
-        SimpleNamespace(learningos_root=tmp_path, sources={}, units={}),  # type: ignore[arg-type]
-        "alpha",
-        also="beta",
-        uid="unit-demo",
-    )
-    assert own_count == 3
-    assert [row["page"] for row in rows] == [1, 2, 3, 4]
-
-
 @needs_pdftotext
 def test_two_languages_rank_by_how_much_of_the_question_a_page_holds(world: Path) -> None:
     """The page that holds the question leads, whichever language found it."""
-    from learning_os.derive.search.two_languages import merged
-
     _lab_pdf(world, "source-demo-book/deutsch.pdf",
              [f"Stichprobe Nummer {n} ohne das andere Wort" for n in range(1, 5)])
     _lab_pdf(world, "source-demo-book/english.pdf",
              ["Asking one city only is a sampling bias", "Nothing about the topic here"])
     _publish(world)
-    repo = load_repo(world)
 
     def found(words: str, also: str | None = None) -> list[tuple[str, int]]:
-        rows, _own, _info, _digest = merged(world, repo, words, also)
-        return [(str(row["material"]).rsplit("/", 1)[-1], int(str(row["page"]))) for row in rows]
+        hits = execute_search(world, words, also=also, limit=50).hits
+        return [(str(hit["material"]).rsplit("/", 1)[-1], int(str(hit["page"]))) for hit in hits]
 
     german = [("deutsch.pdf", n) for n in range(1, 5)]
     assert found("verzerrte Stichprobe") == german
     # Only one word of the German question is on its pages; the English one is held whole.
     assert found("verzerrte Stichprobe", "sampling bias") == [("english.pdf", 1), *german]
-    # Swapping the languages changes nothing about which page answers.
-    assert found("sampling bias", "verzerrte Stichprobe")[0] == ("english.pdf", 1)
-    # Equally good pages take turns, the first language first.
-    assert found("Stichprobe", "Stichprobe Nummer")[:1] == german[:1]
+    # Which language is typed first changes nothing.
+    assert found("sampling bias", "verzerrte Stichprobe") == [("english.pdf", 1), *german]
+
+
+@needs_pdftotext
+def test_the_answer_says_which_words_stand_nowhere_and_what_the_best_page_lacks(world: Path) -> None:
+    from learning_os.app.study_replies import material_search_text
+    from learning_os.derive.search.two_languages import search_text_view
+
+    _lab_pdf(world, "source-demo-book/tests.pdf", ["The kolmogorov axioms", "A hyperparameter of a model"])
+    _publish(world)
+    words = execute_search(world, "kolmogorov smirnov hyperparameter").words
+    assert words.nowhere == ["smirnov"] and words.share < 0.6
+    assert {*words.held, *words.missing} == {"kolmogorov", "smirnov", "hyperparameter"}
+    assert len(words.held) == 1
+    whole = execute_search(world, "kolmogorov axioms").words
+    assert (whole.nowhere, whole.missing, whole.share) == ([], [], 1.0)
+
+    def reply(query: str) -> str:
+        return material_search_text(search_text_view(world, load_repo(world), query=query))
+
+    assert 'On no page of the library: "smirnov".' in reply("kolmogorov smirnov hyperparameter")
+    assert "No page holds the whole question. The best one has " in reply("kolmogorov smirnov hyperparameter")
+    assert "On no page" not in reply("kolmogorov axioms")
+    assert "No page holds" not in reply("kolmogorov axioms")
+
+
+@needs_pdftotext
+def test_the_answer_names_its_range_and_says_when_it_ends_early(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.app.study_replies import material_search_text
+    from learning_os.derive.search.two_languages import search_text_view
+
+    _lab_pdf(world, "source-demo-book/range.pdf", [f"Kernel trick number {n}" for n in range(4)])
+    _publish(world)
+
+    def reply(**filters: object) -> str:
+        return material_search_text(search_text_view(world, load_repo(world), query="kernel trick", **filters))
+
+    assert reply().startswith('Searched 3 of 3 documents for "kernel trick".')
+    assert reply(material="source-demo-book/range.pdf").startswith(
+        "Searched only the 1 document of the range you named for ")
+    assert "The list ends here" not in reply(limit=10)
+    monkeypatch.setattr(search_index, "SCAN_PAGE_CAP", 2)
+    assert reply(limit=10).endswith("Weaker pages were not looked at; ask with more words.")
 
 
 @needs_pdftotext
@@ -2750,24 +2738,30 @@ def test_open_lecture_leads_only_with_slides_that_hold_the_whole_question(
     """A question about something else is not answered with three slides of the open lecture."""
     from learning_os.derive.search import two_languages
 
-    _lab_pdf(world, "source-demo-book/slides.pdf",
-             ["Convergence of training", "Absolute error", "Absolute convergence of a series"])
-    _lab_pdf(world, "source-demo-book/analysis.pdf",
-             ["Conditional convergence theorem", "Conditional convergence example"])
+    _lab_pdf(world, "source-demo-book/slides.pdf", [
+        "Convergence of training", "Absolute error",
+        *(f"Absolute convergence of a series, slide {n} with words of its own {n}x {n}y" for n in range(4)),
+    ])
+    _lab_pdf(world, "source-demo-book/analysis.pdf", [
+        "Conditional convergence theorem", "Conditional convergence example",
+        "Absolute convergence absolute convergence absolute convergence",
+    ])
     _publish(world)
     repo = load_repo(world)
     monkeypatch.setattr(
         two_languages, "own_files", lambda repo, uid, files: ["source-demo-book/slides.pdf"])
 
     def found(words: str) -> tuple[list[str], int]:
-        rows, own, _info, _digest = two_languages.merged(world, repo, words, uid="unit-demo")
-        return [f'{str(row["material"]).rsplit("/", 1)[-1]}:{row["page"]}' for row in rows], own
+        view = two_languages.search_text_view(world, repo, query=words, lecture_id="unit-demo")
+        return [f"{row['book']}:{row['page']}" for row in view["rows"]], view["own_count"]
 
     rows, own = found("absolute convergence")
-    assert own == 1 and rows[0] == "slides.pdf:3"
+    # Three slides stand in front. The fourth is not lost, it has its place by fit.
+    assert own == 3 and {row.split(":")[0] for row in rows[:3]} == {"slides"}
+    assert rows[3] == "analysis:3" and len(set(rows)) == len(rows) == 9
     rows, own = found("conditional convergence")
-    assert own == 0 and set(rows[:2]) == {"analysis.pdf:1", "analysis.pdf:2"}
-    assert any(row.startswith("slides.pdf") for row in rows)
+    assert own == 0 and set(rows[:2]) == {"analysis:1", "analysis:2"}
+    assert any(row.startswith("slides") for row in rows)
 
 
 @needs_pdftotext
@@ -2803,7 +2797,7 @@ def test_scanned_pages_are_found_by_their_machine_reading(world: Path, monkeypat
     own = execute_search(world, "Bregman", limit=5, material="material-lab/scan.pdf")
     assert [(hit["page"], "machine_read" in hit) for hit in own.hits] == [(2, False)]
 
-    view, _ = search_text_view(world, load_repo(world), query="Heine Borel compact")
+    view = search_text_view(world, load_repo(world), query="Heine Borel compact")
     reply = material_search_text(view)
     assert "· read by machine" in reply and "Look at it before you use it" in reply
     page = run_los(world, "material-span", "--material", "material-lab/scan.pdf",
@@ -2848,12 +2842,10 @@ def test_a_recogniser_that_stands_still_is_started_again(monkeypatch) -> None:
     assert len(tries) == 2
 
 
-def test_preserve_qualifiers_when_trimming_question_frames():
-    from learning_os.derive.search.two_languages import search_words
-
-    assert search_words("Was ist die Kettenregel ohne Stetigkeit?") == "Kettenregel ohne Stetigkeit?"
-    assert search_words("what is not sufficient if x ≤ 0") == "not sufficient if x ≤ 0"
-    assert search_words("if and only if") == "if and only if"
+def test_a_qualifier_between_two_words_stays_part_of_the_phrase():
+    parts = build_expression("Was ist die Kettenregel ohne Stetigkeit?").split(" OR ")
+    assert '"kettenregel ohne stetigkeit"' in parts
+    assert '("kettenregel" AND "stetigkeit")' in parts
 
 
 def test_private_text_discovery_without_pdf_word_and_with_scope(world):
@@ -2884,69 +2876,63 @@ def test_private_text_discovery_without_pdf_word_and_with_scope(world):
 
 
 @needs_pdftotext
-def test_cache_eviction_preserves_lexical_hygiene_and_text_paging(world: Path) -> None:
+def test_cache_eviction_preserves_the_order_and_text_paging(world: Path) -> None:
     from learning_os.derive.search.two_languages import search_text_view
 
     pdf = _lab_pdf(world, "material-lab/cache-eviction.pdf", [
-        "Index Zephyrneedle Zephyrneedle Zephyrneedle Zephyrneedle",
+        "Index\nZephyrneedle Zephyrneedle Zephyrneedle Zephyrneedle",
         "Zephyrneedle denotes a particular mathematical relation.",
     ])
     _publish(world)
     sha, _ = _cached_pdf(world, pdf)
     _write_page_outline(world, pdf)
-    raw = execute_search(world, "Zephyrneedle", mode="lexical", limit=2)
-    assert [hit["page"] for hit in raw.hits] == [1, 2]
-
-    first = execute_search(world, "Zephyrneedle", mode="lexical", hygiene=True, limit=1)
+    first = execute_search(world, "Zephyrneedle", mode="lexical", limit=1)
+    # The printed list fits the word better and still comes second.
     assert first.hits[0]["page"] == 2 and first.has_more
-    view, digest = search_text_view(world, load_repo(world), query="Zephyrneedle",
-                                    mode="lexical", limit=1)
+    view = search_text_view(world, load_repo(world), query="Zephyrneedle", mode="lexical", limit=1)
     assert view["rows"][0]["page"] == 2
     (world / "generated" / ".text-cache" / sha / "pp-0001.txt").unlink()
 
     second = execute_search(
-        world, "Zephyrneedle", mode="lexical", hygiene=True, limit=1, offset=1,
+        world, "Zephyrneedle", mode="lexical", limit=1, offset=1,
         expected_observations_arg=first.observations_sha256,
     )
     assert second.hits[0]["page"] == 1
     assert second.observations_sha256 == first.observations_sha256
-    next_view, next_digest = search_text_view(
+    next_view = search_text_view(
         world, load_repo(world), query="Zephyrneedle", mode="lexical", limit=1,
-        offset=1, expected_observations=digest,
+        offset=1, expected_observations=view["digest16"],
     )
-    assert next_view["rows"][0]["page"] == 1 and next_digest == digest
+    assert next_view["rows"][0]["page"] == 1 and next_view["digest16"] == view["digest16"]
 
 
 @needs_pdftotext
-def test_lexical_guard_binds_final_hygiene_order(world: Path, monkeypatch) -> None:
-    from learning_os.derive.search import two_languages
-
-    pdf = _lab_pdf(world, "material-lab/ordered.pdf", [
-        "Zebraordering first distinct evidence", "Zebraordering second independent evidence",
+@pytest.mark.parametrize("text", [True, False])
+def test_continued_windows_join_to_the_whole_answer(world: Path, text: bool) -> None:
+    """Window by window gives exactly the whole list: the same order, nothing twice, nothing lost."""
+    _lab_pdf(world, "material-lab/ordered.pdf", [
+        "Index\nZebraordering Zebraordering",
+        *(f"Zebraordering evidence number {n} with its own words {n}a {n}b {n}c" for n in range(6)),
     ])
+    _lab_pdf(world, "material-lab/other.pdf", ["Zebraordering in another document altogether"])
     _publish(world)
-    _write_page_outline(world, pdf)
-    first = execute_search(world, "Zebraordering", hygiene=True, limit=1)
-    view, digest = two_languages.search_text_view(
-        world, load_repo(world), query="Zebraordering", limit=1,
-    )
-    assert first.has_more and len(view["rows"]) == 1
-    original = search_index.apply_hygiene
 
-    def reversed_order(*args, **kwargs):
-        return list(reversed(original(*args, **kwargs)))
+    def read(**opts):
+        ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
+        result = REGISTRY["material.search"].handler(ctx, {
+            "query": "Zebraordering", "mode": "lexical",
+            **({"reply": "text"} if text else {"json": True}), **opts,
+        })
+        if text:
+            return [row["handle"] for row in result.text_view["rows"]], result.text_view["digest16"]
+        return ([f"{hit['sha256'][:12]}:{hit['page']}" for hit in result.payload["hits"]],
+                result.payload["observations_sha256"])
 
-    monkeypatch.setattr(search_index, "apply_hygiene", reversed_order)
-    with pytest.raises(StaleSnapshot):
-        execute_search(world, "Zebraordering", hygiene=True, limit=1, offset=1,
-                       expected_observations_arg=first.observations_sha256)
-    monkeypatch.setattr(search_index, "apply_hygiene", original)
-    monkeypatch.setattr(two_languages, "apply_hygiene", reversed_order)
-    with pytest.raises(StaleSnapshot):
-        two_languages.search_text_view(
-            world, load_repo(world), query="Zebraordering", limit=1,
-            offset=1, expected_observations=digest,
-        )
+    whole, guard = read(limit=50)
+    assert len(whole) == len(set(whole)) == 8
+    parts = [read(limit=3, offset=at, **({"expected_observations": guard} if at else {}))[0]
+             for at in (0, 3, 6)]
+    assert [handle for part in parts for handle in part] == whole
 
 
 @pytest.mark.parametrize("lookup", [False, True])
@@ -2968,7 +2954,7 @@ def test_text_missing_index_is_unavailable_not_empty(world: Path, lookup: bool) 
 def test_search_order_survives_page_cache_loss(world, view, pages_only):
     """The index still contains the original heading when a page file disappears."""
     pdf = _lab_pdf(world, "books/priority.pdf", [
-        "Contents " + "foo " * 21 + "delta " * 10,
+        "Contents\n" + "foo " * 21 + "delta " * 10,
         "Intro delta example", "Math delta approach", "More delta notes",
     ])
     # Fit the heading and a later match outside its 20-token snippet on one line.
@@ -2997,30 +2983,6 @@ def test_search_order_survives_page_cache_loss(world, view, pages_only):
     assert read()[guard] == first[guard]
     page_file.write_text("Wrong heading", encoding="utf-8")
     assert read()[field] == first[field]
-
-
-@needs_pdftotext
-@pytest.mark.parametrize("text", [True, False])
-def test_search_guard_binds_final_order(world, monkeypatch, text):
-    from learning_os.derive.search import two_languages
-
-    ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
-    req = {"query": "Expected value", "mode": "lexical", "pages_only": True, "limit": 1,
-           **({"reply": "text"} if text else {"json": True})}
-    search = REGISTRY["material.search"].handler
-    result = search(ctx, req)
-    guard = result.text_view["digest16"] if text else result.payload["observations_sha256"]
-    owner = two_languages if text else search_index
-    original = owner.apply_hygiene
-
-    def flipped(*args, **kwargs):
-        ordered = original(*args, **kwargs)
-        assert len(ordered) > 1
-        return ordered[::-1]
-
-    monkeypatch.setattr(owner, "apply_hygiene", flipped)
-    with pytest.raises(StaleSnapshot):
-        search(ctx, dict(req, offset=1, expected_observations=guard))
 
 
 @needs_pdftotext

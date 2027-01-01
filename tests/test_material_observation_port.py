@@ -560,9 +560,8 @@ def test_search_retries_whole_answer_when_delivery_loses_selected_file(tmp_path,
         result = query_hits(*args, **kwargs)
         searched.append(result)
         if len(searched) == 1:
-            hits = result[2]
-            assert hits
-            (root.parent / "materials" / hits[0]["material"]).unlink()
+            assert result.hits
+            (root.parent / "materials" / result.hits[0]["material"]).unlink()
         return result
 
     monkeypatch.setattr(search_index, "_query_hits", remove_after_search)
@@ -570,7 +569,7 @@ def test_search_retries_whole_answer_when_delivery_loses_selected_file(tmp_path,
                     invocation="phase-2", gateway="test")
     reply = material_search(ctx, {"query": "Chebyshev", "json": True, "mode": "lexical"}).payload
     assert len(searched) == 2
-    lost = searched[0][2][0]["sha256"]
+    lost = searched[0].hits[0]["sha256"]
     assert lost not in {hit["sha256"] for hit in reply["hits"]}
 
 

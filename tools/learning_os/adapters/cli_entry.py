@@ -6,7 +6,6 @@ import contextlib
 import os
 import sys
 
-
 #: Options that only the machine form has. Whoever sets one asks for that form.
 _MACHINE_FORM_OPTIONS = ("compact", "projection", "navigation", "layout", "resource_index", "page")
 

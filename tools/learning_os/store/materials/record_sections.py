@@ -2,10 +2,9 @@
 
 One deterministic representation of a material/PDF/note/card derivative:
 record kind and identity, optional version/page, content digest, and ordered
-sections with stable identities.  The small deterministic hygiene pass that
-T1 validated (index/TOC/catalog suppression, per-document diversity cap and
-overflow backfill) lives here once, so the material, note and readable search
-paths no longer keep handler-specific copies.
+sections with stable identities.  The one order rule for found places (printed
+lists after the pages they point to, three places per document first, a page
+that repeats another one last) lives here too, so no search path keeps its own.
 """
 
 from __future__ import annotations
@@ -14,9 +13,10 @@ import hashlib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import islice
 from pathlib import Path
 from typing import Literal
 
@@ -40,15 +40,32 @@ ENHANCED_CARD_FIELDS: tuple[str, ...] = (
 
 RecordKind = Literal["material-page", "note", "card"]
 
-_INDEX_REQUEST_RE = re.compile(
-    r"\b(index|bibliography|table of contents|inhaltsverzeichnis|"
-    r"stichwortverzeichnis|stupo)\b",
+#: What a printed list calls itself. The whole title or heading has to be one of these
+#: names: "Index" is a list, "Index structures" is a chapter.
+_LIST_NAMES = (
+    r"(?:(?:subject|author|name|general) )?index(?: of (?:terms|names|symbols|notation))?"
+    r"|(?:stichwort|sachwort|sach|namen?s?|personen)(?:verzeichnis|register)|register"
+    r"|(?:table of |brief |short |detailed )?contents?(?: in (?:brief|detail)| at a glance)?"
+    r"|inhalt(?:sverzeichnis|sübersicht)?|glossar(?:y)?"
+    r"|list of (?:figures|tables|symbols|algorithms)"
+    r"|(?:abbildungs|tabellen|symbol|abkürzungs)verzeichnis"
+)
+_SOURCE_NAMES = r"bibliography|references|literature|literatur(?:verzeichnis)?"
+_LIST_HEADING_RE = re.compile(
+    r"^[\W\d]*(?:(?:appendix|anhang|chapter)\b[\W\d]*(?:[a-z]\b)?[\W\d]*)?(?:[ivxlc]+\b[\W\d]*)?"
+    rf"(?:{_LIST_NAMES}|(?P<sources>{_SOURCE_NAMES}))"
+    r"[\W\d]*(?:[ivxlc]+|\((?:continued|cont\.?|fortsetzung)\))?[\W\d]*$",
     re.I,
 )
-_INDEX_TITLE_RE = re.compile(
-    r"\b(index|stichwortverzeichnis|sachverzeichnis|table of contents|"
-    r"inhaltsverzeichnis|contents|bibliography|references|"
-    r"literaturverzeichnis|glossary|abbildungsverzeichnis)\b",
+_YEAR_RE = re.compile(r"\b(?:1[89]\d\d|20[0-4]\d)\b")
+#: Asking for the list itself. Inside a question about the subject ("B-tree index",
+#: "contents of a file") the bare words "index" and "contents" mean something else.
+_LIST_REQUEST_RE = re.compile(
+    r"\b(?:table of contents|inhaltsverzeichnis|stichwortverzeichnis|sachverzeichnis|"
+    r"literaturverzeichnis|bibliography|glossary|glossar|(?:subject|author) index|"
+    r"stupo|pr(?:ü|ue)fungsordnung|modulhandbuch|modulkatalog|module (?:catalogue?|handbook))\b"
+    r"|^\W*(?:(?:show|open|give|find|zeig\w*|öffne)\s+)?(?:(?:me|mir)\s+)?(?:(?:the|das|den|die)\s+)?"
+    r"(?:book\s+)?(?:index|contents|references|literatur)\W*$",
     re.I,
 )
 _CATALOG_FILE_RE = re.compile(
@@ -56,6 +73,10 @@ _CATALOG_FILE_RE = re.compile(
     re.I,
 )
 _INDEX_LINE_RE = re.compile(r"(?:,\s*\d+(?:[–-]\d+)?){2,}|\.{4,}\s*\d+")
+#: A line that ends like an entry: a word, then one page or several.
+_ENTRY_LINE_RE = re.compile(
+    r"[^\W\d]\W*\s\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:,\s*\d{1,4}(?:\s?[–-]\s?\d{1,4})?)*[,;.]?$"
+)
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 _PIECE_CHARS = 1800
 _SHORT_PIECE = 200
@@ -466,26 +487,43 @@ def records_digest(records: Sequence[RecordDocument]) -> str:
 # --------------------------------------------------------------------- hygiene
 
 
+def asks_for_a_list(question: str) -> bool:
+    """Whether the question wants the printed index, contents, sources or module catalogue itself."""
+    return bool(_LIST_REQUEST_RE.search(question or ""))
+
+
+def _names_a_list(line: str, body: str) -> bool:
+    """A title or heading that is nothing but the name of a list.
+
+    "References" is also a chapter of every C++ book. It counts as the list of sources
+    only on a page that holds several years.
+    """
+    found = _LIST_HEADING_RE.match(line.strip())
+    if found is None:
+        return False
+    return found["sources"] is None or len(_YEAR_RE.findall(body)) >= 3
+
+
 def is_index_or_catalog_page(
     material_path: str,
     body: str,
     outline_title: str,
 ) -> tuple[bool, str]:
-    """Deterministic detector for back-of-book index, TOC, bibliography and catalogs."""
+    """The one detector for printed lists: index, contents, sources, module catalogue."""
     if _CATALOG_FILE_RE.search(material_path):
         return True, "admin_catalog"
-    if outline_title and _INDEX_TITLE_RE.search(outline_title):
-        return True, "outline_index_toc"
-    head_lines = " ".join((body or "").splitlines()[:5])
-    if re.search(
-        r"^\s*(index|stichwortverzeichnis|contents|table of contents|inhaltsverzeichnis)\b",
-        head_lines,
-        re.I,
-    ):
+    body = body or ""
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    # The page number often stands above the heading, so the first two lines with text count.
+    with_text = (line for line in lines if re.search(r"\w", line))
+    if any(_names_a_list(line, body) for line in islice(with_text, 2)):
         return True, "heading_index_toc"
-    lines = [line.strip() for line in (body or "").splitlines() if line.strip()]
+    if outline_title and _names_a_list(outline_title, body):
+        return True, "outline_index_toc"
     idx_lines = sum(1 for line in lines if _INDEX_LINE_RE.search(line))
     if len(lines) >= 12 and (idx_lines / len(lines) >= 0.30 or idx_lines >= 12):
+        return True, "dense_index_lines"
+    if len(lines) >= 12 and sum(1 for line in lines if _ENTRY_LINE_RE.search(line)) >= 0.7 * len(lines):
         return True, "dense_index_lines"
     toc_lines = sum(1 for line in lines if re.search(r"\.\s*\.\s*\.\s*\d+\s*$", line))
     if len(lines) >= 8 and toc_lines / len(lines) >= 0.25:
@@ -493,161 +531,89 @@ def is_index_or_catalog_page(
     return False, ""
 
 
-def _hit_page_text(
-    repo_root: Path,
-    digest: str,
-    page: int,
-    fallback: str,
-    text_cache_dir: Path | None,
-) -> str:
-    if digest and page > 0:
-        cache = (
-            text_cache_dir
-            if text_cache_dir is not None
-            else repo_root / "generated" / ".text-cache"
-        )
-        path = cache / digest / f"pp-{page:04d}.txt"
-        try:
-            return path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            pass
-    return fallback
+#: So many places of one document stand in front before other documents had their turn.
+PLACES_PER_DOCUMENT = 3
+#: Two pages are copies when they share this part of their words (a slide and its reprint).
+_COPY_SHARE = 0.9
+_COPY_MIN_WORDS = 8
+_COPY_WORD_RE = re.compile(r"\w+")
 
 
-def apply_hygiene(
-    repo_root: Path,
-    query: str,
-    hits: Sequence[Mapping[str, object]],
+@dataclass(frozen=True)
+class FoundPlace[Key]:
+    """One place a search found, with what the order rule has to know about it."""
+
+    key: Key
+    document: str
+    material: str
+    title: str
+    #: Read only when the rule needs it, and only once per place.
+    body: Callable[[], str]
+
+
+def arrange[Key](
+    places: Iterable[FoundPlace[Key]],
     *,
-    limit: int | None = None,
-    cap: int | None = 2,
-    text_cache_dir: Path | None = None,
-    index_headings: Mapping[tuple[str, int], bool] | None = None,
-) -> list[Mapping[str, object]]:
-    """Shared upstream hygiene with explicit eligibility tiers.
+    lead: Sequence[FoundPlace[Key]] = (),
+    asks_for_list: bool = False,
+) -> Iterator[Key]:
+    """The one order rule for found places, lazily: best first, with three corrections.
 
-    Substantive pages (including their capped overflow) fill the window before
-    flagged index/TOC/catalog fallback is used; document diversity applies
-    within each tier.  A flagged page is therefore never preferred over a
-    substantive page from the same or another document, while genuinely
-    insufficient substantive candidates still fall back to flagged pages
-    rather than underfilling the window.  Explicitly asking for the index maps
-    every tier to substantive, preserving the existing behavior.
-
-    Input hits are returned unchanged (same mappings) in their new deterministic
-    order.  A hit without sha256/page is kept unflagged and never triggers a
-    document cap.
+    Every document has its best three places in front before one gets a fourth. Printed
+    lists come after the pages they point to, unless the question asks for one. A page
+    that repeats one already given comes last. *lead* stands in front whatever its score.
+    Nothing is ever left out, so an answer continued with an offset stays complete.
     """
-    ask = bool(_INDEX_REQUEST_RE.search(query or ""))
-    annotated: list[tuple[int, int, str, Mapping[str, object]]] = []
-    text_memo: dict[tuple[str, int], str] = {}
-    for original_index, hit in enumerate(hits):
-        digest = str(hit.get("sha256") or "")
-        if not digest:
-            handle = hit.get("handle")
-            if isinstance(handle, str) and ":" in handle:
-                prefix = handle.split(":", 1)[0]
-                digest = prefix
-        page_value = hit.get("page")
-        page = int(page_value) if isinstance(page_value, int) and not isinstance(
-            page_value, bool
-        ) else 0
-        material = str(hit.get("material") or "")
-        section = hit.get("section")
-        title = ""
-        if isinstance(section, Mapping):
-            raw_title = section.get("title")
-            title = str(raw_title) if isinstance(raw_title, str) else ""
-        elif isinstance(hit.get("section_title"), str):
-            title = str(hit["section_title"])
-        # Cheap checks (catalog filename / outline title) run before reading
-        # any page text; only borderline hits read the cached page body once.
-        flagged, _reason = is_index_or_catalog_page(material, "", title)
-        if not flagged and index_headings is not None:
-            # Search already classified the body from its pinned reader.
-            flagged = index_headings.get((digest, page), False)
-        elif not flagged:
-            memo_key = (digest, page)
-            body = text_memo.get(memo_key)
-            if body is None:
-                body = _hit_page_text(
-                    repo_root, digest, page, str(hit.get("snippet") or ""),
-                    text_cache_dir,
-                )
-                if digest and page > 0:
-                    text_memo[memo_key] = body
-            flagged, _reason = is_index_or_catalog_page(material, body, title)
-        rank_flag = 1 if (flagged and not ask) else 0
-        annotated.append((rank_flag, original_index, digest or material, hit))
-    annotated.sort(key=lambda row: (row[0], row[1]))
-    target = len(annotated) if limit is None else max(0, min(limit, len(annotated)))
-    if target == 0:
-        return []
-    picked: list[Mapping[str, object]] = []
-    counts: Counter[str] = Counter()
-    tiers = [
-        [row for row in annotated if row[0] == flag]
-        for flag in (0, 1)
-    ]
-    for tier in tiers:
-        if len(picked) >= target:
-            break
-        if not tier:
-            continue
-        overflow: list[tuple[str, Mapping[str, object]]] = []
-        for _rank_flag, _original_index, doc_key, hit in tier:
-            if cap is None or not doc_key or counts[doc_key] < cap:
-                picked.append(hit)
-                if doc_key:
-                    counts[doc_key] += 1
-            else:
-                overflow.append((doc_key, hit))
-            if len(picked) >= target:
-                break
-        if len(picked) < target:
-            for doc_key, hit in overflow:
-                picked.append(hit)
-                if doc_key:
-                    counts[doc_key] += 1
-                if len(picked) >= target:
-                    break
-    return picked[:target]
+    given: Counter[str] = Counter()
+    shown: list[tuple[int, Counter[str]]] = []
+    further: list[FoundPlace[Key]] = []
+    lists: list[FoundPlace[Key]] = []
+    copies: list[FoundPlace[Key]] = []
 
+    def repeats(place: FoundPlace[Key]) -> bool:
+        words = Counter(_COPY_WORD_RE.findall(place.body().casefold()))
+        size = words.total()
+        if size >= _COPY_MIN_WORDS and any(
+            min(size, other_size) >= _COPY_SHARE * max(size, other_size)
+            and (words & other).total() >= _COPY_SHARE * max(size, other_size)
+            for other_size, other in shown
+        ):
+            copies.append(place)
+            return True
+        shown.append((size, words))
+        return False
 
-def hit_hygiene_reasons(
-    repo_root: Path,
-    hits: Sequence[Mapping[str, object]],
-    *,
-    text_cache_dir: Path | None = None,
-) -> list[str]:
-    """Diagnostic reasons for flagged hits (tests and audit helpers only)."""
-    reasons: list[str] = []
-    for hit in hits:
-        digest = str(hit.get("sha256") or "")
-        page_value = hit.get("page")
-        page = int(page_value) if isinstance(page_value, int) and not isinstance(
-            page_value, bool
-        ) else 0
-        material = str(hit.get("material") or "")
-        body = _hit_page_text(
-            repo_root, digest, page, str(hit.get("snippet") or ""), text_cache_dir,
-        )
-        section = hit.get("section")
-        title = ""
-        if isinstance(section, Mapping) and isinstance(section.get("title"), str):
-            title = str(section["title"])
-        flagged, reason = is_index_or_catalog_page(material, body, title)
-        reasons.append(reason if flagged else "")
-    return reasons
+    for place in lead:
+        if not repeats(place):
+            given[place.document] += 1
+            yield place.key
+    for place in places:
+        if not asks_for_list and is_index_or_catalog_page(
+            place.material, place.body(), place.title
+        )[0]:
+            lists.append(place)
+        elif given[place.document] >= PLACES_PER_DOCUMENT:
+            further.append(place)
+        elif not repeats(place):
+            given[place.document] += 1
+            yield place.key
+    for place in further:
+        if not repeats(place):
+            yield place.key
+    yield from (place.key for place in lists)
+    yield from (place.key for place in copies)
 
 
 __all__ = [
     "ENHANCED_CARD_FIELDS",
+    "FoundPlace",
+    "PLACES_PER_DOCUMENT",
     "RECORD_REPRESENTATION_VERSION",
     "RecordDocument",
     "RecordKind",
     "RecordSection",
-    "apply_hygiene",
+    "arrange",
+    "asks_for_a_list",
     "card_record",
     "card_trigger_fields",
     "content_digest_bytes",
@@ -655,7 +621,6 @@ __all__ = [
     "enhanced_card_sections",
     "extract_note_beliefs",
     "extract_note_pieces",
-    "hit_hygiene_reasons",
     "is_index_or_catalog_page",
     "markdown_sections",
     "material_page_record",

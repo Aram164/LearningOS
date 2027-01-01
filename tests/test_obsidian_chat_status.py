@@ -184,11 +184,11 @@ def test_status_shows_only_this_chats_pending_proposal(
 
 
 @pytest.mark.parametrize(("index", "model", "runtime", "expected"), [
-    ("current", True, True, "current: `--mode hybrid` is available"),
-    ("missing", True, True, "missing: `--mode hybrid` falls back to lexical (index missing)"),
-    ("current", False, True, "current: `--mode hybrid` falls back to lexical (model missing)"),
+    ("current", True, True, "current: searches go by words and by meaning"),
+    ("missing", True, True, "missing: searches go by words only (index missing)"),
+    ("current", False, True, "current: searches go by words only (model missing)"),
     ("stale", False, False,
-     "stale: `--mode hybrid` falls back to lexical (index stale, model missing, runtime not installed)"),
+     "stale: searches go by words only (index stale, model missing, runtime not installed)"),
 ])
 def test_semantic_status_discloses_the_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: str, model: bool, runtime: bool, expected: str,

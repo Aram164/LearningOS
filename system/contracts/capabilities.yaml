@@ -200,8 +200,10 @@ queries:
     - read-only; touches no repository file and mutates no canonical data
     - queries a disposable, self-describing read-only index of the page-text cache opened in mode=ro
     - normalizes queries with Unicode NFC and casefold before tokenization; refuses empty, punctuation-only, overlong (>500 chars or >32 terms), and out-of-range offset/limit requests
-    - lexical ranks candidates deterministically by BM25 tier (exact phrase, stopword-filtered AND, stopword-filtered OR) and breaks ties by (rank, sha256, page_no); reports has_more pagination
-    - a query equal to a registered concept label or alias also searches that concept's other registered names in the phrase and AND tiers, ranked together, and reports them in expansion
+    - ranks pages by one score that means the same for every question (ADR-034). One full-text query asks for the phrase, all words together and any word; a page scores its share of the best possible BM25, and in hybrid mode 30 percent of the score is its place among the 50 pages closest in meaning. Ties break by (words before meaning alone, sha256, page_no); reports has_more pagination
+    - --also asks the same question in the other language within one search; each page counts with the phrasing that fits it best
+    - orders the found places by one rule (record_sections.arrange) - the best three places of every document first, printed lists (index, contents, sources, module catalogue) after the pages they point to unless the question asks for one, a page that repeats another one last; no place is left out
+    - a query equal to a registered concept label or alias also searches that concept's other registered names as phrases of the same full-text query, and reports them in expansion
     - groups candidate pages by the PDF outline section that owns them (digest-keyed generated/material-outlines/ cache); a page without a section is a group of its own with its reason; each hit is one group at its best page, listing its matched pages and a span_pages range of at most 20 pages
     - limit and offset count groups over one fixed scan of at most 1000 candidate pages, so a group never moves between result pages; scan_truncated reports a capped scan
     - every ok, compact and text/UI search answer carries one shared I-7 completeness object from retrieval_state.build_completeness (scope, bounded window, has_more/truncated/scan_truncated, exact total_hits only when already known under the scan budget, null/unknown otherwise, continuation with next_offset/hint, coverage summary and one prominent notice); a bounded window or truncated scan never implies exhaustiveness
@@ -221,10 +223,10 @@ queries:
     - a scoped hit names a scope-consistent physical path for material and material_reference, and recommends a span_reference only when a single-file binding resolves to a file inside the requested scope; every binding row names its own physical path, so content-equivalent bindings of other files stay visible as what they are
     - every ok response carries observations_sha256 over the index fingerprint, the query, the filters, the scope member states, the effective allowed and dead digests and the preferred paths; continuing past offset 0 requires it and a changed observation refuses with exit 3 instead of serving a shifted window
     - discloses text-cache freshness (matches_text_cache and changed_shas) and corpus coverage (documents without text, excluded cache entries, unindexed route materials, and scope_complete) on every ok response; reports unavailable only for index_missing, index_corrupt, or index_incompatible
-    - mode accepts lexical, semantic and hybrid; unavailable semantic retrieval falls back to lexical with its status; non-lexical requests disclose semantic scope coverage and candidate and offline integrity when the semantic index is current
+    - mode accepts lexical, semantic and hybrid (the default); unavailable semantic retrieval falls back to lexical with its status; non-lexical requests disclose semantic scope coverage and candidate and offline integrity when the semantic index is current
     - hits carry at most three layout blocks (table, figure, algorithm, statement, heading) on the best page and block_attribution layout-heuristic; ok answers carry structure_coverage over the searched documents; block labels never feed claim admission or evidence status
     - source eligibility and live material freshness constrain both retrieval channels before ranking
-    - explicit semantic and hybrid modes fall back to lexical retrieval when their local index, model or runtime is unavailable; ok answers expose retrieval_mode and semantic_index_status and hits disclose their channels
+    - semantic and hybrid modes fall back to lexical retrieval when their local index, model or runtime is unavailable; ok answers expose retrieval_mode and semantic_index_status and hits disclose their channels
   plan.template:
     handler: plan_template
     result: plan-template-v1

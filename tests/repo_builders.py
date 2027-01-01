@@ -140,10 +140,10 @@ def seed_goal_ledger(root: Path, decisions: dict[str, str]) -> Path:
 
 
 def write_minimal_pdf(path: Path, texts: list[str]) -> None:
-    """A dependency-free multi-page PDF with one text line per page.
+    """A dependency-free multi-page PDF: every page prints its text, line by line.
 
     Hand-built so fixtures need no PDF writer: pypdf reads the result and
-    extracts each page's line back. ``texts[i]`` must be plain ASCII in
+    extracts each page's lines back. ``texts[i]`` must be plain ASCII in
     parentheses-safe characters.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
@@ -155,7 +155,8 @@ def write_minimal_pdf(path: Path, texts: list[str]) -> None:
             f"/Contents {4 + i * 3} 0 R "
             f"/Resources << /Font << /F1 {5 + i * 3} 0 R >> >> >>".encode()
         )
-        stream = f"BT /F1 24 Tf 100 700 Td ({text}) Tj ET".encode()
+        printed = ") Tj 0 -30 Td (".join(text.split("\n"))
+        stream = f"BT /F1 24 Tf 100 700 Td ({printed}) Tj ET".encode()
         objects.append(
             b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream
             + b"\nendstream"

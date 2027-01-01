@@ -65,14 +65,16 @@ def _read(world: Path, *flags: str) -> dict:
     return answer
 
 
-def test_context_default_and_explicit_lexical_are_byte_identical(indexed_world):
+def test_context_searches_by_words_and_meaning_without_an_option(indexed_world):
     default = _los(indexed_world, "research-context", QUERY, "--json")
-    lexical = _los(indexed_world, "research-context", QUERY, "--mode", "lexical", "--json")
+    hybrid = _los(indexed_world, "research-context", QUERY, "--mode", "hybrid", "--json")
     answer = _ok(default)
-    assert _ok(lexical) == answer
-    assert lexical.stdout == default.stdout
+    assert _ok(hybrid) == answer
+    assert hybrid.stdout == default.stdout
     validate_contract(ROOT, "research-context.schema.json", answer)
-    bucket = answer["primary_material_passages"]
+    assert answer["primary_material_passages"]["requested_mode"] == "hybrid"
+    lexical = _ok(_los(indexed_world, "research-context", QUERY, "--mode", "lexical", "--json"))
+    bucket = lexical["primary_material_passages"]
     assert bucket["retrieval_mode"] == "lexical"
     assert "semantic" not in bucket and "requested_mode" not in bucket
 

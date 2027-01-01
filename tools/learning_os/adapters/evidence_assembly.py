@@ -837,10 +837,10 @@ def render_study_tool_guidance(*, include_bindings_contract: bool = False) -> st
     lines = [
         "Run one native read-only LearningOS request via argv (no shell; --json and session are automatic).",
         "Prefer --projection agent on material-search, dossier and search, and --projection evidence on material-cards/material-card (preserves full paraphrase & pointers without settlement bookkeeping).",
-        "material-search QUERY --mode hybrid|lexical|semantic --limit N --projection agent [--associate --alternatives] [--material RELPATH | --unit UNIT | --module MODULE | --source SOURCE]. Use --explore memory --projection agent for private cards; --pages-only for pages alone.",
+        "material-search QUERY --limit N --projection agent [--associate --alternatives] [--material RELPATH | --unit UNIT | --module MODULE | --source SOURCE]. Use --explore memory --projection agent for private cards; --pages-only for pages alone.",
         "material-cards CARD_ID [CARD_ID ...] --projection evidence reads 1-16 private unreviewed cards in one call (never coverage evidence).",
         "material-span --material RELPATH --pages \"pdf pp. N-M\" --file-sha256 HEX64 --extract --compact reads exact PDF text. Keep ranges <= 6,000 chars (~2 dense textbook pages or ~6-8 sparse slides) to avoid exit-2 refusal.",
-        "search QUERY --content --projection agent uses STRICT LITERAL-AND (every word must appear in one note). Use fewer exact keywords, or use material-search --mode hybrid for multi-word concept/note discovery.",
+        "search QUERY --content --projection agent uses STRICT LITERAL-AND (every word must appear in one note). Use fewer exact keywords, or use material-search for multi-word concept/note discovery.",
         "note-read NOTE_ID [--toc | --section SPEC | --query TERMS] [--context-sections N] reads a note's TOC or targeted sections with full expansion on demand.",
         "dossier UNIT_ID --projection agent returns full unit routes, knowledge map, claims and hashes without other units' route bloat; add --include-evidence or --include-source-map when needed.",
     ]

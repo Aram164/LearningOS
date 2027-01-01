@@ -35,6 +35,6 @@ KEEPING. You cannot write. Put one `proposal` into your answer; LearningOS check
 
 EVIDENCE. `research-context "WORDS" --include claims,concepts`, `claim-check --note NOTE`. Only for authorized research, reopen observations with `research-inspect OBS --compact`. Use `related ID` or `dossier UNIT --projection agent` for context. Keep qualifications. Prefer current claims. Private findings need `research.capture`.
 
-LIMITS. 600 seconds for a turn, 120 for a command. If a statement is cut, use the call the reply names. For paraphrases use `--mode hybrid`. More commands: `capabilities --compact`. Technical trouble: he types /status.
+LIMITS. 600 seconds for a turn, 120 for a command. If a statement is cut, use the call the reply names. More commands: `capabilities --compact`. Technical trouble: he types /status.
 
 Reuse inspected pages. Memory is a lead. Inspect "witness" for finite checks only.

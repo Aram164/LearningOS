@@ -172,8 +172,8 @@ def agent_note_content_search_payload(
         out["reason"] = "literal_and_no_match"
         out["routing_hint"] = (
             "search --content requires every query term literally in one note; "
-            "retry with fewer exact terms or use material-search --mode hybrid "
-            "for unified note and PDF discovery"
+            "retry with fewer exact terms or use material-search, which finds "
+            "notes and PDF pages by words and by meaning"
         )
         if term_hits is not None and len(term_hits) == len(raw_terms):
             out["term_hits"] = {

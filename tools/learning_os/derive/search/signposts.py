@@ -32,9 +32,19 @@ def structured_leads(outcome: RankOutcome) -> list[dict[str, object]]:
 
 
 def format_leads(documents: Documents, outcome: RankOutcome) -> list[str]:
-    """Render readable signpost lines from an already-computed ``RankOutcome``."""
+    """Readable signposts from an already-computed ``RankOutcome``: every card, the best note.
+
+    In 133 questions with a known note the second and third note were never the right one.
+    """
     lines: list[str] = []
+    notes = 0
     for record in outcome.leads:
+        if record.origin != "private_card":
+            notes += 1
+            if notes == 1:
+                section = f" › {cut(record.section_title, 60)}" if record.section_title else ""
+                lines.append(f"{cut(record.label, 85)} · {cut(record.title, 60)}{section}")
+            continue
         title_source = (
             Path(documents[record.sha][0]).stem
             if record.sha in documents else record.title

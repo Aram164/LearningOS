@@ -121,7 +121,7 @@ def test_score_row_reports_ndcg_and_summarise_reports_fallbacks():
                               retrieval_mode="lexical-fallback", ndcg_at_10=0.5)
     metrics = bench.group_metrics([hit, fallback])
     assert metrics.ndcg_at_10 == pytest.approx(0.75)
-    result = bench.summarise("H-RRF", [hit, fallback], 100.0)
+    result = bench.summarise("H-CC30", [hit, fallback], 100.0)
     assert result.fallbacks == 1 and result.fallback_rate == 0.5
 
 
@@ -130,9 +130,9 @@ def test_paired_delta_table_reports_rank_and_ndcg_changes():
     base = bench.score_row(_row(targets=(target,)), _answer(_hit(page=9), _hit(page=3)), {}, 10)
     better = bench.score_row(_row(targets=(target,)), _answer(_hit(page=3)), {}, 10)
     results = {"L": bench.summarise("L", [base], 100.0),
-               "H-RRF": bench.summarise("H-RRF", [better], 100.0)}
+               "H-CC30": bench.summarise("H-CC30", [better], 100.0)}
     table = bench.render_deltas(results)
-    assert "| q-1 | exact | H-RRF |" in table
+    assert "| q-1 | exact | H-CC30 |" in table
     assert "| 2 | 1 | -1 |" in table
     assert "| +36.9 |" in table
     assert bench.render_deltas({"L": results["L"]}) == ""
@@ -150,31 +150,31 @@ def _result(arm: str, recall10: float, exact_loc: float, *, negatives: set[str],
 
 def test_default_rule_applies_every_protocol_condition():
     base = _result("L", 0.6, 0.9, negatives={"n1", "n2"})
-    good = _result("H-RRF", 0.7, 0.89, negatives={"n1", "n2"})
+    good = _result("H-CC30", 0.7, 0.89, negatives={"n1", "n2"})
     assert bench.default_decision({"L": base})[0] == "L"
-    chosen, verdicts = bench.default_decision({"L": base, "H-RRF": good})
-    assert chosen == "H-RRF" and verdicts[0].promoted
+    chosen, verdicts = bench.default_decision({"L": base, "H-CC30": good})
+    assert chosen == "H-CC30" and verdicts[0].promoted
 
     cases = {
-        "recall@10": _result("H-RRF", 0.6, 0.9, negatives={"n1", "n2"}),
-        "exact-locator": _result("H-RRF", 0.8, 0.88, negatives={"n1", "n2"}),
-        "scoped negative": _result("H-RRF", 0.8, 0.9, negatives={"n1"}),
-        "leaks": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, leaked=1),
-        "RSS": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, rss=2560.0),
-        "P95": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, p95=300.0),
+        "recall@10": _result("H-CC30", 0.6, 0.9, negatives={"n1", "n2"}),
+        "exact-locator": _result("H-CC30", 0.8, 0.88, negatives={"n1", "n2"}),
+        "scoped negative": _result("H-CC30", 0.8, 0.9, negatives={"n1"}),
+        "leaks": _result("H-CC30", 0.8, 0.9, negatives={"n1", "n2"}, leaked=1),
+        "RSS": _result("H-CC30", 0.8, 0.9, negatives={"n1", "n2"}, rss=2560.0),
+        "P95": _result("H-CC30", 0.8, 0.9, negatives={"n1", "n2"}, p95=300.0),
     }
     for needle, cand in cases.items():
-        chosen, (verdict,) = bench.default_decision({"L": base, "H-RRF": cand})
+        chosen, (verdict,) = bench.default_decision({"L": base, "H-CC30": cand})
         assert chosen == "L" and not verdict.promoted
         assert any(needle in reason for reason in verdict.failed), (needle, verdict)
 
-    better = _result("H-CC30", 0.8, 0.9, negatives={"n1", "n2"})
-    assert bench.default_decision({"L": base, "H-RRF": good, "H-CC30": better})[0] == "H-CC30"
-    for arm in ("KG", "H-RRF+KG", "D"):
+    better = _result("H-CC50", 0.8, 0.9, negatives={"n1", "n2"})
+    assert bench.default_decision({"L": base, "H-CC30": good, "H-CC50": better})[0] == "H-CC50"
+    for arm in ("KG", "H-CC30+KG", "D"):
         diagnostic = _result(arm, 1.0, 1.0, negatives={"n1", "n2"})
-        chosen, _ = bench.default_decision({"L": base, "H-RRF": good, arm: diagnostic})
-        assert chosen == "H-RRF"
-    assert bench.default_decision({"L": base, "H-RRF": good}, k=5)[0] == "L"
+        chosen, _ = bench.default_decision({"L": base, "H-CC30": good, arm: diagnostic})
+        assert chosen == "H-CC30"
+    assert bench.default_decision({"L": base, "H-CC30": good}, k=5)[0] == "L"
 
 
 # ---------------------------------------------------------------------------
@@ -315,7 +315,7 @@ def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path,
 
 
 @needs_pdftotext
-@pytest.mark.parametrize("arm", ["D", "H-RRF", "H-RRF+KG"])
+@pytest.mark.parametrize("arm", ["D", "H-CC30", "H-CC30+KG"])
 def test_benchmark_fails_closed_when_dense_arm_falls_back(indexed_world, arm):
     rows = bench.parse_gold(_gold(indexed_world))
     with pytest.raises(RuntimeError, match=r"lexical-fallback \(semantic index: missing\)"):

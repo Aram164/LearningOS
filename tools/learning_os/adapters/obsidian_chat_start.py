@@ -106,7 +106,6 @@ def filled(
         ),
         "more": ("Use only listed fields and operations." if typed else "More commands: `capabilities --compact`."),
         "also": ("with also for the other language" if typed else '`--also "the same in the other language"`'),
-        "hybrid": ("mode hybrid" if typed else "--mode hybrid"),
         "looked_up": _LOOKED_UP_STEP_1,
         "passage_lookup": (
             "set `pages_only: true` on the material-search read"

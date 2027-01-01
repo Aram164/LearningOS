@@ -27,11 +27,12 @@ import sqlite3
 import stat
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, lru_cache
+from itertools import islice
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, cast
 
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused
 from learning_os.domain.material_refs import unit_routes
@@ -53,7 +54,12 @@ from learning_os.store.materials.document_blocks import (
     hit_blocks,
 )
 from learning_os.store.materials.embedding_cache import EmbeddingRequestError
-from learning_os.store.materials.record_sections import apply_hygiene, is_index_or_catalog_page
+from learning_os.store.materials.record_sections import (
+    FoundPlace,
+    arrange,
+    asks_for_a_list,
+    is_index_or_catalog_page,
+)
 from learning_os.store.materials.registry import (
     material_source_index as material_source_index,
 )
@@ -96,13 +102,18 @@ from learning_os.store.materials.semantic_runtime import (
 )
 
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
-Fusion = tuple[Literal["rrf", "convex"], float]
-# R3 freeze (r3-benchmark/FROZEN.md): H-CC30 won the dev comparison on MRR@10
-# at tied Recall@10. The default mode stays lexical unless the held-out
-# decision promotes hybrid.
-DEFAULT_RETRIEVAL_MODE: RetrievalMode = "lexical"
-FUSION: Fusion = ("convex", 0.3)
-_FUSION_K = 50
+#: Words and meaning together are the normal case. Without a model or a meaning index
+#: the search falls back to the words and says so.
+DEFAULT_RETRIEVAL_MODE: RetrievalMode = "hybrid"
+#: How much of a page's score comes from the meaning (ADR-034, step B). Every value
+#: between 0.3 and 0.5 measured the same.
+MEANING_SHARE = 0.3
+#: Best pages by meaning that enter the joined ranking, per phrasing.
+_MEANING_PAGES = 50
+#: FTS5 computes BM25 with k1 = 1.2: a word adds at most its rarity times k1 + 1.
+_BM25_CEILING = 2.2
+#: At most so many pages of the learner's own slides stand in front.
+_OWN_PLACES = 3
 
 __all__ = [
     "DEFAULT_SEARCH_LIMIT",
@@ -134,7 +145,7 @@ __all__ = [
     "SearchResult",
     "TEXT_CACHE_TOP_DIR",
     "UNSECTIONED_REASONS",
-    "build_tiered_queries",
+    "build_expression",
     "check_index_integrity",
     "compute_text_cache_fingerprint",
     "content_words",
@@ -225,78 +236,26 @@ LAYOUT_PARSED = "parsed"
 # storage bump changed the response only additively (blocks, structure_coverage).
 RESPONSE_SCHEMA_VERSION = 1
 
-# High-frequency grammatical function words (German & English)
-# Kept identical to the validated Stage-3c benchmark (fts5_reranker.py:20)
-STOPWORDS = frozenset(
-    {
-        "der",
-        "die",
-        "das",
-        "des",
-        "dem",
-        "den",
-        "ein",
-        "eine",
-        "einer",
-        "eines",
-        "einem",
-        "einen",
-        "in",
-        "im",
-        "von",
-        "vom",
-        "zu",
-        "zum",
-        "zur",
-        "mit",
-        "auf",
-        "an",
-        "am",
-        "aus",
-        "bei",
-        "beim",
-        "und",
-        "oder",
-        "aber",
-        "nach",
-        "über",
-        "uber",
-        "unter",
-        "vor",
-        "zwischen",
-        "durch",
-        "für",
-        "fur",
-        "ist",
-        "sind",
-        "wird",
-        "werden",
-        "wie",
-        "wo",
-        "wer",
-        "was",
-        "the",
-        "a",
-        "and",
-        "or",
-        "on",
-        "at",
-        "to",
-        "for",
-        "of",
-        "with",
-        "by",
-        "from",
-        "is",
-        "are",
-        "were",
-        "be",
-        "been",
-        "that",
-        "this",
-        "which",
-    }
-)
+#: Words a question is built with, German and English. They never say what it is about,
+#: so they are not searched one by one. They still count inside an exact phrase.
+STOPWORDS = frozenset("""
+what how why when where which while who whose whom does do did can could should would will shall may might must
+is are was were be been being am has have had i me my we our us you your it its he she they them their this that these
+those there here a an the of in on at to from for with without by as and or not no nor if then than so but into
+out up down over under about between through during after before only just still even also any each every all
+some such same other another more most less least few many much very too need get give make use uses used
+using want find show tell explain know see say look like
+wie warum wann wo wer was welche welcher welches welchem welchen wieso weshalb woran wozu wofür womit wohin
+kann kannst können könnte könnten soll sollte sollen muss müssen darf dürfen will wollen ist sind war waren wird
+werden wurde wurden sein bin hat haben hatte habe ich du er sie es wir ihr mir mich dir dich uns euch man sich
+mein meine dein sein seine ihre der die das den dem des ein eine einer eines einem einen kein keine keiner keinen
+und oder aber nicht auch nur noch schon so dann als ob dass weil wenn da damit denn doch mal eigentlich einfach
+in im an am auf aus bei beim mit nach von vom vor zu zum zur über unter um für durch gegen ohne zwischen bis seit
+dabei daraus davon dafür dagegen darauf darin hier dort dieser diese dieses diesem diesen jede jeder jedes jedem
+jeden alle alles etwas nichts mehr viel viele wenig sehr trotzdem stattdessen macht mache machen gibt geben nennt
+heißt heisst bedeutet kommt kommen nimmt nehmen brauche braucht zeigt zeigen sehe sieht tue tun tut
+uber fur wofur konnen konnte konnten mussen durfen dafur
+""".split())
 
 
 def norm_token(text: str) -> str:
@@ -323,53 +282,42 @@ def content_words(words: Sequence[str]) -> list[str]:
     return content if content else list(words)
 
 
-def build_tiered_queries(
-    raw_query: str, extra_names: Sequence[str] = ()
-) -> list[tuple[str, str]]:
-    """Build tiered query formulations: exact phrase -> AND -> OR.
+def _term(words: str) -> str:
+    return f'"{sanitize_fts5_term(words)}"'
 
-    ``extra_names`` are further normalized names of the same concept
-    (``expand_query_names``). They join the phrase and conjunction tiers as
-    alternatives ranked together by BM25, so every registered name of a
-    concept finds the same pages; the disjunction tier stays the query's own
-    words. Without extra names the tiers are exactly the single-query ones.
+
+_ENDING_RE = re.compile(r"(?<=\w{4})(?:e[nrsm]|[ens])$")
+
+
+def _any_form(words: str) -> str:
+    """A full-text term for the word in any form: "gradients" also finds "Gradienten"."""
+    return f"{_term(_ENDING_RE.sub('', words))} *"
+
+
+def build_expression(raw_query: str, extra_names: Sequence[str] = ()) -> str:
+    """One full-text expression: the phrase, other registered names, all words together, any word.
+
+    BM25 adds up every part that a page holds. The phrase and another name of the same
+    concept (``expand_query_names``) bring their own rarity, and a page with all words
+    counts them twice. So one query puts all pages on one scale, where three queries
+    before each had their own.
     """
-    words = normalize_query_terms(raw_query)
+    typed = normalize_query_terms(raw_query)
+    words = list(dict.fromkeys(content_words(typed)))
     if not words:
-        return []
-
-    names = [words]
-    for extra in extra_names:
-        extra_words = normalize_query_terms(extra)
-        if extra_words and extra_words not in names:
-            names.append(extra_words)
-    tiers: list[tuple[str, str]] = []
-
-    # Tier 1: Exact Phrase. A lone query phrases only when multi-word; with
-    # extra names every name joins, a single word as a one-word phrase, so no
-    # name outranks another by its word count.
-    phrased = names if len(names) > 1 else [name for name in names if len(name) > 1]
-    phrases = [f'"{sanitize_fts5_term(" ".join(name))}"' for name in phrased]
-    if phrases:
-        tiers.append(("exact_phrase", " OR ".join(phrases)))
-
-    # Tier 2: Content terms AND (one conjunction per name, alternatives ORed)
-    conjunctions = [
-        " AND ".join(f'"{sanitize_fts5_term(w)}"' for w in content_words(name))
-        for name in names
-    ]
-    if len(conjunctions) == 1:
-        tiers.append(("conjunction", conjunctions[0]))
-    else:
-        tiers.append(("conjunction", " OR ".join(f"({c})" for c in conjunctions)))
-
-    # Tier 3: Content terms OR (if more than 1 term) — the query's own words
-    own_words = content_words(words)
-    if len(own_words) > 1:
-        escaped_or_terms = [f'"{sanitize_fts5_term(w)}"' for w in own_words]
-        tiers.append(("disjunction", " OR ".join(escaped_or_terms)))
-
-    return tiers
+        return ""
+    # The phrase as typed ("in-order traversal") and from the first to the last word with
+    # content, so that "what is the expected value" also looks for "expected value".
+    places = [place for place, word in enumerate(typed) if word in words]
+    phrases = (typed, typed[places[0]:places[-1] + 1])
+    parts = [_term(" ".join(phrase)) for phrase in phrases if len(phrase) > 1]
+    parts.extend(
+        _term(" ".join(name)) for name in map(normalize_query_terms, extra_names) if name
+    )
+    if len(words) > 1:
+        parts.append(f"({' AND '.join(map(_term, words))})")
+    parts.extend(map(_term, words))
+    return " OR ".join(dict.fromkeys(parts))
 
 
 def expand_query_names(
@@ -774,9 +722,11 @@ class SearchResult:
     # Internal to the request. Research context needs all registry owners of
     # each hit path, even when one exact-file owner supplies its bibliography.
     source_owners: dict[str, list[str]] = field(default_factory=dict)
-    # Internal: per hit how much of the question its page holds, and whether it
-    # holds all of it. Lets two phrasings of one question be ranked together.
-    matches: list[tuple[float, bool]] = field(default_factory=list)
+    # Internal: what the readable reply says beside the hits.
+    others: list[list[int]] = field(default_factory=list)
+    own_count: int = 0
+    words: WordsHeld | None = None
+    documents_searched: int | None = None  # None: the whole library
     # Research-only projection. Never changes the material-search wire format.
     page_guide: list[PageGuide] = field(default_factory=list)
 
@@ -2466,12 +2416,12 @@ def _observations_digest(observations: Mapping[str, object]) -> str:
 class _PageCandidate:
     sha256: str
     page_no: int
+    #: 0 is nothing. A page that is full of all words of the question, and holds them as
+    #: one phrase, can pass 1. The same for every phrasing and every question.
     score: float
     rowid: int | None = None
     fts_expression: str | None = None
     dense: DensePage | None = None
-    #: The page holds the whole phrase or every word, not only some of them.
-    whole: bool = False
 
     @property
     def key(self) -> tuple[str, int]:
@@ -2485,124 +2435,121 @@ class _PageCandidate:
         return channels
 
 
-def _rank_lexical_pages(
+@dataclass(frozen=True)
+class _WordRanking:
+    """What the words of one phrasing find."""
+
+    pages: list[_PageCandidate]
+    truncated: bool
+    #: Every word with content and how rare it is: log of (pages without it / pages with it).
+    rarity: dict[str, float]
+    #: Words of the question that stand on no page of the index, in no form.
+    nowhere: list[str]
+
+
+def _page_filter(
+    allowed_shas: set[str] | None, dead_shas: set[str],
+) -> tuple[str, list[str]]:
+    """The SQL condition that keeps a query inside the eligible documents."""
+    sql, params = "material_fts MATCH ?", []
+    for word, shas in (("IN", allowed_shas), ("NOT IN", dead_shas or None)):
+        if shas is not None:
+            sql += f" AND sha256 {word} ({', '.join('?' for _ in shas)})"
+            params.extend(sorted(shas))
+    return sql, params
+
+
+def _rank_by_words(
     cur: sqlite3.Cursor,
     clean_query: str,
     extra_names: Sequence[str],
     allowed_shas: set[str] | None,
     dead_shas: set[str],
-) -> tuple[list[_PageCandidate], bool]:
-    """Run the same tiered lexical scan over the eligible page rows."""
-    where_parts = ["material_fts MATCH ?"]
-    filter_params: list[str] = []
-    if allowed_shas is not None:
-        sorted_allowed = sorted(allowed_shas)
-        where_parts.append(f"sha256 IN ({', '.join('?' for _ in sorted_allowed)})")
-        filter_params.extend(sorted_allowed)
-    if dead_shas:
-        sorted_dead = sorted(dead_shas)
-        where_parts.append(f"sha256 NOT IN ({', '.join('?' for _ in sorted_dead)})")
-        filter_params.extend(sorted_dead)
-
-    rank_sql = (
-        f"SELECT rowid, sha256, page_no, bm25(material_fts) AS score "
-        f"FROM material_fts WHERE {' AND '.join(where_parts)} "
-        f"ORDER BY rank, sha256, page_no LIMIT ?;"
+    indexed: int,
+) -> _WordRanking:
+    """One scan over the eligible pages. A page's score is its share of the best possible BM25."""
+    rarity: dict[str, float] = {}
+    nowhere: list[str] = []
+    for word in dict.fromkeys(content_words(normalize_query_terms(clean_query))):
+        cur.execute("SELECT count(*) FROM material_fts WHERE material_fts MATCH ?;", (_term(word),))
+        found = int(cur.fetchone()[0])
+        # The same formula and floor as bm25() of FTS5.
+        rarity[word] = max(1e-6, math.log((indexed - found + 0.5) / (found + 0.5)))
+        if not found:
+            cur.execute("SELECT 1 FROM material_fts WHERE material_fts MATCH ? LIMIT 1;", (_any_form(word),))
+            if cur.fetchone() is None:
+                nowhere.append(word)
+    expression = build_expression(clean_query, extra_names)
+    where, params = _page_filter(allowed_shas, dead_shas)
+    cur.execute(
+        "SELECT rowid, sha256, page_no, bm25(material_fts) FROM material_fts "
+        f"WHERE {where} ORDER BY rank, sha256, page_no LIMIT ?;",
+        (expression, *params, SCAN_PAGE_CAP + 1),
+    )
+    rows = cur.fetchall()
+    best = _BM25_CEILING * sum(rarity.values())
+    return _WordRanking(
+        [
+            _PageCandidate(str(sha), int(page), -float(score) / best, int(rowid), expression)
+            for rowid, sha, page, score in rows[:SCAN_PAGE_CAP]
+        ],
+        len(rows) > SCAN_PAGE_CAP, rarity, nowhere,
     )
 
-    ranked: list[_PageCandidate] = []
-    seen: set[tuple[str, int]] = set()
-    for tier, expression in build_tiered_queries(clean_query, extra_names):
-        cur.execute(rank_sql, (expression, *filter_params, SCAN_PAGE_CAP + 1))
-        for rowid, sha, page, score in cur.fetchall():
-            candidate = _PageCandidate(
-                str(sha), int(page), float(score), int(rowid), expression,
-                whole=tier != "disjunction",
-            )
-            if candidate.key in seen:
-                continue
-            if len(ranked) == SCAN_PAGE_CAP:
-                return ranked, True
-            seen.add(candidate.key)
-            ranked.append(candidate)
-    return ranked, False
 
+def _joined(
+    words: Sequence[_PageCandidate], meaning: Sequence[DensePage], share: float,
+) -> list[_PageCandidate]:
+    """One score per page: *share* of it comes from the meaning, the rest from the words.
 
-def _question_held(
-    cur: sqlite3.Cursor, clean_query: str, pages: Sequence[_PageCandidate], indexed: int
-) -> list[float]:
-    """How much of the question each page holds: the rarity of its words found there, summed.
-
-    Rarity is the inverse document frequency BM25 uses, over all *indexed* pages.
-    It makes pages comparable that two phrasings of one question found: "sampling
-    bias" held whole says more than one word of "verzerrte Stichprobe".
+    By meaning the best page counts 1 and the last of the fetched pages 0: the raw
+    cosine of the model only says how pages compare, never how well one fits.
     """
-    held = [0.0] * len(pages)
-    if not pages:
-        return held
-    rowids = [page.rowid for page in pages if page.rowid is not None]
-    marks = ", ".join("?" for _ in rowids)
-    for word in dict.fromkeys(content_words(normalize_query_terms(clean_query))):
-        term = f'"{sanitize_fts5_term(word)}"'
-        cur.execute("SELECT count(*) FROM material_fts WHERE material_fts MATCH ?;", (term,))
-        found = int(cur.fetchone()[0])
-        rarity = math.log(1 + (indexed - found + 0.5) / (found + 0.5))
+    if not meaning:
+        return list(words)
+    high, low = max(page.score for page in meaning), min(page.score for page in meaning)
+    span = high - low
+    by_key = {page.key: replace(page, score=(1 - share) * page.score) for page in words}
+    for dense in meaning:
+        key = (dense.sha256, dense.page_no)
+        near = share * ((dense.score - low) / span if span else 1.0)
+        page = by_key.get(key) or _PageCandidate(*key, 0.0)
+        by_key[key] = replace(page, score=page.score + near, dense=dense)
+    return list(by_key.values())
+
+
+def _best_phrasing(rankings: Sequence[Sequence[_PageCandidate]]) -> list[_PageCandidate]:
+    """All pages in one order. A page counts with the phrasing that fits it best."""
+    best: dict[tuple[str, int], _PageCandidate] = {}
+    for ranking in rankings:
+        for page in ranking:
+            known = best.get(page.key)
+            if known is None or page.score > known.score:
+                best[page.key] = page
+    return sorted(best.values(), key=lambda page: (-page.score, page.rowid is None, *page.key))
+
+
+def _words_on(
+    cur: sqlite3.Cursor, words: Iterable[str], rowids: Sequence[int],
+) -> dict[int, set[str]]:
+    """Which of the words each page holds, in any form."""
+    held: dict[int, set[str]] = {rowid: set() for rowid in rowids}
+    marks = ", ".join("?" for _ in held)
+    for word in words if held else ():
         cur.execute(
             f"SELECT rowid FROM material_fts WHERE material_fts MATCH ? AND rowid IN ({marks});",
-            (term, *rowids),
+            (_any_form(word), *held),
         )
-        on_page = {int(row[0]) for row in cur.fetchall()}
-        for position, page in enumerate(pages):
-            # A registered other name found whole stands for every word of the question.
-            if page.whole or page.rowid in on_page:
-                held[position] += rarity
+        for (rowid,) in cur.fetchall():
+            held[int(rowid)].add(word)
     return held
-
-
-def _normalized_channel(scores: dict[tuple[str, int], float]) -> dict[tuple[str, int], float]:
-    if not scores:
-        return {}
-    low, high = min(scores.values()), max(scores.values())
-    if high == low:
-        return dict.fromkeys(scores, 1.0)
-    return {key: (score - low) / (high - low) for key, score in scores.items()}
-
-
-def _fused_pages(
-    lexical: list[_PageCandidate], dense: list[DensePage], fusion: Fusion,
-) -> list[_PageCandidate]:
-    """Fuse the channel leads, then keep the remaining distinct lexical pages in order."""
-    lex_rank = {page.key: rank for rank, page in enumerate(lexical[:_FUSION_K], 1)}
-    dense_by_key = {(page.sha256, page.page_no): page for page in dense}
-    dense_rank = {key: rank for rank, key in enumerate(dense_by_key, 1)}
-    lex_by_key = {page.key: page for page in lexical}
-    channel_union = lex_rank.keys() | dense_rank.keys()
-
-    method, parameter = fusion
-    if method == "rrf":
-        scores = {
-            key: (1 / (parameter + lex_rank[key]) if key in lex_rank else 0)
-            + (1 / (parameter + dense_rank[key]) if key in dense_rank else 0)
-            for key in channel_union
-        }
-    else:
-        lexical_score = _normalized_channel({key: -lex_by_key[key].score for key in lex_rank})
-        dense_score = _normalized_channel({key: page.score for key, page in dense_by_key.items()})
-        scores = {key: parameter * dense_score.get(key, 0) + (1 - parameter) * lexical_score.get(key, 0)
-                  for key in channel_union}
-    ordered = sorted(channel_union, key=lambda key: (-scores[key], lex_rank.get(key, 10**9), *key))
-    top = [
-        replace(lex_by_key[key], score=scores[key], dense=dense_by_key.get(key))
-        if key in lex_by_key else _PageCandidate(*key, scores[key], dense=dense_by_key[key])
-        for key in ordered
-    ]
-    return top + [page for page in lexical if page.key not in channel_union]
 
 
 def _dense_candidates(
     repo_root: Path, query: str, allowed: set[str], dead: set[str],
     lexical_docs: Mapping[str, DocRecord],
     batch: SearchBatch | None = None,
+    together: Sequence[str] = (),
 ) -> tuple[SemanticStatus, list[DensePage], str | None, dict[str, object]]:
     if batch is None:
         status, index = open_semantic_index(repo_root)
@@ -2628,9 +2575,11 @@ def _dense_candidates(
                 import numpy as np
 
                 try:
-                    if batch is not None and batch.queries and not batch.vector_batch_attempted:
+                    queries = list(dict.fromkeys(
+                        [query, *together, *(batch.queries if batch is not None else ())]
+                    ))
+                    if batch is not None and len(queries) > 1 and not batch.vector_batch_attempted:
                         batch.vector_batch_attempted = True
-                        queries = list(dict.fromkeys([query, *batch.queries]))
                         try:
                             vectors = embed_batch(
                                 query_embedder(model_dir()),
@@ -2659,7 +2608,7 @@ def _dense_candidates(
                 elif GenerationStat.read(index.path) != index.generation_stat:
                     return "stale", [], None, {}
                 else:
-                    candidates = index.dense_pages(allowed, dead, encoded[0], k=_FUSION_K)
+                    candidates = index.dense_pages(allowed, dead, encoded[0], k=_MEANING_PAGES)
         dense, documents_rejected = verify_dense_pages(get_text_cache_dir(repo_root), candidates, index.docs)
         scoped_docs = eligible & lexical_docs.keys()
         embedded_pages = index.embedded_pages()
@@ -2689,11 +2638,48 @@ def _dense_candidates(
         return "stale", [], None, {"fallback_reason": fallback_reason} if fallback_reason else {}
 
 
+@dataclass(frozen=True)
+class _Phrasing:
+    """One way the question is put: as typed, or in the other language."""
+
+    text: str
+    #: Other registered names of the concept the text names.
+    names: list[str]
+    meaning: list[DensePage]
+
+
+@dataclass(frozen=True)
+class WordsHeld:
+    """What the answer can say about the words of the question."""
+
+    #: Words that stand on no page of the library.
+    nowhere: list[str] = field(default_factory=list)
+    #: The phrasing the shown pages hold best: its words on the best of them, and the others.
+    held: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    #: How much of the question that is, weighed by the rarity of the words.
+    share: float = 1.0
+
+
+@dataclass(frozen=True)
+class _Found:
+    has_more: bool = False
+    scan_truncated: bool = False
+    hits: list[dict[str, object]] = field(default_factory=list)
+    grouping_digest: str = ""
+    #: Exact only for a complete scan by words. Meaning finds a distance, not a match.
+    total_hits: int | None = 0
+    #: Per hit the next best pages of the same section, best first.
+    others: list[list[int]] = field(default_factory=list)
+    #: So many hits at the front come from the learner's own slides.
+    own_count: int = 0
+    words: WordsHeld = field(default_factory=WordsHeld)
+
+
 def _query_hits(
     reader: IndexReader,
     repo_root: Path,
-    clean_query: str,
-    extra_names: Sequence[str],
+    phrasings: Sequence[_Phrasing],
     limit: int,
     offset: int,
     unit_id: str | None,
@@ -2707,34 +2693,22 @@ def _query_hits(
     observations: LiveMaterialObservations,
     outlines: dict[str, OutlineRecord],
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"],
-    dense: list[DensePage],
-    fusion: Fusion,
+    meaning_share: float,
+    own_shas: Collection[str] = (),
     bibliography: Mapping[str, BibliographicIdentity] | None = None,
     page_guide: list[PageGuide] | None = None,
-    ranked: dict[tuple[str, int], list[int]] | None = None,
-    hygiene: bool = False,
-    hygiene_query: str = "",
-    text_headings: dict[tuple[str, int], bool] | None = None,
-) -> tuple[
-    bool, bool, list[dict[str, object]], str, list[tuple[float, bool]], int | None
-]:
-    """Rank eligible pages, group by outline section, and page over groups.
+) -> _Found:
+    """Rank eligible pages, group them by outline section, and page over the groups.
 
-    One scan of at most ``SCAN_PAGE_CAP`` candidate pages, whatever the
-    window, so groups and their order are identical at every offset. A group
-    is one document's section (or its explicit unsectioned group); it ranks at
-    its best page, and the window is ``groups[offset : offset + limit]``.
+    One scan of at most ``SCAN_PAGE_CAP`` candidate pages per phrasing, whatever the
+    window, so groups and their order are identical at every offset. A group is one
+    document's section, or one page outside every section. It ranks at its best page,
+    and ``record_sections.arrange`` decides which group stands where.
 
-    Returns ``(has_more, scan_truncated, hits, grouping_digest, matches,
-    total_hits)``: ``total_hits`` is the exact matched group count only when the
-    scan was exhaustive under its budget and the result set has a complete
-    matching semantics (lexical); otherwise it is ``None`` with explicit
-    unknown/continuation semantics. The grouping
-    digest is the one part of the continuation state that can only be known
-    after the scan: which sections own which candidate pages. Re-harvesting a
-    document's outline changes that grouping without touching a single FTS row,
-    so a caller paging past offset 0 must be bound to it (the previous page's
-    window would otherwise mean different sections than this page's).
+    The grouping digest is the one part of the continuation state that is known only
+    after the scan: which sections own which candidate pages. Re-harvesting a document's
+    outline changes that without touching a single FTS row, so a caller that continues
+    past offset 0 is bound to it.
     """
     con = reader.connect()
     steps_taken = 0
@@ -2752,49 +2726,50 @@ def _query_hits(
     con.set_progress_handler(_progress_handler, step_interval)
     cur = con.cursor()
 
-    snippet_sql = (
-        "SELECT snippet(material_fts, 0, '[', ']', ' … ', 20) "
-        "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
-    )
-
     def snippet(candidate: _PageCandidate, *, plain: bool = False) -> str:
         if candidate.rowid is None:
             return candidate.dense.snippet if candidate.dense is not None else ""
-        sql = snippet_sql if not plain else (
-            "SELECT snippet(material_fts, 0, '', '', '', 20) "
-            "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
+        marks = "'', '', ''" if plain else "'[', ']', ' … '"
+        cur.execute(
+            f"SELECT snippet(material_fts, 0, {marks}, 20) "
+            "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;",
+            (candidate.fts_expression, candidate.rowid),
         )
-        cur.execute(sql, (candidate.fts_expression, candidate.rowid))
         row = cur.fetchone()
         return str(row[0]) if row and row[0] is not None else ""
 
-    def index_heading(candidate: _PageCandidate) -> bool:
-        # Never reopen the disposable text cache during ordering. Lexical
-        # row IDs belong to this reader, dense-only pages carry verified text.
-        if candidate.rowid is not None:
-            cur.execute("SELECT body FROM material_fts WHERE rowid = ?", (candidate.rowid,))
-            row = cur.fetchone()
-            if row is None:
-                raise GenerationError("index_corrupt", "Missing indexed page body.")
-            body = str(row[0])
-        else:
+    def body(candidate: _PageCandidate) -> str:
+        # Never reopen the disposable text cache during ordering. Row IDs belong to
+        # this reader, pages found by meaning alone carry their verified text.
+        if candidate.rowid is None:
             assert candidate.dense is not None
-            body = candidate.dense.verified_text
-        return is_index_or_catalog_page("", body, "")[0]
+            return candidate.dense.verified_text
+        cur.execute("SELECT body FROM material_fts WHERE rowid = ?", (candidate.rowid,))
+        row = cur.fetchone()
+        if row is None:
+            raise GenerationError("index_corrupt", "Missing indexed page body.")
+        return str(row[0])
 
-    block_terms = content_words(normalize_query_terms(clean_query))
+    block_terms = list(dict.fromkeys(
+        word for phrasing in phrasings
+        for word in content_words(normalize_query_terms(phrasing.text))
+    ))
     try:
-        if retrieval_mode == "semantic":
-            candidates = [_PageCandidate(page.sha256, page.page_no, page.score, dense=page) for page in dense]
-            scan_truncated = False
-        else:
-            candidates, scan_truncated = _rank_lexical_pages(
-                cur, clean_query, extra_names, allowed_shas, dead_shas,
+        by_words: list[_WordRanking] = []
+        rankings: list[list[_PageCandidate]] = []
+        for phrasing in phrasings:
+            if retrieval_mode == "semantic":
+                rankings.append(_joined([], phrasing.meaning, 1.0))
+                continue
+            ranking = _rank_by_words(
+                cur, phrasing.text, phrasing.names, allowed_shas, dead_shas,
+                int(reader.meta["pages_indexed"]),
             )
-            if retrieval_mode == "hybrid":
-                candidates = _fused_pages(candidates, dense, fusion)
-                scan_truncated = scan_truncated or len(candidates) > SCAN_PAGE_CAP
-                candidates = candidates[:SCAN_PAGE_CAP]
+            by_words.append(ranking)
+            rankings.append(_joined(ranking.pages, phrasing.meaning, meaning_share))
+        ranked = _best_phrasing(rankings)
+        candidates = ranked[:SCAN_PAGE_CAP]
+        scan_truncated = len(ranked) > SCAN_PAGE_CAP or any(row.truncated for row in by_words)
 
         groups: dict[tuple[str, int], list[_PageCandidate]] = {}
         located: dict[tuple[str, int], tuple[int | None, str | None]] = {}
@@ -2814,74 +2789,72 @@ def _query_hits(
                 groups[group_key] = []
                 located[group_key] = (index, reason)
             groups[group_key].append(candidate)
-        # What the continuation is bound to: every group the scan produced,
-        # named by the section that owns it (title and page bounds included,
-        # so a re-harvest that keeps the index but moves a heading still
-        # changes the binding) or by its unsectioned reason.
-        grouping_rows: list[list[object]] = []
-        for (sha, order), (index, reason) in located.items():
-            if index is None:
-                grouping_rows.append([sha, "unsectioned", reason or "", -order])
-            else:
-                section = outlines[sha].sections[index]
-                grouping_rows.append([sha, "section", section.title,
-                                      section.start_page, section.end_page])
-        grouping_digest = _observations_digest(
-            {"groups": sorted(grouping_rows, key=lambda row: json.dumps(row, sort_keys=True))}
-        )
 
-        ordered_keys = list(groups)
-        if hygiene and ordered_keys:
-            # Shared upstream hygiene (II-2A): reorder whole groups before
-            # any window slice so paging stays stable and no bounded window
-            # underfills after suppressing index/TOC/catalog pages.
-            index_headings = {}
-            meta_by_id: dict[int, tuple[str, int]] = {}
-            metadata: list[dict[str, object]] = []
-            for group_key in ordered_keys:
-                members = groups[group_key]
-                best = members[0]
-                sha, page_no = best.key
-                material_rel = live_paths[sha]
-                index, reason = located[group_key]
-                section_title = (
-                    outlines[sha].sections[index].title
-                    if index is not None else (reason or "")
-                )
-                row: dict[str, object] = {
-                    "sha256": sha,
-                    "page": page_no,
-                    "material": material_rel,
-                    "section": {"title": section_title},
-                    "snippet": "",
-                }
-                index_headings[best.key] = index_heading(best)
-                meta_by_id[id(row)] = group_key
-                metadata.append(row)
-            reordered = apply_hygiene(
-                repo_root, hygiene_query or clean_query, metadata,
-                limit=None, cap=2, index_headings=index_headings,
+        def place(group_key: tuple[str, int]) -> FoundPlace[tuple[str, int]]:
+            sha = group_key[0]
+            index, _ = located[group_key]
+            best = groups[group_key][0]
+            return FoundPlace(
+                key=group_key, document=sha, material=live_paths[sha],
+                title=outlines[sha].sections[index].title if index is not None else "",
+                body=lru_cache(maxsize=1)(lambda: body(best)),
             )
-            ordered_keys = [
-                meta_by_id[id(row)] for row in reordered if id(row) in meta_by_id
-            ]
-        # The guard binds the actual sequence being paginated, including
-        # lexical-only hygiene, representative pages and member order.
+
+        lead: list[FoundPlace[tuple[str, int]]] = []
+        if own_shas and by_words:
+            # The learner's own slides come first where they hold the whole question, in
+            # one of its phrasings or under another registered name.
+            mine = [key for key in groups if key[0] in own_shas and groups[key][0].rowid is not None]
+            rowids = [cast(int, groups[key][0].rowid) for key in mine]
+            whole: set[int] = set()
+            for phrasing, ranking in zip(phrasings, by_words, strict=True):
+                held = _words_on(cur, [*ranking.rarity, *phrasing.names], rowids)
+                whole.update(
+                    rowid for rowid, words in held.items()
+                    if words >= ranking.rarity.keys() or words.intersection(phrasing.names)
+                )
+            for key, rowid in zip(mine, rowids, strict=True):
+                found = place(key)
+                if rowid in whole and not is_index_or_catalog_page(
+                    found.material, found.body(), found.title
+                )[0]:
+                    lead.append(found)
+                if len(lead) == _OWN_PLACES:
+                    break
+        in_front = {found.key for found in lead}
+        # What the continuation is bound to: every group the scan produced, in its order,
+        # named by the section that owns it (title and page bounds included, so a
+        # re-harvest that keeps the index but moves a heading still changes the binding)
+        # or by its unsectioned reason. The order rule adds nothing of its own to it.
         grouping_digest = _observations_digest({
-            "groups": grouping_digest,
-            "ordered_members": [
-                [member.key for member in groups[key]] for key in ordered_keys
+            "groups": [
+                [
+                    sha,
+                    [located[sha, order][1] or "", -order] if located[sha, order][0] is None else [
+                        outlines[sha].sections[order].title,
+                        outlines[sha].sections[order].start_page,
+                        outlines[sha].sections[order].end_page,
+                    ],
+                    [member.page_no for member in members],
+                ]
+                for (sha, order), members in groups.items()
             ],
+            "own": sorted(in_front),
         })
-        has_more = len(ordered_keys) > (offset + limit)
+        window = list(islice(
+            arrange(
+                (place(key) for key in groups if key not in in_front), lead=lead,
+                asks_for_list=any(asks_for_a_list(phrasing.text) for phrasing in phrasings),
+            ),
+            offset, offset + limit + 1,
+        ))
+        shown = window[:limit]
+
         hits: list[dict[str, object]] = []
-        for rank_idx, group_key in enumerate(
-            ordered_keys[offset : offset + limit], start=offset + 1
-        ):
+        for rank, group_key in enumerate(shown, start=offset + 1):
             members = groups[group_key]
             best = members[0]
             sha, page_no = best.key
-            snippet_text = snippet(best, plain=page_guide is not None)
             material_rel = live_paths[sha]
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
@@ -2892,11 +2865,11 @@ def _query_hits(
                 identity = bibliography.get(material_rel) or bibliography.get(
                     _canonical_material_key(repo_root, material_rel)
                 )
-            hit = SearchHit(
-                rank=rank_idx,
+            hits.append(SearchHit(
+                rank=rank,
                 sha256=sha,
                 page=page_no,
-                snippet=snippet_text,
+                snippet=snippet(best, plain=page_guide is not None),
                 score=round(best.score, 4),
                 material=material_rel,
                 title=(
@@ -2927,12 +2900,7 @@ def _query_hits(
                 blocks=hit_blocks(reader.page_blocks(sha, page_no), block_terms),
                 channels=best.channels,
                 machine_read=page_no in reader.machine_read.get(sha, ()),
-            )
-            hits.append(hit.to_dict())
-            if text_headings is not None and best.key not in text_headings:
-                text_headings[best.key] = index_heading(best)
-            if ranked is not None:
-                ranked[sha, page_no] = [row.page_no for row in members[1:4]]
+            ).to_dict())
             if page_guide is not None:
                 # The public matched-page list is sorted by page number. Only the
                 # group members here still preserve the original retrieval rank.
@@ -2946,18 +2914,22 @@ def _query_hits(
                     for other in members[1:4]
                 ]
                 page_guide.append(PageGuide(
-                    rank=rank_idx, alternatives=alternatives,
+                    rank=rank, alternatives=alternatives,
                     omitted=len(members) - 1 - len(alternatives),
                 ))
-        leads = [groups[key][0] for key in ordered_keys[offset : offset + limit]]
-        held = _question_held(cur, clean_query, leads, int(reader.meta["pages_indexed"]))
-        matches = [(amount, lead.whole) for amount, lead in zip(held, leads, strict=True)]
-        total_hits = (
-            len(ordered_keys)
-            if not scan_truncated and retrieval_mode == "lexical"
-            else None
+        return _Found(
+            has_more=len(window) > limit,
+            scan_truncated=scan_truncated,
+            hits=hits,
+            grouping_digest=grouping_digest,
+            total_hits=(
+                len(groups) if not scan_truncated and not any(row.meaning for row in phrasings)
+                and retrieval_mode != "semantic" else None
+            ),
+            others=[[member.page_no for member in groups[key][1:4]] for key in shown],
+            own_count=sum(key in in_front for key in shown),
+            words=_held_by_shown(cur, by_words, [groups[key][0] for key in shown]),
         )
-        return has_more, scan_truncated, hits, grouping_digest, matches, total_hits
     except sqlite3.DatabaseError as exc:
         if budget_exceeded:
             raise WriteRefused(
@@ -2969,6 +2941,25 @@ def _query_hits(
         raise GenerationError(
             "index_corrupt", f"Database error during search query: {exc}"
         ) from exc
+
+
+def _held_by_shown(
+    cur: sqlite3.Cursor, by_words: Sequence[_WordRanking], shown: Sequence[_PageCandidate],
+) -> WordsHeld:
+    """How much of the question the shown pages hold, in the phrasing they hold best."""
+    rowids = [page.rowid for page in shown if page.rowid is not None]
+    nowhere = [word for ranking in by_words for word in ranking.nowhere]
+    best = WordsHeld(nowhere, [], list(by_words[0].rarity) if by_words else [], 0.0)
+    for ranking in by_words:
+        total = sum(ranking.rarity.values())
+        for words in _words_on(cur, ranking.rarity, rowids).values():
+            share = sum(ranking.rarity[word] for word in words) / total
+            if share > best.share:
+                held = [word for word in ranking.rarity if word in words]
+                best = WordsHeld(
+                    nowhere, held, [word for word in ranking.rarity if word not in words], share,
+                )
+    return best
 
 
 @dataclass(frozen=True)
@@ -3090,7 +3081,6 @@ class SearchBatch:
     paths: set[str] | None = None
     observations: LiveMaterialObservations | None = None
     outlines: dict[str, OutlineRecord] = field(default_factory=dict)
-    alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
 
     def close(self) -> None:
         if self.reader is not None:
@@ -3116,15 +3106,19 @@ def execute_search(
     expected_observations_arg: str | None = None,
     pages_only: bool = False,
     *,
+    also: str | None = None,
+    own_paths: Collection[str] = (),
     mode: RetrievalMode | None = None,
-    fusion: Fusion | None = None,
+    meaning_share: float = MEANING_SHARE,
     page_guide: bool = False,
     batch: SearchBatch | None = None,
-    hygiene: bool = False,
     prepared_context: PreparedSearchContext | None = None,
-    text_headings: dict[tuple[str, int], bool] | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
+
+    ``also`` is the same question in the other language. Both are searched and every page
+    counts with the phrasing that fits it best. Pages of ``own_paths`` (the slides of the
+    open lecture) stand in front where they hold the whole question, at most three.
 
     ``source_id`` and ``material`` narrow the candidate SHA set exactly as
     ``unit_id``/``module_id`` do — inside the FTS query, before ranking. A
@@ -3138,9 +3132,11 @@ def execute_search(
     scope, or the grouping outlines moved in between.
     """
     clean_query = _validate_search_request(query, limit, offset)
+    questions = list(dict.fromkeys(
+        [clean_query, *([_validate_search_request(also, limit, offset)] if also else [])]
+    ))
     requested_mode = mode or DEFAULT_RETRIEVAL_MODE
     semantic: dict[str, object] = {"requested_mode": requested_mode}
-    fusion = FUSION if fusion is None else fusion
     expected_observations = None
     if offset or (pages_only and expected_observations_arg is not None):
         raw_expected = expected_observations_arg
@@ -3203,7 +3199,8 @@ def execute_search(
         expansion_concepts = prepared.concepts
     elif loaded_repo is not None:
         expansion_concepts = loaded_repo.concepts
-    names, expanded_concepts = expand_query_names(clean_query, expansion_concepts)
+    named = [expand_query_names(question, expansion_concepts) for question in questions]
+    names, expanded_concepts = named[0]
     expansion: dict[str, object] | None = (
         {"concepts": expanded_concepts, "names": names} if expanded_concepts else None
     )
@@ -3255,25 +3252,30 @@ def execute_search(
 
         retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = requested_mode
         semantic_status: SemanticStatus | Literal["not-requested"] = "not-requested"
-        dense: list[DensePage] = []
+        dense: list[list[DensePage]] = [[] for _ in questions]
         semantic_identity = None
         if requested_mode != "lexical":
-            semantic_status, dense, semantic_identity, detail = _dense_candidates(
-                repo_root, clean_query, set(reader.docs) if allowed_shas is None else allowed_shas,
-                effective_dead, reader.docs, batch=batch,
-            )
-            semantic.update(detail)
-            if semantic_status != "current" or "fallback_reason" in detail:
-                retrieval_mode = "lexical-fallback"
+            for number, question in enumerate(questions):
+                semantic_status, dense[number], semantic_identity, detail = _dense_candidates(
+                    repo_root, question, set(reader.docs) if allowed_shas is None else allowed_shas,
+                    effective_dead, reader.docs, batch=batch, together=questions,
+                )
+                semantic.update(detail)
+                if semantic_status != "current" or "fallback_reason" in detail:
+                    # Half an answer by meaning would favour one phrasing over the other.
+                    retrieval_mode = "lexical-fallback"
+                    dense = [[] for _ in questions]
+                    break
 
         scope_preferences = scope.preferred_paths() if scope is not None else {}
         observations: dict[str, object] = {
             "requested_mode": requested_mode,
             "retrieval_mode": retrieval_mode,
-            "fusion": fusion if requested_mode == "hybrid" else None,
+            "meaning_share": meaning_share if requested_mode == "hybrid" else None,
             "semantic_identity": semantic_identity,
             "fingerprint": reader.meta["fingerprint"],
-            "query": clean_query,
+            "queries": questions,
+            "own": sorted(own_paths),
             "unit": unit_id or "",
             "module": module_id or "",
             "source": (scope.source_id if scope is not None else "") or "",
@@ -3293,7 +3295,7 @@ def execute_search(
             # registry edit between pages would re-rank rows without any
             # material moving; the route map changes the ``material`` label a
             # hit reports. Both belong to what the caller observed.
-            "expansion": [list(names), list(expanded_concepts)],
+            "expansion": [[list(also_known), list(ids)] for also_known, ids in named],
             "routes": sorted(live.route_sha_to_path.items()),
             # A registry edit rewrites the label a hit reports without moving
             # a byte, exactly as a route rename does; a page continued past
@@ -3314,8 +3316,8 @@ def execute_search(
                 # Float32 padding can change the last bits between batch and
                 # single inference. Pin the ordered chunks and the actual
                 # fused order below, never the transient raw cosine.
-                (page.sha256, page.page_no, page.char_start, page.char_end)
-                for page in dense
+                [(page.sha256, page.page_no, page.char_start, page.char_end) for page in pages]
+                for pages in dense
             ]
 
         if batch is not None and batch.freshness is not None:
@@ -3341,26 +3343,16 @@ def execute_search(
 
         guide: list[PageGuide] = []
         if allowed_shas is not None and not allowed_shas:
-            has_more = False
-            scan_truncated = False
-            hits: list[dict[str, object]] = []
-            matches: list[tuple[float, bool]] = []
-            total_hits: int | None = 0
-            grouping_digest = _observations_digest({"groups": []})
+            found = _Found(grouping_digest=_observations_digest({"groups": []}))
         else:
             try:
-                (
-                    has_more,
-                    scan_truncated,
-                    hits,
-                    grouping_digest,
-                    matches,
-                    total_hits,
-                ) = _query_hits(
+                found = _query_hits(
                     reader=reader,
                     repo_root=repo_root,
-                    clean_query=clean_query,
-                    extra_names=names[1:],
+                    phrasings=[
+                        _Phrasing(question, also_known[1:], pages)
+                        for question, (also_known, _), pages in zip(questions, named, dense, strict=True)
+                    ],
                     limit=limit,
                     offset=offset,
                     unit_id=unit_id,
@@ -3370,15 +3362,13 @@ def execute_search(
                     allowed_shas=allowed_shas,
                     vm_step_budget=vm_step_budget,
                     live_paths=preferred_paths or {},
-                    observations=live.observations, outlines=batch.outlines if batch is not None else {},
+                    observations=live.observations,
+                    outlines=batch.outlines if batch is not None else {},
                     retrieval_mode=retrieval_mode,
-                    dense=dense,
-                    fusion=fusion,
+                    meaning_share=meaning_share,
+                    own_shas={sha for sha, path in live.live_paths.items() if path in own_paths},
                     bibliography=bibliography,
                     page_guide=guide if page_guide else None,
-                    ranked=batch.alternatives if batch is not None else None,
-                    hygiene=hygiene,
-                    hygiene_query=clean_query, text_headings=text_headings,
                 )
             except GenerationError as err:
                 if expected_observations is not None:
@@ -3395,54 +3385,61 @@ def execute_search(
                     ),
                 )
 
-        observations["grouping"] = grouping_digest
+        observations["grouping"] = found.grouping_digest
         if preferred_paths:
             observations["locations"] = sorted(preferred_paths.items())
         if pages_only:
             observations["intent"] = "material.search/pages-only/v1"
         observed_digest = _observations_digest(observations)
-        if expected_observations is not None and expected_observations != observed_digest:
+        # The readable reply prints the first 16 characters only.
+        known = (observed_digest, observed_digest.removeprefix("sha256:")[:16])
+        if expected_observations is not None and expected_observations not in known:
             raise ObservationsChanged(
-                "material, filters or section grouping observed by this query "
-                "changed between pages; re-run from offset 0")
+                "material, filters or sections changed since that answer; "
+                "search again without --offset")
         completeness = build_completeness(
             status="ok",
             offset=offset,
             limit=limit,
-            returned=len(hits),
-            has_more=has_more,
-            scan_truncated=scan_truncated,
-            total_hits=total_hits,
-            total_hits_known=total_hits is not None,
+            returned=len(found.hits),
+            has_more=found.has_more,
+            scan_truncated=found.scan_truncated,
+            total_hits=found.total_hits,
+            total_hits_known=found.total_hits is not None,
             coverage=coverage,
             continuation_supported=True,
-            exhaustive=retrieval_mode == "lexical" and not scan_truncated,
+            exhaustive=found.total_hits is not None,
         )
         if batch is None and not live.observations.validate():
             raise ObservationsChanged("Material observations changed while searching.")
         return SearchResult(
             status="ok",
             query=clean_query,
-            has_more=has_more,
-            hits=hits,
-            matches=matches,
+            has_more=found.has_more,
+            hits=found.hits,
+            others=found.others,
+            own_count=found.own_count,
+            words=found.words,
+            documents_searched=(
+                None if allowed_shas is None else len(set(allowed_shas) - set(effective_dead))
+            ),
             fingerprint=reader.meta["fingerprint"],
             freshness=freshness,
             coverage=coverage,
             expansion=expansion,
-            scan_truncated=scan_truncated,
+            scan_truncated=found.scan_truncated,
             scope=scope_block,
             observations_sha256=observed_digest,
             completeness=completeness,
-            total_hits=total_hits,
-            total_hits_known=total_hits is not None,
+            total_hits=found.total_hits,
+            total_hits_known=found.total_hits is not None,
             retrieval_mode=retrieval_mode,
             semantic_index_status=semantic_status,
             semantic=semantic if requested_mode != "lexical" else None,
             page_guide=guide,
             source_owners={
                 path: [source_id for source_id, _ in source_claims[path]]
-                for path in {str(hit["material"]) for hit in hits}
+                for path in {str(hit["material"]) for hit in found.hits}
                 if path in source_claims
             },
             # Over the documents this answer searched, not the whole index.

@@ -196,7 +196,10 @@ def test_build_parses_layout_and_hits_carry_heuristic_blocks(world: Path):
     payload = _validated(execute_search(world, "Table 5 improvement failure", limit=3))
     top = payload["hits"][0]
     assert (top["sha256"], top["page"]) == (mle, 11)
-    assert top["blocks"] == [{"block_id": "p11-b01", "kind": "table", "label": "Table 5"}]
+    assert top["blocks"] == [
+        {"block_id": "p11-b01", "kind": "table", "label": "Table 5"},
+        {"block_id": "p11-b02", "kind": "table", "label": "Table 6"},
+    ]
     assert top["block_attribution"] == "layout-heuristic"
     coverage = payload["structure_coverage"]
     assert coverage["fallback_pages"] == 0 and coverage["structured_pages"] > 0

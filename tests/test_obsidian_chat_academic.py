@@ -178,7 +178,7 @@ def test_brief_renders_maximal_scope_under_long_install_path() -> None:
             "note-read", "material-span", "research-context", "research-inspect", "capabilities",
         ):
             assert cmd in rendered
-        assert "--mode hybrid" in rendered
+        assert "--mode" not in rendered  # words and meaning together are the default
         assert "`capabilities --compact`" in rendered
         assert "he types /status" in rendered
         assert "Plan changes go to Review in the app." in rendered

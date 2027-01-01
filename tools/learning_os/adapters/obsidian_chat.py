@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -892,16 +892,23 @@ def look_up(
     if question is not None and scope is not None and not scope.ambiguities and not scope.workspace_id:
         from learning_os.app.lock import operator_lock
         from learning_os.derive.search.signposts import discover
-        from learning_os.derive.search.two_languages import merged
+        from learning_os.store.materials.search_index import (
+            GenerationError,
+            memory_documents,
+            open_index,
+        )
 
         with operator_lock(root, shared=True):
             current = load_repo(root)
-            _, _, info, _ = merged(root, current, question, unit_id=scope.unit_id, module_id=scope.module_id)
-            documents, library = info.get("_documents"), info.get("_library")
-            card_rows = (
-                discover(current, documents, question, study=True, cards_only=True, limit=2, library=library)
-                if isinstance(documents, dict) and isinstance(library, dict) else []
-            )
+            card_rows: list[str] = []
+            with suppress(GenerationError), closing(open_index(root)) as reader:
+                observed = memory_documents(
+                    root, current, reader, scope.unit_id, scope.module_id, None, None,
+                )
+                card_rows = discover(
+                    current, observed.documents, question, study=True, cards_only=True,
+                    limit=2, library=observed.library,
+                )
         extra = "\n".join(card_rows) or "No current matching cards in scope."
         text += "\nUnreviewed private card hints only. Verify against the PDF.\n" + extra
     raw_lec = view.get("lecture_id")
@@ -1970,13 +1977,13 @@ def _semantic_status(root: Path) -> str:
                    and all((folder / name).is_file() for name in (MODEL_NAME, TOKENIZER_NAME)))
     runtime_ready = all(importlib.util.find_spec(name) is not None for name in ("onnxruntime", "tokenizers"))
     if state == "current" and model_ready and runtime_ready:
-        return "current: `--mode hybrid` is available"
+        return "current: searches go by words and by meaning"
     missing = [label for label, ready in (
         (f"index {state}", state == "current"),
         ("model missing", model_ready),
         ("runtime not installed", runtime_ready),
     ) if not ready]
-    return f"{state}: `--mode hybrid` falls back to lexical ({', '.join(missing)})"
+    return f"{state}: searches go by words only ({', '.join(missing)})"
 
 
 def _pending_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:
