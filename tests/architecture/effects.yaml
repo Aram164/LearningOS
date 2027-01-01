@@ -77,6 +77,12 @@
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
+"tools/learning_os/adapters/obsidian_chat_provider.py":
+  effect: operational
+  destinations: ["../reading-memory/**"]
+  reason: "Creates the private reading-memory folder, owner-only, before a confined chat is allowed to save a page card inside it."
+  witness: external
+
 "tools/learning_os/adapters/obsidian_chat_provider_claude.py":
   effect: operational
   destinations: ["~/.local/state/learningos/chat-runtimes/claude/**", "<TMPDIR>/**"]
@@ -197,6 +203,12 @@
   reason: "Publishes source-bound digest-keyed chapter summaries into knowledge/summaries/ (or a guarded test --cache-dir) only via --promote."
   contract: "system/contracts/tree-contract.yaml#knowledge/summaries (tools/material_summarize.py --promote)"
   witness: runtime
+
+"tools/refresh_materials.py":
+  effect: cache
+  destinations: ["generated/material-search/**", "generated/.text-cache/**", "<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "The one materials refresh: keeps its stamp and private log under generated/material-search/, refreshes the page-text cache and starts the inventory, outline and index builders, which write through their own declared owners."
+  witness: static-only
 
 "tools/material_text.py":
   effect: cache

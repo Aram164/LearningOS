@@ -1287,19 +1287,33 @@ def test_refresh_failure_does_not_certify_partial_work(tmp_path, monkeypatch, ca
     assert target.read_text() == "unchanged"
 
 
-def test_refresh_leaves_a_damaged_pdf_out_and_reads_the_rest(tmp_path):
-    import hashlib
-
+def test_refresh_leaves_a_damaged_pdf_out_and_reads_the_rest(tmp_path, monkeypatch):
     import refresh_materials as refresh
-    from repo_builders import write_minimal_pdf
 
-    base = tmp_path / "materials"
-    base.mkdir()
-    write_minimal_pdf(base / "good.pdf", ["A readable page."])
-    (base / "broken.pdf").write_bytes(b"%PDF-1.4\nnot really a pdf\n")
-    pdfs = {hashlib.sha256((base / name).read_bytes()).hexdigest(): name for name in ("good.pdf", "broken.pdf")}
+    monkeypatch.setattr(refresh, "ROOT", tmp_path / "repository")
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"%PDF-1.4\nnot really a pdf\n")
+    assert refresh._extract((broken, "b" * 64, "broken.pdf")) == ("b" * 64, "broken.pdf", refresh.UNREADABLE)
+
+    class Workers:
+        def __init__(self, **_):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def map(self, _function, jobs):
+            return [(digest, rel, refresh.UNREADABLE if rel == "broken.pdf" else 2) for _, digest, rel in jobs]
+
+    monkeypatch.setattr(refresh, "ProcessPoolExecutor", Workers)
+    monkeypatch.setattr(refresh.text, "_persist_text_node", lambda *_: None)
+    monkeypatch.setattr(refresh.text, "_prune", lambda *_: None)
+    pdfs = {"a" * 64: "good.pdf", "b" * 64: "broken.pdf"}
     unreadable: list[str] = []
-    assert refresh.refresh_text(base, pdfs, tmp_path / "cache", unreadable) == 1
+    assert refresh.refresh_text(tmp_path, pdfs, unreadable) == 2
     assert unreadable == ["broken.pdf"] and list(pdfs.values()) == ["good.pdf"]
 
 

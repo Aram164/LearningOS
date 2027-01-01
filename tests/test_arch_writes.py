@@ -392,6 +392,7 @@ _PINNED_PLACEHOLDER_OWNERS = {
         "tools/learning_os/adapters/obsidian_chat_gemini_read.py",
         "tools/learning_os/adapters/research_confinement.py",
         "tools/learning_os/adapters/research_executor.py",
+        "tools/refresh_materials.py",
     }),
     # Phase A closed the Bar 4 v2 NF-5 exception. Keep the token reserved.
     "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset(),
@@ -3956,6 +3957,9 @@ class _ModuleWriteSites:
             ("tools/learning_os/adapters/research_executor.py", "ResearchExecutor.execute", "argv"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/agent_admission.py", "_run_pytest", "command"):
+                _DELEGATED_LAUNCHER_TOKEN,
+            # The refresh starts the repository's own builders, named by the caller.
+            ("tools/refresh_materials.py", "_run", "[sys.executable, '-B', str(ROOT / 'tools' / script), *args]"):
                 _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))

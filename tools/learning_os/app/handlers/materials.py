@@ -119,6 +119,7 @@ from learning_os.store.materials.retrieval_state import (
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     resolve_doc_prefix,
+    save_page_picture,
     unrefreshed_pdfs,
 )
 from learning_os.store.materials.slices import (
@@ -1316,34 +1317,9 @@ def _page_picture(
             f"{Path(relative).name}, page {page} cannot be drawn here. Give him the link.",
             site="material.span.picture-unavailable", exit_code=3)
     _snapshot(ctx.root, snapshot)
-    import tempfile
-    import time
-
     if os.environ.get("LOS_PICTURE_FORMAT") != "data-uri":
-        directory = ctx.root.resolve() / "generated" / "material-search" / "pictures"
         try:
-            if directory.resolve() != directory:
-                raise OSError("the picture directory is redirected")
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if directory.stat().st_mode & 0o077:
-                raise OSError("the picture directory is not private")
-            # Sweep only our own names. Never follow a redirected entry.
-            cutoff = time.time() - 24 * 3600
-            for old in directory.iterdir():
-                if re.fullmatch(r"[a-f0-9]{64}-[0-9]+\.jpg", old.name) and not old.is_symlink():
-                    try:
-                        if old.is_file() and old.stat().st_mtime < cutoff:
-                            old.unlink(missing_ok=True)
-                    except FileNotFoundError:
-                        pass
-            name = directory / f"{hashlib.sha256(content).hexdigest()}-{page}.jpg"
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as target:
-                try:
-                    target.write(drawn)
-                    target.flush()
-                    os.replace(target.name, name)
-                finally:
-                    Path(target.name).unlink(missing_ok=True)
+            name = save_page_picture(ctx.root, hashlib.sha256(content).hexdigest(), page, drawn)
         except OSError as exc:
             raise WriteRefused("Cannot save the page picture here.", exit_code=3,
                                site="material.span.picture-unavailable") from exc

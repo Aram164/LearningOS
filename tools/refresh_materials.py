@@ -119,8 +119,9 @@ def _outputs(root: Path, digests: set[str]) -> dict:
     return pins
 
 
-def _extract(job: tuple[Path, str, str, Path]) -> tuple[str, str, int]:
-    path, digest, rel, cache = job
+def _extract(job: tuple[Path, str, str]) -> tuple[str, str, int]:
+    path, digest, rel = job
+    cache = lexical.get_text_cache_dir(ROOT)
     import pypdf
 
     logging.disable(logging.WARNING)
@@ -149,7 +150,8 @@ def _valid_entry(cache: Path, digest: str, record: dict | None) -> bool:
     return text._index_valid(cache, digest, record["pages"])
 
 
-def refresh_text(base: Path, pdfs: dict[str, str], cache: Path, unreadable: list[str]) -> int:
+def refresh_text(base: Path, pdfs: dict[str, str], unreadable: list[str]) -> int:
+    cache = lexical.get_text_cache_dir(ROOT)
     jobs = []
     for digest, rel in pdfs.items():
         record = text.cache_index(cache, digest)
@@ -159,7 +161,7 @@ def refresh_text(base: Path, pdfs: dict[str, str], cache: Path, unreadable: list
                 atomic_write_text_exclusive(cache / digest / "index.json", json.dumps(record, indent=2, sort_keys=True) + "\n",
                                             boundary=cache, error_factory=OSError)
             continue
-        jobs.append((base / rel, digest, rel, cache))
+        jobs.append((base / rel, digest, rel))
     pages_read = 0
     if jobs:
         with ProcessPoolExecutor(max_workers=min(len(jobs), 6, os.cpu_count() or 1)) as workers:
@@ -236,10 +238,11 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
         raise ValueError(f"No PDFs available. Inventory retained. {summary}")
     log = scoped_write_target(ROOT, directory / "refresh.log", ("generated/material-search/**",))
     stage = "inventory"
-    with os.fdopen(os.open(log, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "a") as out:
-        if os.fstat(out.fileno()).st_nlink != 1:
+    fd = os.open(log, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as out:
+        if os.fstat(fd).st_nlink != 1:
             raise ValueError("linked diagnostic log")
-        os.fchmod(out.fileno(), 0o600)
+        os.fchmod(fd, 0o600)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             # Child interpreters write warnings directly to fd 2.
             saved_fd = os.dup(2)
@@ -251,7 +254,7 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 stage = "text"
                 original = dict(pdfs)
                 unreadable: list[str] = []
-                pages = refresh_text(base, pdfs, lexical.get_text_cache_dir(ROOT), unreadable)
+                pages = refresh_text(base, pdfs, unreadable)
                 encrypted = sorted(d for d in set(original) - set(pdfs) if original[d] not in unreadable)
                 stage = "outlines"
                 _run("material_outline.py", "--refresh")

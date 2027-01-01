@@ -25,6 +25,7 @@ import os
 import re
 import sqlite3
 import stat
+import time
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -43,8 +44,12 @@ from learning_os.domain.validation import (
     SEARCH_TOP_DIR,
     TEXT_CACHE_TOP_DIR,
 )
-from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_write_target
-from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.contracts.write_scopes import (
+    WriteScopeError,
+    path_segment,
+    scoped_write_target,
+)
+from learning_os.store.fs import atomic_write_bytes_exclusive, iter_non_symlink_files
 from learning_os.store.layout import PathBoundaryError
 from learning_os.store.loading import load_repo
 from learning_os.store.material_observations import LiveMaterialObservations, ProofStrength
@@ -1430,6 +1435,28 @@ def check_index_integrity(
                 pass
 
     return meta["fingerprint"], db_path, meta
+
+
+def save_page_picture(repo_root: Path, digest: str, page: int, drawn: bytes) -> Path:
+    """Keep one drawn page as a private, disposable JPEG and drop the ones older than a day."""
+    directory = get_search_base_dir(repo_root) / "pictures"
+    if directory.resolve() != directory:
+        raise OSError("the picture directory is redirected")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.stat().st_mode & 0o077:
+        raise OSError("the picture directory is not private")
+    # Sweep only our own names. Never follow a redirected entry.
+    cutoff = time.time() - 24 * 3600
+    for old in directory.iterdir():
+        if re.fullmatch(r"[a-f0-9]{64}-[0-9]+\.jpg", old.name) and not old.is_symlink():
+            try:
+                if old.is_file() and old.stat().st_mtime < cutoff:
+                    old.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
+    name = directory / path_segment(f"{digest}-{page}.jpg")
+    atomic_write_bytes_exclusive(name, drawn, boundary=directory, durable=False, mode=0o600, error_factory=OSError)
+    return name
 
 
 def unrefreshed_pdfs(repo_root: Path) -> list[str]:
