@@ -69,7 +69,7 @@ $ $LOS_REPO/.venv/bin/python - <<'PY'
 > print("sha256: " + hashlib.sha256(deck.read_bytes()).hexdigest())
 > PY
 deck: materials/source-demo-lecture/lecture-03.pdf
-sha256: bd0dbb3ba778d397c2afbe6cfb46e6c6697fd884fda3797cb565abffb1f2b30f
+sha256: 034bc0081a01439d664b17dbbdf63771e75d8ebd3ec20c0c3097632091a861be
 ```
 
 ## The scope pass: new teaching versus re-coverage
@@ -142,7 +142,7 @@ $ $H/los-assert-receipt --last --capability source.intake.record
 
 ```scrut
 $ MAT_SHA=$(sha256sum "$(dirname "$LOS_FX")/materials/source-demo-lecture/lecture-03.pdf" | cut -d' ' -f1) && echo "$MAT_SHA"
-bd0dbb3ba778d397c2afbe6cfb46e6c6697fd884fda3797cb565abffb1f2b30f
+034bc0081a01439d664b17dbbdf63771e75d8ebd3ec20c0c3097632091a861be
 ```
 
 ```scrut
