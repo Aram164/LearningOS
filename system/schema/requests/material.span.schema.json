@@ -157,7 +157,7 @@
     },
     "picture": {
       "type": "boolean",
-      "description": "show one page as a picture instead of its text, for a formula, table, figure or scan: FILE:PAGE --picture; the reply is a data URI only and no quotable page",
+      "description": "show one page as a picture instead of its text, for a formula, table, figure or scan: FILE:PAGE --picture; the reply is the path of a private JPEG only (a data URI for an image-aware tool) and no quotable page",
       "x-los-cli": {
         "flags": [
           "--picture"

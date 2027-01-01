@@ -71,7 +71,7 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v1\",\"status\":\"ok\",\"query\":\"search target\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"status\":\"unavailable\",\"reason\":\"index_missing\",\"scope\":null,\"structure_coverage\":null,\"retrieval_mode\":\"lexical\",\"semantic_index_status\":\"not-requested\",\"freshness\":null,\"coverage\":null,\"scan_truncated\":null,\"items\":[]},\"private_research_observations\":{\"store_available\":true,\"store_state\":\"available\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":\"workspace-thesis-mle-medical\",\"items\":[{\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"statement\":\"A9 search target statement.\",\"qualifications\":{\"conditions\":null,\"limitations\":null},\"truncated\":[],\"inspect_required\":false,\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"lifecycle_state\":\"active\",\"canonical_status\":\"unpromoted\",\"material_freshness\":\"current\",\"snippet_locator\":\"physical p. 1\",\"follow_up\":\"research-inspect obs-a35b16308d59e2fa683194c1\"}]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"historical_excluded\":{\"deprecated_notes\":0,\"superseded_notes\":0,\"superseded_claims\":0},\"items\":[]},\"coverage_note\":\"Similarity and neighbours never establish support. Claims use stored checks, not live PDFs. Run follow_up before relying on inspect_required items. Source/unit scope passages, workspace scopes claims and observations, concept seeds the graph.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":2208,\"overflow\":false,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0},\"states\":{\"passages\":\"unavailable\",\"observations\":\"delivered\",\"claims\":\"empty\",\"concepts\":\"empty\"},\"recovery\":{}},\"concept_neighbourhood\":{\"seeds\":[],\"nodes\":[],\"edges\":[],\"paths\":[],\"truncated\":false,\"caps\":{\"max_seeds\":5,\"max_hops\":2,\"max_nodes\":20,\"max_edges\":30},\"use\":\"candidate scoping and reranking only; never evidence of support\"},\"next_commands\":[\"research-inspect obs-a35b16308d59e2fa683194c1\"]}\n",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v1\",\"status\":\"ok\",\"query\":\"search target\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"status\":\"unavailable\",\"reason\":\"index_missing\",\"scope\":null,\"structure_coverage\":null,\"retrieval_mode\":\"lexical\",\"semantic_index_status\":\"not-requested\",\"requested_mode\":\"hybrid\",\"semantic\":{\"requested_mode\":\"hybrid\"},\"freshness\":null,\"coverage\":null,\"scan_truncated\":null,\"items\":[]},\"private_research_observations\":{\"store_available\":true,\"store_state\":\"available\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":\"workspace-thesis-mle-medical\",\"items\":[{\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"statement\":\"A9 search target statement.\",\"qualifications\":{\"conditions\":null,\"limitations\":null},\"truncated\":[],\"inspect_required\":false,\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"lifecycle_state\":\"active\",\"canonical_status\":\"unpromoted\",\"material_freshness\":\"current\",\"snippet_locator\":\"physical p. 1\",\"follow_up\":\"research-inspect obs-a35b16308d59e2fa683194c1\"}]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"historical_excluded\":{\"deprecated_notes\":0,\"superseded_notes\":0,\"superseded_claims\":0},\"items\":[]},\"coverage_note\":\"Similarity and neighbours never establish support. Claims use stored checks, not live PDFs. Run follow_up before relying on inspect_required items. Source/unit scope passages, workspace scopes claims and observations, concept seeds the graph.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":2273,\"overflow\":false,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0},\"states\":{\"passages\":\"unavailable\",\"observations\":\"delivered\",\"claims\":\"empty\",\"concepts\":\"empty\"},\"recovery\":{}},\"concept_neighbourhood\":{\"seeds\":[],\"nodes\":[],\"edges\":[],\"paths\":[],\"truncated\":false,\"caps\":{\"max_seeds\":5,\"max_hops\":2,\"max_nodes\":20,\"max_edges\":30},\"use\":\"candidate scoping and reranking only; never evidence of support\"},\"next_commands\":[\"research-inspect obs-a35b16308d59e2fa683194c1\"]}\n",
       "stdout_json": {
         "budget": {
           "limit_bytes": 6000,
@@ -89,7 +89,7 @@
             "observations": "delivered",
             "passages": "unavailable"
           },
-          "used_bytes": 2208
+          "used_bytes": 2273
         },
         "canonical_notes_and_claims": {
           "historical_excluded": {
@@ -125,9 +125,13 @@
           "freshness": null,
           "items": [],
           "reason": "index_missing",
+          "requested_mode": "hybrid",
           "retrieval_mode": "lexical",
           "scan_truncated": null,
           "scope": null,
+          "semantic": {
+            "requested_mode": "hybrid"
+          },
           "semantic_index_status": "not-requested",
           "status": "unavailable",
           "structure_coverage": null
