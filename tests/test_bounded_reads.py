@@ -1282,3 +1282,29 @@ def test_brief_leaves_a_recorded_option_with_a_sitting_ahead_unmarked(mini_repo)
     brief = run_los(mini_repo, "bootstrap", "--brief")
     assert brief.returncode == 0, brief.stderr
     assert "past_last_sitting" not in json.loads(brief.stdout)["recorded_options"][0]
+
+
+def test_note_search_order_and_limit_do_not_depend_on_the_reply_form(mini_repo, monkeypatch):
+    monkeypatch.delenv("LOS_REPLY", raising=False)
+    template = next(iter(load_repo(mini_repo).notes.values()))
+    head = template.path.read_text().split("\n---\n")[0]
+    ids = [f"note-fit-{n:02d}" for n in range(11)]
+    for note_id in ids:
+        body = "\n## Aside\nOne zebra passes. " + "Unrelated filler words. " * 60
+        if note_id == ids[-1]:
+            body = "\n## Zebra stripes\n" + "Zebra stripes confuse a zebra hunter. " * 4
+        template.path.with_name(f"{note_id}.md").write_text(
+            head.replace(template.id, note_id) + "\n---\n" + body + "\n")
+
+    def search(*extra):
+        response = run_los(mini_repo, "search", "zebra", "--type", "note", "--content", *extra)
+        assert response.returncode == 0, response.stderr
+        return response.stdout
+
+    machine = json.loads(search("--json"))
+    assert [row["id"] for row in machine["items"]][0] == ids[-1]
+    assert machine["total"] == len(ids) and "passage" not in machine["items"][0]
+    readable = search()
+    assert readable.index(ids[-1]) < readable.index(ids[0])
+    assert sum(note_id in readable for note_id in ids) == 8
+    assert sum(note_id in search("--limit", "50") for note_id in ids) == len(ids)

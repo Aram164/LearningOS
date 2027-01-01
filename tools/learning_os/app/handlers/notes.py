@@ -1448,8 +1448,10 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
         def finish(matches) -> Result:
             notices = []
             hint_hits = None
-            if req.get("by_fit"):
-                matches = _by_fit(repo, matches, req["query"])
+            # Same order in both forms; only the readable one shows the fitting part.
+            matches = _by_fit(repo, matches, req["query"])
+            if not req.get("with_passage"):
+                matches = [{k: v for k, v in row.items() if k != "passage"} for row in matches]
             payload = {
                 "schema_version": 1, "snapshot_id": snapshot,
                 "contract": "note-content-search",
@@ -1545,10 +1547,10 @@ _MACHINE_ROWS = 50
 
 def _search_readable(ctx: OpContext, req: dict) -> Result:
     """The same matches as the machine form, as one line each."""
-    limit = _READABLE_ROWS if req["limit"] == _MACHINE_ROWS else req["limit"]
+    limit = _READABLE_ROWS if req.get("limit") is None else req["limit"]
     view: dict[str, object] = {"query": req["query"], "notes_only": bool(req.get("content"))}
     if req.get("content"):
-        found = _content_search(ctx, {**req, "limit": limit, "projection": "full", "by_fit": True})
+        found = _content_search(ctx, {**req, "limit": limit, "projection": "full", "with_passage": True})
         payload = found.payload
         assert isinstance(payload, dict)
         view.update(snapshot_id=payload["snapshot_id"], items=payload["items"], total=payload["total"],
@@ -1576,6 +1578,8 @@ def search(ctx: OpContext, req: dict) -> Result:
         raise WriteRefused(_unknown_record_type(req["type"]))
     if req.get("reply") and not req.get("json"):
         return _search_readable(ctx, req)
+    if req.get("limit") is None:
+        req = {**req, "limit": _MACHINE_ROWS}
     projection = req.get("projection") or "full"
     if projection not in ("full", "agent"):
         raise WriteRefused(

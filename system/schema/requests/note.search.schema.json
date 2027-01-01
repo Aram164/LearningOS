@@ -71,7 +71,7 @@
     },
     "limit": {
       "type": "integer",
-      "description": "matches shown per response; at least 1, at most 100 with --page or --content",
+      "description": "matches shown per response, default 50 (readable text: 8); at least 1, at most 100 with --page or --content",
       "x-los-cli": {
         "flags": [
           "--limit"
@@ -80,7 +80,7 @@
         "action": "store",
         "nargs": null,
         "const": null,
-        "default": 50,
+        "default": null,
         "type": "int",
         "choices": null,
         "metavar": null,
