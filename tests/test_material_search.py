@@ -3118,6 +3118,11 @@ def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch
     def read() -> str:
         return material_span_text(ask("material.span", {"unit_id": place, "reply": "text"}).text_view)
 
+    routed = {"unit_id": "unit-demo-l01", "route_id": "route-b2f1f80014860a929a3af0bc", "extract": True, "pages": "pdf p. 1"}
+
+    def read_route() -> str:
+        return material_span_text(ask("material.span", {**routed, "reply": "text"}).text_view)
+
     def keep(says: str, at: str = place) -> dict:
         return ask("material.page.card", {"page": at, "says": says}).payload
 
@@ -3126,18 +3131,24 @@ def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch
     assert f"material-span {place} --picture" in first
     assert f"page-card {place} --says" in first
     assert first.index("LOOK FIRST") < first.index("sum f(e)")
+    assert "LOOK FIRST. Parts of a formula found no place" in read_route()
+    machine = ask("material.span", routed).payload
+    assert "LOOK FIRST" in machine["next_action"] and machine["spans"][0]["glyph_advisory"]
 
     assert (keep("f(e), e in E")["version"], keep("f(e), e in E")["replayed"]) == (1, True)
     assert keep("f(e), e in F")["version"] == 2
     second = read()
     assert "LOOK FIRST" not in second
     assert second.index("ALREADY LOOKED AT") < second.index("f(e), e in F") < second.index("sum f(e)")
+    assert "text of page 1 is still doubtful (parts of a formula" in second
+    via_route = read_route()
+    assert "LOOK FIRST" not in via_route and "f(e), e in F" in via_route and "still doubtful" in via_route
 
     # A card made for an older reader counts only as long as the page is in doubt.
     monkeypatch.setattr(handler, "CACHE_EXTRACTOR", "page-text-next")
     assert "ALREADY LOOKED AT" in read()
     monkeypatch.setattr(slices, "pdf_page", lambda _reader, _page: PageText("the sum of f(e)"))
-    assert "LOOK" not in read()
+    assert "LOOK" not in read() and "doubtful" not in read() and "LOOK" not in read_route()
 
     for says, at, site in (("x", "p. 1", "bad-form"), (" ", place, "bad-form"),
                            ("x", f"{sha[:12]}:999", "page-missing"), ("x", "ffffffffffff:1", "page-missing")):
