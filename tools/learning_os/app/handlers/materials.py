@@ -67,6 +67,7 @@ from learning_os.store.materials.evidence_verify import (
     pdf_page_picture,
 )
 from learning_os.store.materials.handles import MaterialResolver
+from learning_os.store.materials.pdf_text import CACHE_EXTRACTOR
 from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
     agent_memory_explore_payload,
@@ -1085,6 +1086,20 @@ def _span_result(payload: dict, snapshot: str, *, compact: bool) -> Result:
     return Result(compact_span_payload(answer) if compact else answer)
 
 
+def _page_cards(
+    root: Path, digest: str, pages: list[int], doubtful: list[int],
+) -> dict[int, dict[str, object]]:
+    """What agents read from the pictures of these pages.
+
+    A card made for an older reader no longer counts where the new one reads the page without doubt.
+    """
+    try:
+        found = ReadingStore(root).page_cards(digest, pages)
+    except (ReadingStoreError, OSError):        # a fenced agent may not see the store
+        return {}
+    return {page: card for page, card in found.items() if page in doubtful or card.get("reader") == CACHE_EXTRACTOR}
+
+
 def _material_form_span(
     ctx,
     req,
@@ -1127,8 +1142,10 @@ def _material_form_span(
              "binding": {"resolution": "resolved", "source_id": source_id,
                          "material": relative, "recorded_source_digest": bare,
                          "live_source_digest": bare}}
+    doubts: tuple[tuple[int, tuple[str, ...]], ...] = ()
     try:
         part = pdf_part_from_bytes(relative, content, parsed)
+        doubts = part.doubts
         entry.update(_span_excerpt(
             part, root=root if allow_cached_fallback else None,
             bare_sha256=bare if allow_cached_fallback else None,
@@ -1147,13 +1164,19 @@ def _material_form_span(
         entry["open_url"] = material_open_url(digest, entry["pages"][0])
     from learning_os.store.materials.pdf_text import glyph_advisory
 
+    cards = _page_cards(root, bare, entry.get("pages") or [], [page for page, _ in doubts])
+    doubts = tuple((page, found) for page, found in doubts if page not in cards)
+    doubtful = [page for page, _ in doubts]
     first_page_handle = (
-        f"{bare[:12]}:{entry['pages'][0]}"
+        f"{bare[:12]}:{(doubtful or entry['pages'])[0]}"
         if entry.get("pages") and len(bare) >= 12
         else None
     )
+    reasons = dict.fromkeys(reason for _, found in doubts for reason in found)
+    if len(entry.get("pages") or ()) > 1 and doubtful:
+        reasons = {f"page {', '.join(map(str, doubtful))}: {'; '.join(reasons)}": None}
     glyph_warn = glyph_advisory(
-        str(entry.get("excerpt") or ""), page_handle=first_page_handle,
+        str(entry.get("excerpt") or ""), page_handle=first_page_handle, doubts=tuple(reasons),
     )
     if glyph_warn is not None:
         entry["glyph_advisory"] = glyph_warn
@@ -1181,6 +1204,8 @@ def _material_form_span(
         }
         if glyph_warn is not None:
             text_span["glyph_advisory"] = glyph_warn
+        if cards:
+            text_span["page_cards"] = [cards[page] for page in sorted(cards)]
         view: dict[str, object] = {
             "snapshot_id": snapshot,
             "reply": req.get("reply"),
@@ -1220,6 +1245,10 @@ def _material_form_span(
             else str(glyph_warn.get("reason") or "")
         )
         next_action = f"{next_action} {glyph_note}" if next_action else glyph_note
+    for page in sorted(cards):
+        seen = (f"Page {page} was already looked at: `material-span {bare[:12]}:{page} --text` "
+                "ends with what it really says.")
+        next_action = f"{next_action} {seen}" if next_action else seen
     payload = {
         "contract": "material-span-v1", "unit_id": None, "module_id": None,
         "route_id": None, "source_id": source_id, "material": relative,
@@ -2146,6 +2175,38 @@ def _settle_result(session, settlement, store, *, known_concepts: set[str]) -> R
         "card": (store.served_card(settlement.card, known_concepts)
                  if settlement.card is not None else None),
         "remaining": [entry_view(row) for row in settlement.remaining],
+    })
+
+
+_PAGE_CARD_MAX = 12_000
+
+
+@register("material.page.card", kind="tool", lock="shared", effects=OperationEffects.DERIVED_WRITE)
+def material_page_card(ctx: OpContext, req: dict) -> Result:
+    """Keep what an agent read from the picture of one page, so nobody has to look twice (ADR-035)."""
+    place = re.fullmatch(r"([0-9a-f]{8,64}):([1-9][0-9]{0,4})", req["page"])
+    text = req["says"].strip()
+    if place is None or not 0 < len(text) <= _PAGE_CARD_MAX:
+        raise WriteRefused(
+            "page-card takes HANDLE:PAGE, as the page reply names it, and --says with what the page "
+            f"really says (1 to {_PAGE_CARD_MAX} characters)",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2)
+    page = int(place.group(2))
+    handle, _, _ = MaterialResolver(ctx.root, ctx.repo()).resolve_detail(place.group(1))
+    if handle is None or page > handle.pages_total:
+        raise WriteRefused(
+            f"there is no page {page} under {place.group(1)}; take HANDLE:PAGE from the page reply",
+            site=f"{ctx.operation}.page-missing", prefixed=True, exit_code=3)
+    try:
+        card, replayed = ReadingStore(ctx.root).save_page(
+            handle.digest.removeprefix("sha256:"), page, text, reader=CACHE_EXTRACTOR)
+    except ReadingStoreError as exc:
+        raise WriteRefused(
+            f"the page card was not saved: {exc}",
+            site=f"{ctx.operation}.store-unavailable", prefixed=True, exit_code=2) from exc
+    return Result({
+        "schema_version": 1, "contract": "material-page-card-v1", "file_sha256": f"sha256:{handle.digest.removeprefix('sha256:')}",
+        "page": page, "version": card["version"], "saved_at": card["saved_at"], "replayed": replayed,
     })
 
 

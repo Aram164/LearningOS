@@ -1127,7 +1127,7 @@ def test_text_stale_key_never_adopts_views_the_node_did_not_record(
 
 
 #: Pinned with EXTRACTOR: see the test below before changing either.
-EXTRACTION_FINGERPRINT = "257545b3c40b2c960adde1d58584f93801348e3da3e4af012be595bd83778ad5"
+EXTRACTION_FINGERPRINT = "11ac64ebbbd75fb6c37f1999a7e9d73d8dd2163f212933177cd333b4a641d346"
 
 
 def test_text_extraction_code_is_pinned_to_its_extractor_name():
@@ -1139,9 +1139,12 @@ def test_text_extraction_code_is_pinned_to_its_extractor_name():
 
     mt = _load_material_text()
     source = "".join(inspect.getsource(fn) for fn in (
-        mt._page_text, mt._page_count, mt._extract))
-    fingerprint = hashlib.sha256(source.encode("utf-8")).hexdigest()
-    assert (mt.EXTRACTOR, fingerprint) == ("pdftotext+pypdf", EXTRACTION_FINGERPRINT), (
+        mt._page_text, mt._page_texts, mt._page_count, mt._extract)).encode("utf-8")
+    reader = REPO_ROOT / "tools/learning_os/store/materials"
+    for name in ("page_text.py", "page_signs.py", "font_signs.py", "sign_shapes.json"):
+        source += (reader / name).read_bytes()
+    fingerprint = hashlib.sha256(source).hexdigest()
+    assert (mt.EXTRACTOR, fingerprint) == ("page-text-1", EXTRACTION_FINGERPRINT), (
         "The page-text extraction code changed. If the text it extracts can "
         "change, change EXTRACTOR so every PDF re-extracts once; then update "
         "EXTRACTOR and EXTRACTION_FINGERPRINT here.")
@@ -1238,13 +1241,13 @@ def test_two_unrelated_texts_invalidate_independently(tmp_path: Path, capsys, mo
     assert code == 0
     (base / "deck-b.pdf").write_bytes(_tiny_pdf("Text B two"))
     calls = []
-    real_page_text = mt._page_text
+    real_page_texts = mt._page_texts
 
-    def counted(path, page):
+    def counted(path, pages):
         calls.append(Path(path).name)
-        return real_page_text(path, page)
+        return real_page_texts(path, pages)
 
-    monkeypatch.setattr(mt, "_page_text", counted)
+    monkeypatch.setattr(mt, "_page_texts", counted)
     code, warm = _run_text_default(mt, base, manifest, capsys, "--refresh")
     assert code == 0 and (warm["cached"], warm["extracted"]) == (1, 1)
     assert calls == ["deck-b.pdf"]

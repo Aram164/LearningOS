@@ -786,6 +786,22 @@ def _render_pdf_span_text(
         f"{title} · {_page_label(got)} of {total} · {sha_full[:12]}:{got[0]}{range_suffix}",
         f"Link: obsidian://learningos-material?sha256={sha_full}&page={got[0]}",
     ]
+    # What to trust comes before the text itself.
+    glyph_warn = span.get("glyph_advisory")
+    if isinstance(glyph_warn, Mapping):
+        pic_cmd = str(glyph_warn.get("recommended_command") or see.format(page=got[0]))
+        place = pic_cmd.removeprefix("material-span ").removesuffix(" --picture")
+        keep = format_command(f"page-card {place} --says '...'", ctx).removesuffix(" --text")
+        lines.append(
+            f"LOOK FIRST. {glyph_warn.get('reason')} See it: `{format_command(pic_cmd, ctx)}`. Then keep "
+            f"its formulas as LaTeX for the next reader: `{keep}`"
+        )
+    cards = span.get("page_cards")
+    for card in cards if isinstance(cards, list) else ():
+        lines.append(
+            f"ALREADY LOOKED AT. An agent read page {card['page']} from its picture on "
+            f"{str(card['saved_at'])[:10]}. Use this for its formulas and cite the page:\n{card['text']}"
+        )
     raw_excerpt = str(span.get("excerpt") or "")
     text = re.sub(r"--- PDF p\.(\d+) ---", r"--- pdf p. \1 ---", raw_excerpt).strip()
     text = unicodedata.normalize("NFC", re.sub(r"\u00a8\s?([aouAOU])", "\\1\u0308", text))
@@ -806,13 +822,6 @@ def _render_pdf_span_text(
     unreadable = _int_list(span.get("pages_unreadable"))
     if unreadable:
         lines.append(f"Not readable: {_page_label(unreadable)}.")
-    glyph_warn = span.get("glyph_advisory")
-    if isinstance(glyph_warn, Mapping):
-        pic_cmd = glyph_warn.get("recommended_command") or see.format(page=got[0])
-        lines.append(
-            f"Glyph corruption advisory: inspect visually with `{format_command(str(pic_cmd), ctx)}`"
-        )
-
     rest = [page for page in want if page > got[-1]]
     if (span.get("excerpt_truncated") and rest) or partial:
         resume_page = (partial or rest)[0]

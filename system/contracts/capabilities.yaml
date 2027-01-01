@@ -190,6 +190,16 @@ queries:
     - a text of more than eight words, or words no note holds together, also answers with the five closest passages under closest; plain word search, shown and never judged
     - content mode requires a nonempty query; empty-query listing is the CLI metadata search, not this capability
     - metadata search returns the strongest match first (exact title or id, then every word in a title, then in the id, then elsewhere) and names matching stages on Unit and study-map rows
+  material.page.card:
+    handler: material_page_card
+    cli_command: page-card
+    kind: tool
+    result: material-page-card-v1
+    schema: system/schema/material-page-card.schema.json
+    invariants:
+    - effects derived-write to the private reading store only (LearningOS/reading-memory/pages/, ADR-021, ADR-035); no receipt, every earlier version stays
+    - keeps what an agent read from the picture of one page, keyed by file digest and page; the page reply shows it in place of its advice to look at the picture
+    - a card is no evidence, a quotation is still checked against the page itself; a card made for an older page reader no longer counts where the new one reads the page without doubt
   material.search:
     handler: material_search
     cli_command: material-search

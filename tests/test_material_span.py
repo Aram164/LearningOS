@@ -21,6 +21,7 @@ from repo_builders import (
 from learning_os.domain.material_refs import unit_routes
 from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.loader import load_repo
+from learning_os.store.materials.page_text import PageText
 from learning_os.store.materials.slices import SliceResolutionError, _read_pdf_part
 
 SPAN_FLAGS = [
@@ -1141,7 +1142,7 @@ def test_layout_can_succeed_without_a_flattened_excerpt(mini_repo, monkeypatch, 
             raise slices.PDFTextError("Flattened reader failed on physical page 2")
         return ""
 
-    monkeypatch.setattr(slices, "pdf_page_text", no_flattened_text)
+    monkeypatch.setattr(slices, "pdf_page", lambda pdf, page: PageText(no_flattened_text(pdf, page)))
     ctx = OpContext(root=mini_repo, operation="material.span", channel="cli",
                     invocation="query", gateway=None)
     payload = material_span(ctx, {
@@ -1621,7 +1622,7 @@ def test_undecoded_glyph_page_reports_unreadable_and_discloses_verified_poppler_
     def fake_pdf_page_text(reader, page: int) -> str:
         return garbled if page == 1 else "clean second page"
 
-    monkeypatch.setattr(slices, "pdf_page_text", fake_pdf_page_text)
+    monkeypatch.setattr(slices, "pdf_page", lambda pdf, page: PageText(fake_pdf_page_text(pdf, page)))
     ctx = OpContext(root=mini_repo, operation="material.span", channel="cli",
                     invocation="query", gateway=None)
 
@@ -1747,7 +1748,7 @@ def test_study_span_does_not_bypass_gating_with_cached_poppler_fallback(mini_rep
         "pages_sha256": [hashlib.sha256(p1_bytes).hexdigest()],
     }), encoding="utf-8")
 
-    monkeypatch.setattr(slices, "pdf_page_text", lambda _reader, _page: garbled)
+    monkeypatch.setattr(slices, "pdf_page", lambda _reader, _page: PageText(garbled))
     ctx = OpContext(root=mini_repo, operation="material.study-span", channel="cli",
                     invocation="query", gateway=None)
     payload = material_study_span(ctx, {
@@ -1789,7 +1790,7 @@ def test_study_span_refuses_mixed_undecoded_glyph_span_and_preserves_blank_page(
                     invocation="query", gateway=None)
 
     # Mixed 3-page span containing one undecoded glyph page is refused and records no reading memory.
-    monkeypatch.setattr(slices, "pdf_page_text", fake_pdf_page_text)
+    monkeypatch.setattr(slices, "pdf_page", lambda pdf, page: PageText(fake_pdf_page_text(pdf, page)))
     with pytest.raises(WriteRefused) as exc_info:
         material_study_span(ctx, {
             "session": session, "material": relative_glyph, "pages": "pdf pp. 1-3",

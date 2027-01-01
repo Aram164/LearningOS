@@ -99,6 +99,7 @@ OPERATION_MODULES: dict[str, str] = {
     "material.card.read": "materials",
     "material.card.settle": "materials",
     "material.cards.read": "materials",
+    "material.page.card": "materials",
     "material.search": "materials",
     "material.span": "materials",
     "material.study-span": "materials",

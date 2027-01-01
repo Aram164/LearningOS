@@ -73,6 +73,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
+    page_card_paths,
     progress_activity,
     read_jsonl_events,
     reported_usage,
@@ -277,7 +278,7 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
     materials = (resolved_root.parent / "materials").resolve()
     base = (str(resolved_root), str(materials), *_SYSTEM_READ_ROOTS)
     extra = extra_read_paths(extra_read_roots, base)
-    allow_read = [*base, *extra]
+    allow_read = [*base, *extra, *page_card_paths(resolved_root)]
     allow_write = chat_write_paths(resolved_root)
     deny_write = [*_closed_to_writing(resolved_root, allow_write), str(materials)]
     if scratch is not None:

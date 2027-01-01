@@ -13,7 +13,12 @@ from urllib.parse import parse_qs, urlsplit
 
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.verbatim import Quote, excerpt_digest, language, matches
-from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
+from learning_os.store.materials.pdf_text import (
+    PDFTextError,
+    pdf_page_plain,
+    pdf_page_text,
+    pdf_reader,
+)
 from learning_os.store.materials.resolution import (
     MATERIAL_SCHEME,
     MATERIAL_SUFFIX_TOKEN,
@@ -156,7 +161,7 @@ class AnchorReader:
         self._snapshots: dict[Path, MaterialSnapshot] = {}
         self._aliases: dict[Path, Path] = {}
         self._pdfs: dict[Path, PdfReader] = {}
-        self._pages: dict[tuple[Path, int], str] = {}
+        self._pages: dict[tuple[Path, int, bool], str] = {}
 
     def _source_material(self, route: RouteMaterial, *, previous: bool = False) -> str:
         repo = self.previous_repo if previous else self.repo
@@ -292,21 +297,21 @@ class AnchorReader:
             raise AnchorError("unbound transcript requires an exact supported video URL")
         return ResolvedMaterialFile(quote.ref, self.repo.learningos_root / relative)
 
-    def _page(self, snapshot: MaterialSnapshot, page: int) -> str:
-        key = snapshot.path, page
+    def _page(self, snapshot: MaterialSnapshot, page: int, plain: bool = False) -> str:
+        key = snapshot.path, page, plain
         if key not in self._pages:
             try:
                 reader = self._pdfs.get(snapshot.path)
                 if reader is None:
                     reader = pdf_reader(snapshot.content)
                     self._pdfs[snapshot.path] = reader
-                self._pages[key] = pdf_page_text(reader, page)
+                self._pages[key] = (pdf_page_plain if plain else pdf_page_text)(reader, page)
             except PDFTextError as exc:
                 raise AnchorError(str(exc)) from exc
         return self._pages[key]
 
     def _pdf_text(self, route: RouteMaterial, file: ResolvedMaterialFile,
-                  snapshot: MaterialSnapshot, page: int, page_end: int | None) -> str:
+                  snapshot: MaterialSnapshot, page: int, page_end: int | None, plain: bool = False) -> str:
         try:
             locator = locator_for_material(route.locator, file.material_uri)
         except ValueError as exc:
@@ -316,7 +321,7 @@ class AnchorReader:
         if ranges and not all(any(start <= number <= end for start, end in ranges)
                               for number in range(page, (page_end or page) + 1)):
             raise AnchorError("quote page is outside this file's locator span")
-        return "\n".join(self._page(snapshot, number) for number in pages)
+        return "\n".join(self._page(snapshot, number, plain) for number in pages)
 
     def _plain_lines(self, snapshot: MaterialSnapshot) -> list[str]:
         try:
@@ -400,6 +405,9 @@ class AnchorReader:
             if quote.page_end is not None and quote.page_end != quote.page + 1:
                 raise AnchorError("invalid quotation page range")
             observed = self._pdf_text(route, file, snapshot, quote.page, quote.page_end)
+            if observed.strip() and not matches(quote.text, observed):
+                # A page can be read in two ways; words found in one of them stand on it.
+                observed = self._pdf_text(route, file, snapshot, quote.page, quote.page_end, plain=True) or observed
             place = f"p{quote.page}" + (f"-{quote.page_end}" if quote.page_end else "")
         elif snapshot.path.suffix.casefold() in {".md", ".txt"} \
                 and (quote.line_start is not None or quote.line_end is not None):

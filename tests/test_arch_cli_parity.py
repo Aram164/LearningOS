@@ -61,7 +61,7 @@ def _without_stage6_choice(actual: dict) -> dict:
                 .replace(" [--as-of DATE_OR_RECEIPT]", "")
             )
             for verb in ("study-sequence", "material-search", "material-study-span",
-                         "material-card-settle", "material-cards", "material-card",
+                         "material-card-settle", "material-cards", "material-card", "page-card",
                          "workspace-complete",
                          "module-status-update", "ai-action-apply-preview",
                          "unit-map-import-preview", "practice-context",
@@ -588,7 +588,7 @@ def test_all_q4_examples_parse_and_match_command():
             example = schema["x-los-help"]["example"]
             assert parser.parse_args(example).command == cmd["name"]
             seen.add(cmd["name"])
-    assert len(seen) == 114
+    assert len(seen) == 115
 
 
 def test_generated_parser_matches_baseline_structure():
@@ -598,7 +598,7 @@ def test_generated_parser_matches_baseline_structure():
     live = _normalize_describe(arch_cli_describe.describe(los.build_parser()))
     expected = _normalize_describe(baseline)
     for added in ("study-sequence", "material-search", "material-study-span",
-                  "material-card-settle", "material-card", "material-cards",
+                  "material-card-settle", "material-card", "material-cards", "page-card",
                   "workspace-complete",
                   "module-status-update", "ai-action-apply-preview",
                   "unit-map-import-preview", "practice-context",

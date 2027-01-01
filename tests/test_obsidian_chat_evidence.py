@@ -337,7 +337,7 @@ def test_delivered_pages_reads_only_pages_delivered(genuine):
     span["excerpt_omitted"] = "covered"
     assert delivered_pages(result) is None
     del span["excerpt_omitted"]
-    span["cached_text_fallback"] = {"extractor": "pdftotext+pypdf", "file_sha256": digest,
+    span["cached_text_fallback"] = {"extractor": "page-text-1", "file_sha256": digest,
                                    "pages": [3], "text": "cached", "truncated": False}
     assert delivered_pages(result) == {(digest, 1), (digest, 2)}
     span["pages_delivered"] = []

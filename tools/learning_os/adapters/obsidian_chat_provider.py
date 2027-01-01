@@ -369,7 +369,7 @@ _FORBIDDEN_EXTRA_READ_ROOTS = frozenset({
 
 
 def chat_write_paths(root: Path) -> list[str]:
-    """What a look-up in the chat may write: ``generated/`` and the lock file.
+    """What a look-up in the chat may write: ``generated/``, the lock file and the page cards.
 
     A look-up rebuilds what is out of date. With both closed, looking up a topic failed as
     soon as a note had just been edited, and looking up exercises always failed. Notes,
@@ -377,7 +377,13 @@ def chat_write_paths(root: Path) -> list[str]:
     """
     resolved = root.resolve()
     lock = resolved / ".git/learningos/operator.lock"
-    return [str(resolved / "generated"), *([str(lock)] if lock.is_file() else [])]
+    return [str(resolved / "generated"), *([str(lock)] if lock.is_file() else []), *page_card_paths(resolved)]
+
+
+def page_card_paths(root: Path) -> list[str]:
+    """What saving a page card touches (ADR-035); the rest of the reading memory stays closed."""
+    store = root.parent / "reading-memory"
+    return [str(store / name) for name in ("pages", ".journal", ".lock")] if (store / ".lock").is_file() else []
 
 
 def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:

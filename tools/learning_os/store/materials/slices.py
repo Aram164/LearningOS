@@ -39,7 +39,7 @@ from learning_os.store.materials.pdf_text import (
     PDFTextError,
     cache_index,
     cache_page_path,
-    pdf_page_text,
+    pdf_page,
     pdf_reader,
 )
 from learning_os.store.materials.resolution import (
@@ -353,6 +353,8 @@ class SlicePart:
     #: pages a bounded excerpt actually delivered (R3E-03b).
     page_texts: tuple[tuple[int, str], ...] = ()
     requested_ranges: tuple[tuple[int, int], ...] = ()
+    #: ``(page, reasons)`` for every selected page that has to be looked at.
+    doubts: tuple[tuple[int, tuple[str, ...]], ...] = ()
 
 
 class PDFExcerptUnavailable(SliceResolutionError):
@@ -641,16 +643,19 @@ def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
             route_id, f"requested locator pages are outside this {total}-page file", selection)
     raw: list[tuple[int, str]] = []
     glyph_unreadable: set[int] = set()
+    doubts: list[tuple[int, tuple[str, ...]]] = []
     for page in pages:
         try:
-            text = pdf_page_text(reader, page)
+            text, reasons = pdf_page(reader, page)
         except PDFTextError as exc:
             observed = replace(selection, page_texts=(*raw, (page, "")))
             raise PDFExcerptUnavailable(route_id, str(exc), observed) from exc
         if is_undecoded_glyph_text(text):
             glyph_unreadable.add(page)
         raw.append((page, text))
-    observed = replace(selection, page_texts=tuple(raw))
+        if reasons:
+            doubts.append((page, reasons))
+    observed = replace(selection, page_texts=tuple(raw), doubts=tuple(doubts))
     if not any(text.strip() and page not in glyph_unreadable for page, text in raw):
         reason = (
             "extracted text is dominated by undecoded glyph codes (/xNN)"
@@ -883,8 +888,8 @@ def render_slice_markdown(slice_: MaterialSlice) -> bytes:
                 f"status {part.status}, {len(part.text)} chars"
             )
     lines += [
-        "- extraction: pypdf extract_text for PDFs; formulas, tables and layout "
-        "may be degraded — cite page numbers, note gaps, do not invent symbols",
+        "- extraction: page text with formulas as ^ _ \\frac \\sqrt; where a page is "
+        "named as doubtful, look at its picture; cite page numbers, do not invent symbols",
         "",
         "---",
     ]

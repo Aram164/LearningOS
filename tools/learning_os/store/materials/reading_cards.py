@@ -4,6 +4,7 @@ The store sits beside the repository, never inside it::
 
     <LearningOS>/reading-memory/
         cards/<sha256>/p<start>-<end>/v<N>.json   immutable card versions
+        pages/<sha256>/p<N>/v<N>.json             what an agent read from the picture of one page
         pending/<entry>.json                     open or overdue reading debts
         settled/<entry>.json                     settled debts (a dismissal covers its session)
         sessions/<session>.json                  last call, recorded end, Stop asks
@@ -361,7 +362,7 @@ class ReadingStore:
         try:
             self._journal = PrivateJournalStore(
                 self.core_root,
-                allowed_subtrees=("cards", "pending", "settled", "sessions", "log"),
+                allowed_subtrees=("cards", "pages", "pending", "settled", "sessions", "log"),
                 root=root,
                 is_private_authority_root=(root is not None),
                 recover_on_read=True,
@@ -530,6 +531,46 @@ class ReadingStore:
     def _write_op(self, relative: str, record: dict[str, object]) -> dict[str, object]:
         self._validate_record(record)
         return {"op": "write", "path": relative, "data": _record_bytes(record).decode("utf-8")}
+
+    # ----------------------------------------------------------- whole pages
+
+    def page_cards(self, digest: str, pages: Iterable[int]) -> dict[int, dict[str, object]]:
+        """The newest card of each page somebody looked at. No lock: every version is a whole file."""
+        found: dict[int, dict[str, object]] = {}
+        for page in pages:
+            if versions := self._page_versions(digest, page):
+                try:
+                    record = json.loads(self._stored_bytes(versions[-1]))
+                except ValueError as exc:
+                    raise ReadingStoreError(f"the page card is unreadable: {versions[-1]}") from exc
+                if isinstance(record, dict) and isinstance(record.get("text"), str):
+                    found[page] = record
+        return found
+
+    def _page_versions(self, digest: str, page: int) -> list[Path]:
+        folder = self.root / "pages" / digest / f"p{page}"
+        if not folder.is_dir():
+            return []
+        numbered = [(int(match[1]), path) for path in folder.iterdir() if (match := _VERSION_RE.fullmatch(path.name))]
+        return [path for _, path in sorted(numbered)]
+
+    def save_page(
+        self, digest: str, page: int, text: str, *, reader: str, now: dt.datetime | None = None,
+    ) -> tuple[dict[str, object], bool]:
+        """Keep what a page really says; an earlier version stays. True when nothing new was said."""
+        if not DIGEST_RE.fullmatch(digest) or page < 1:
+            raise ReadingStoreError("a page card needs the whole file digest and a page")
+        with self.locked():
+            newest = self.page_cards(digest, [page]).get(page)
+            if newest is not None and newest["text"] == text and newest.get("reader") == reader:
+                return newest, True
+            version = len(self._page_versions(digest, page)) + 1
+            record: dict[str, object] = {
+                "schema_version": 1, "file_sha256": digest, "page": page, "version": version, "text": text,
+                "reader": reader, "saved_at": _iso(now or dt.datetime.now(dt.UTC))}
+            self._commit([{"op": "write", "path": f"pages/{digest}/p{page}/v{version}.json",
+                           "data": _record_bytes(record).decode("utf-8")}])
+            return record, False
 
     # ----------------------------------------------------------------- reads
 

@@ -305,7 +305,7 @@ def test_cache_entry_added_serves_results_with_matches_text_cache_false(
     extra_dir = world / "generated" / ".text-cache" / extra_sha
     extra_dir.mkdir(parents=True)
     (extra_dir / "index.json").write_text(
-        json.dumps({"sha256": extra_sha, "pages": 1, "extractor": "pdftotext+pypdf"}),
+        json.dumps({"sha256": extra_sha, "pages": 1, "extractor": "page-text-1"}),
         encoding="utf-8",
     )
 
@@ -344,7 +344,7 @@ def test_missing_meta_and_incompatible_schema_or_tokenizer(tmp_path: Path) -> No
         "schema_version": "99",
         "tokenizer": "unicode61 remove_diacritics 2",
         "fingerprint": "2" * 64,
-        "extractor": "pdftotext+pypdf",
+        "extractor": "page-text-1",
         "built_at": "2026-11-08T00:00:00Z",
         "documents_indexed": "0",
         "documents_total": "0",
@@ -3089,3 +3089,61 @@ def test_source_alias_changes_before_delivery(world, monkeypatch, missing):
     result = _search_payload(world, query="Bregman", mode="lexical", source="source-lab", pages_only=True)
     assert checks == [False, True]
     assert [hit["material"] for hit in result["hits"]] == ["shelf/right/other.pdf"]
+
+
+@needs_pdftotext
+def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch) -> None:
+    """ADR-035: look first, keep what the page says, and nobody has to look again."""
+    from learning_os.app.handlers import materials as handler
+    from learning_os.app.study_replies import material_span_text
+    from learning_os.domain.failures import WriteRefused
+    from learning_os.store.materials import slices
+    from learning_os.store.materials.page_text import PageText
+    from learning_os.store.materials.reading_cards import ReadingStoreError
+
+    sha, _ = _cached_pdf(world, world.parent / "materials/source-demo-book/lecture-01.pdf")
+    place = f"{sha[:12]}:1"
+    torn = PageText("sum f(e)", ("parts of a formula found no place in the text",))
+    monkeypatch.setattr(slices, "pdf_page", lambda _reader, _page: torn)
+
+    def ask(operation: str, request: dict):
+        ctx = OpContext(root=world, operation=operation, channel="cli", invocation="query", gateway=None)
+        return REGISTRY[operation].handler(ctx, request)
+
+    def read() -> str:
+        return material_span_text(ask("material.span", {"unit_id": place, "reply": "text"}).text_view)
+
+    def keep(says: str, at: str = place) -> dict:
+        return ask("material.page.card", {"page": at, "says": says}).payload
+
+    first = read()
+    assert "LOOK FIRST. Parts of a formula found no place" in first
+    assert f"material-span {place} --picture" in first
+    assert f"page-card {place} --says" in first
+    assert first.index("LOOK FIRST") < first.index("sum f(e)")
+
+    assert (keep("f(e), e in E")["version"], keep("f(e), e in E")["replayed"]) == (1, True)
+    assert keep("f(e), e in F")["version"] == 2
+    second = read()
+    assert "LOOK FIRST" not in second
+    assert second.index("ALREADY LOOKED AT") < second.index("f(e), e in F") < second.index("sum f(e)")
+
+    # A card made for an older reader counts only as long as the page is in doubt.
+    monkeypatch.setattr(handler, "CACHE_EXTRACTOR", "page-text-next")
+    assert "ALREADY LOOKED AT" in read()
+    monkeypatch.setattr(slices, "pdf_page", lambda _reader, _page: PageText("the sum of f(e)"))
+    assert "LOOK" not in read()
+
+    for says, at, site in (("x", "p. 1", "bad-form"), (" ", place, "bad-form"),
+                           ("x", f"{sha[:12]}:999", "page-missing"), ("x", "ffffffffffff:1", "page-missing")):
+        with pytest.raises(WriteRefused) as refused:
+            keep(says, at)
+        assert refused.value.site == f"material.page.card.{site}"
+
+    def full(*_args, **_kwargs):
+        raise ReadingStoreError("no space left")
+
+    monkeypatch.setattr(handler.ReadingStore, "save_page", full)
+    with pytest.raises(WriteRefused, match="no space left") as refused:
+        keep("x")
+    assert refused.value.site == "material.page.card.store-unavailable"

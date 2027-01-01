@@ -328,7 +328,7 @@ def test_allowlist_counts_and_sets_match_plan_d() -> None:
     assert len(ALLOWED_LOS_READ_COMMANDS) == 25
     assert ALLOWED_STUDY_COMMANDS == {
         "material-card", "material-cards", "material-card-settle", "material-search",
-        "material-span", "material-study-span",
+        "material-span", "material-study-span", "page-card",
     }
     # `unit-plan-revise --check` is preflight-only (for `--report-out`);
     # canonical `unit.plan.revise` writes stay outside `ALLOWED_CAPABILITIES`.

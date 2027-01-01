@@ -277,7 +277,7 @@ def test_an_index_from_the_previous_schema_is_rebuild_not_corrupt(tmp_path: Path
     con.executemany("INSERT INTO meta VALUES (?, ?);", [
         ("schema_version", str(SCHEMA_VERSION - 1)),
         ("tokenizer", "unicode61 remove_diacritics 2"), ("fingerprint", "1" * 64),
-        ("extractor", "pdftotext+pypdf"), ("built_at", "2026-12-06T00:00:00Z"),
+        ("extractor", "page-text-1"), ("built_at", "2026-12-06T00:00:00Z"),
         *((key, "0") for key in ("documents_indexed", "documents_total",
                                  "documents_without_text", "pages_indexed",
                                  "pages_without_text", "pages_total")),

@@ -52,10 +52,10 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -90,10 +90,16 @@ from learning_os.store.fs import (  # noqa: E402
 )
 from learning_os.store.materials.pdf_text import (  # noqa: E402
     CACHE_EXTRACTOR,
+    PDFTextError,
+    pdf_page_text,
+    pdf_reader,
 )
 from learning_os.store.materials.pdf_text import cache_index as cache_index  # noqa: E402
 from learning_os.store.materials.pdf_text import cache_index_path as _index_path  # noqa: E402
 from learning_os.store.materials.pdf_text import page_hashes as _page_hashes  # noqa: E402
+
+if TYPE_CHECKING:
+    from pypdf import PdfReader
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE_DIR = REPO / "generated" / TEXT_CACHE_TOP_DIR
@@ -128,15 +134,23 @@ def _page_count(path: Path) -> int:
     return len(pypdf.PdfReader(str(path)).pages)
 
 
-def _page_text(path: Path, page: int) -> str | None:
+def _page_text(reader: PdfReader, page: int) -> str | None:
     try:
-        proc = subprocess.run(
-            ["pdftotext", "-f", str(page), "-l", str(page), str(path), "-"],
-            capture_output=True, text=True, errors="replace", timeout=60,
-        )
-    except (OSError, subprocess.SubprocessError):
+        return pdf_page_text(reader, page)
+    except PDFTextError:
         return None
-    return proc.stdout if proc.returncode == 0 else None
+
+
+def _page_texts(path: Path, pages: int) -> list[str] | None:
+    """The text of every page; a page that cannot be read is empty, so its book stays searchable."""
+    try:
+        reader = pdf_reader(path.read_bytes())
+        if len(reader.pages) != pages:
+            return None
+    except Exception:  # noqa: BLE001 - whatever is wrong with the file, it is reported as skipped
+        return None
+    texts = [_page_text(reader, page) for page in range(1, pages + 1)]
+    return [text or "" for text in texts] if any(text is not None for text in texts) else None
 
 
 def _stage_extracted_entry(
@@ -482,12 +496,9 @@ def _project_views(path: Path, digest: str, rel: str, cache: Path,
 
 
 def _extract(path: Path, digest: str, rel: str, cache: Path, pages: int) -> dict:
-    texts: list[str] = []
-    for page in range(1, pages + 1):
-        text = _page_text(path, page)
-        if text is None:
-            return {"material": rel, "reason": "extract-failed"}
-        texts.append(text)
+    texts = _page_texts(path, pages)
+    if texts is None:
+        return {"material": rel, "reason": "extract-failed"}
     if sha256(path) != digest:
         return {"material": rel, "reason": "source-changed"}
     published, reason = _stage_extracted_entry(
@@ -578,9 +589,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if shutil.which("pdftotext") is None:
-        print("los: pdftotext is required for page-text extraction", file=sys.stderr)
-        return 2
     manifest = load_manifest(Path(args.manifest))
     if not manifest:
         print(f"los: no materials manifest at {args.manifest}; run make inventory",

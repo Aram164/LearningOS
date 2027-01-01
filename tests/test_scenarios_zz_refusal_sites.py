@@ -3718,7 +3718,7 @@ def _indexed_search_world(tmp_path: Path) -> tuple[Path, Path, str]:
     (cache / "pp-0001.txt").write_bytes(page_bytes)
     (cache / "index.json").write_text(json.dumps({
         "sha256": digest, "material": "source-demo-book/lecture-01.pdf",
-        "pages": 1, "extractor": "pdftotext+pypdf",
+        "pages": 1, "extractor": "page-text-1",
         "pages_sha256": [hashlib.sha256(page_bytes).hexdigest()],
     }), encoding="utf-8")
     builder.build_index_generation(root, force=True)

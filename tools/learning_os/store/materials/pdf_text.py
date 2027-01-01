@@ -12,10 +12,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from learning_os.store.materials.page_text import READER, PageText, read_page
+
 if TYPE_CHECKING:
     from pypdf import PdfReader
 
-CACHE_EXTRACTOR = "pdftotext+pypdf"
+#: One reader gives the text that is searched, read and quoted; its name dates every cache.
+CACHE_EXTRACTOR = READER
+_ROUGH = "the page could only be read roughly"
 
 _GLYPH_CTRL_TOKEN_RE = re.compile(
     r"/(?:DC[1-4]|NAK|NUL|SOH|STX|ETX|EOT|ENQ|ACK|BEL|BS|VT|FF|SO|SI|DLE|SYN|"
@@ -49,15 +53,17 @@ def glyph_advisory(
     text: str,
     *,
     page_handle: str | None = None,
+    doubts: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
-    """Calibrated mathematical extraction-quality warning; returns None when clean."""
+    """Whether the page itself has to be looked at; None when its text can be used as it is."""
     if not text:
         return None
     metrics = score_glyph_corruption(text)
     ctrl_total = int(metrics["ctrl_tokens"]) + int(metrics["raw_ctrl"])
     mangled = int(metrics["mangled_eq"])
     g_codes = int(metrics["g_codes"])
-    if not ((ctrl_total >= 8) or (mangled >= 2) or (g_codes >= 5)):
+    garbled = (ctrl_total >= 8) or (mangled >= 2) or (g_codes >= 5)
+    if not garbled and not doubts:
         return None
     return {
         "corrupted": True,
@@ -65,6 +71,9 @@ def glyph_advisory(
         "reason": (
             "Possible mathematical glyph corruption in extracted PDF text; "
             "inspect the page picture before trusting symbols or equations."
+        ) if garbled else (
+            f"{'; '.join(doubts).capitalize()}. Look at the page picture before you use "
+            "a formula, a table or a figure of this page."
         ),
         "recommended_command": (
             f"material-span {page_handle} --picture" if page_handle else None
@@ -143,19 +152,37 @@ def pdf_reader(content: bytes) -> PdfReader:
         raise PDFTextError(f"file cannot be parsed as PDF: {exc}") from exc
 
 
-def pdf_page_text(reader: PdfReader, page: int) -> str:
+def pdf_page(reader: PdfReader, page: int) -> PageText:
+    """One page: its text, and the reasons to look at the page itself."""
     try:
         if type(page) is not int or not 1 <= page <= len(reader.pages):
             raise PDFTextError(f"PDF page {page} is outside this {len(reader.pages)}-page file")
         with _quiet_pypdf():
-            text = reader.pages[page - 1].extract_text()
+            try:
+                read = read_page(reader, page)
+            except Exception:  # noqa: BLE001 - a page this reader cannot follow still has words
+                read = PageText("")
+            if read.text.strip():
+                return read
+            plain = reader.pages[page - 1].extract_text() or ""
     except PDFTextError:
         raise
     except Exception as exc:
         raise PDFTextError(f"PDF page {page} extraction failed: {exc}") from exc
-    if text is None:
+    return PageText(plain, (_ROUGH,) if plain.strip() else ())
+
+
+def pdf_page_text(reader: PdfReader, page: int) -> str:
+    return pdf_page(reader, page).text
+
+
+def pdf_page_plain(reader: PdfReader, page: int) -> str:
+    """The second reading, without formulas: quotations from before ``read_page`` were taken from it."""
+    try:
+        with _quiet_pypdf():
+            return reader.pages[page - 1].extract_text() or ""
+    except Exception:  # noqa: BLE001 - the first reading has answered already
         return ""
-    return text
 
 
 def internal_references(content: bytes, pages: list[int]) -> list[str]:

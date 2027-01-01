@@ -229,6 +229,7 @@ def test_scaffold_reports_vault_locator_mismatch_without_widening_evidence(mini_
 
 
 def test_pdf_parser_and_extraction_errors_are_distinct_from_no_text(tmp_path, monkeypatch):
+    from learning_os.store.materials import pdf_text
     from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
 
     with pytest.raises(PDFTextError, match="cannot be parsed"):
@@ -241,6 +242,9 @@ def test_pdf_parser_and_extraction_errors_are_distinct_from_no_text(tmp_path, mo
     def broken(*args, **kwargs):
         raise RuntimeError("synthetic extraction failure")
 
+    monkeypatch.setattr(pdf_text, "read_page", broken)
+    assert "A genuine page" in pdf_page_text(reader, 1)      # the plain reading steps in
+    assert pdf_text.pdf_page(reader, 1).doubts
     monkeypatch.setattr(type(original_page), "extract_text", broken)
     with pytest.raises(PDFTextError, match="extraction failed"):
         pdf_page_text(reader, 1)

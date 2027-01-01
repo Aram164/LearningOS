@@ -114,6 +114,7 @@ files = [
   "tools/learning_os/derive/semantics/change_impact.py",
   "tools/learning_os/domain/verbatim.py",
   "tools/learning_os/store/materials/pdf_text.py",
+  "tools/learning_os/store/materials/page_text.py",
   "tools/learning_os/store/materials/handles.py",
   "tools/learning_os/store/materials/anchors.py",
   "tools/learning_os/store/contracts/cli_operations.py",

@@ -29,7 +29,12 @@ from learning_os.domain.snapshot import Repo
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.page_drawing import page_jpeg, region_pixels
-from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
+from learning_os.store.materials.pdf_text import (
+    PDFTextError,
+    pdf_page_plain,
+    pdf_page_text,
+    pdf_reader,
+)
 from learning_os.store.materials.resolution import (
     material_uri_authority,
     resolve_material_target,
@@ -586,7 +591,9 @@ def _extract_pdf_page(reader: PdfReader, content: bytes, page: int) -> str:
         alt = _extract_page_layout_fallback(content, page)
         if alt:
             return alt
-    return text
+        return text
+    # A page can be read in two ways; words found in one of them stand on it.
+    return f"{text}\n{pdf_page_plain(reader, page)}"
 
 
 def verify_pdf_evidence(

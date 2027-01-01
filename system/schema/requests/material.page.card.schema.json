@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/material.page.card",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "page",
+    "says"
+  ],
+  "properties": {
+    "page": {
+      "type": "string",
+      "description": "the page as HANDLE:PAGE, as the page reply names it",
+      "x-los-cli": {
+        "flags": [],
+        "position": 0,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "HANDLE:PAGE",
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "says": {
+      "type": "string",
+      "minLength": 1,
+      "description": "what the page really says: its formulas as LaTeX, and words or table cells the text gets wrong",
+      "x-los-cli": {
+        "flags": [
+          "--says"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "TEXT",
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "page-card",
+    "help": "keep what a page really says after looking at its picture, so the next reader need not look again",
+    "description": "keep what a page really says after looking at its picture, so the next reader need not look again.",
+    "epilog": null,
+    "mutually_exclusive": [],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:material.page.card",
+    "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "page-card",
+      "09d00ae658ac:12",
+      "--says",
+      "Eq. (3): \\hat\\beta = (X^T X)^{-1} X^T y"
+    ]
+  }
+}

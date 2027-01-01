@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import datetime
 import hashlib
+import math
 import re
 import shutil
 import subprocess
@@ -139,6 +140,13 @@ def seed_goal_ledger(root: Path, decisions: dict[str, str]) -> Path:
     return path
 
 
+def sheet_box(text: str, left: int, size: int) -> str:
+    """A page that holds every line of ``text``: what stands beside a page is not read."""
+    lines = text.split("\n")
+    width = left + math.ceil(0.58 * size * max(map(len, lines)))
+    return f"[0 {min(0, 690 - 30 * len(lines))} {max(612, width)} 792]"
+
+
 def write_minimal_pdf(path: Path, texts: list[str]) -> None:
     """A dependency-free multi-page PDF: every page prints its text, line by line.
 
@@ -151,7 +159,7 @@ def write_minimal_pdf(path: Path, texts: list[str]) -> None:
     objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(texts)} >>".encode())
     for i, text in enumerate(texts):
         objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox {sheet_box(text, 100, 24)} "
             f"/Contents {4 + i * 3} 0 R "
             f"/Resources << /Font << /F1 {5 + i * 3} 0 R >> >> >>".encode()
         )
@@ -213,8 +221,8 @@ def practice_pdf_bytes(text: str) -> bytes:
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox {sheet_box(text, 72, 12)} ".encode()
+        + b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
         + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",

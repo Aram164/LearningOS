@@ -171,7 +171,8 @@
             ],
             "properties": {
               "extractor": {
-                "const": "pdftotext+pypdf"
+                "type": "string",
+                "minLength": 1
               },
               "file_sha256": {
                 "type": "string",
