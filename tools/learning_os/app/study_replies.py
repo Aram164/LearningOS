@@ -717,6 +717,10 @@ def _search_facts(view: Mapping[str, object]) -> list[str]:
     lines = []
     if view.get("refresh_due") or view.get("meaning") == "stale":
         lines.append("Search may miss pages. Reader or index out of date. Run `make materials`.")
+    waiting = view.get("waiting")
+    if isinstance(waiting, list) and waiting:
+        more = f" and {len(waiting) - 3} more" if len(waiting) > 3 else ""
+        lines.append(f"Changed since the last refresh: {', '.join(waiting[:3])}{more}. Run `make materials`.")
     if view.get("pages_only") is True:
         lines.append("Pages only. Knowledge and reading memory were not searched.")
     scope = view.get("scope")

@@ -119,6 +119,7 @@ from learning_os.store.materials.retrieval_state import (
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     resolve_doc_prefix,
+    unrefreshed_pdfs,
 )
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
@@ -3913,6 +3914,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                     pages_only=pages_only,
                     prepared_context=prepared_context,
                 )
+                view["waiting"] = unrefreshed_pdfs(root)
             from learning_os.derive.search.signposts import format_leads
 
             documents = batch.documents

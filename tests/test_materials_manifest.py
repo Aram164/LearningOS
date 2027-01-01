@@ -1285,3 +1285,40 @@ def test_refresh_failure_does_not_certify_partial_work(tmp_path, monkeypatch, ca
     log.symlink_to(target)
     assert refresh.main([]) == 1
     assert target.read_text() == "unchanged"
+
+
+def test_refresh_leaves_a_damaged_pdf_out_and_reads_the_rest(tmp_path):
+    import hashlib
+
+    import refresh_materials as refresh
+    from repo_builders import write_minimal_pdf
+
+    base = tmp_path / "materials"
+    base.mkdir()
+    write_minimal_pdf(base / "good.pdf", ["A readable page."])
+    (base / "broken.pdf").write_bytes(b"%PDF-1.4\nnot really a pdf\n")
+    pdfs = {hashlib.sha256((base / name).read_bytes()).hexdigest(): name for name in ("good.pdf", "broken.pdf")}
+    unreadable: list[str] = []
+    assert refresh.refresh_text(base, pdfs, tmp_path / "cache", unreadable) == 1
+    assert unreadable == ["broken.pdf"] and list(pdfs.values()) == ["good.pdf"]
+
+
+def test_search_names_pdfs_the_last_refresh_has_not_seen(tmp_path):
+    import json
+
+    from learning_os.store.materials import search_index
+
+    root = tmp_path / "repository"
+    stamp = search_index.get_search_base_dir(root) / "refresh.json"
+    stamp.parent.mkdir(parents=True)
+    base = make_tree(tmp_path / "materials", {"a.pdf": "alpha", "b.pdf": "beta", "notes.txt": "x"})
+    assert search_index.unrefreshed_pdfs(root) == []
+    rows = {name: {"stat": [0, 0, (base / name).stat().st_size, (base / name).stat().st_mtime_ns, 0]}
+            for name in ("a.pdf", "b.pdf")}
+    stamp.write_text(json.dumps({"files": rows}))
+    assert search_index.unrefreshed_pdfs(root) == []
+    (base / "a.pdf").write_text("alpha, longer")
+    (base / "b.pdf").unlink()
+    (base / "new.PDF").write_text("new")
+    (base / "notes.txt").write_text("changed, but never searched")
+    assert search_index.unrefreshed_pdfs(root) == ["a.pdf", "b.pdf", "new.PDF"]

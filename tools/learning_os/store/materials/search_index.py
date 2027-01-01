@@ -1432,6 +1432,28 @@ def check_index_integrity(
     return meta["fingerprint"], db_path, meta
 
 
+def unrefreshed_pdfs(repo_root: Path) -> list[str]:
+    """PDFs added, changed or removed since the last refresh, by size and time alone."""
+    try:
+        stamp = json.loads((get_search_base_dir(repo_root) / "refresh.json").read_text(encoding="utf-8"))
+        seen = {rel: row["stat"][2:4] for rel, row in stamp["files"].items() if rel.lower().endswith(".pdf")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []  # never refreshed: there is nothing to compare with
+    base = repo_root.parent / "materials"
+    now = {}
+    for directory, _, names in os.walk(base):
+        for name in names:
+            path = Path(directory, name)
+            if name.lower().endswith(".pdf"):
+                try:
+                    st = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    now[path.relative_to(base).as_posix()] = [st.st_size, st.st_mtime_ns]
+    return sorted(rel for rel in seen.keys() | now.keys() if seen.get(rel) != now.get(rel))
+
+
 def _compute_text_cache_freshness(
     repo_root: Path, recorded_cache: Mapping[str, tuple[int, int]]
 ) -> dict[str, object]:

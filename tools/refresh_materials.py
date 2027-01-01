@@ -28,6 +28,7 @@ from learning_os.store.materials import search_index as lexical
 from learning_os.store.materials import semantic_index as dense
 
 ROOT = Path(__file__).resolve().parents[1]
+ENCRYPTED, UNREADABLE = -1, -2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -124,14 +125,19 @@ def _extract(job: tuple[Path, str, str, Path]) -> tuple[str, str, int]:
 
     logging.disable(logging.WARNING)
     # Spawned workers inherit file descriptors, not contextlib redirects.
-    reader = pypdf.PdfReader(str(path))
-    if reader.is_encrypted:
-        return digest, rel, -1
-    pages = len(reader.pages)
-    del reader
-    result = text._extract(path, digest, rel, cache, pages)
-    if "pages" not in result:
-        raise ValueError(str(result))
+    try:
+        reader = pypdf.PdfReader(str(path))
+        if reader.is_encrypted:
+            return digest, rel, ENCRYPTED
+        pages = len(reader.pages)
+        del reader
+        result = text._extract(path, digest, rel, cache, pages)
+        if "pages" not in result:
+            raise ValueError(str(result))
+    except Exception:  # one damaged file must not keep every other file out of search
+        print(rel, file=sys.stderr)
+        traceback.print_exc()
+        return digest, rel, UNREADABLE
     return digest, rel, pages
 
 
@@ -143,7 +149,7 @@ def _valid_entry(cache: Path, digest: str, record: dict | None) -> bool:
     return text._index_valid(cache, digest, record["pages"])
 
 
-def refresh_text(base: Path, pdfs: dict[str, str], cache: Path) -> int:
+def refresh_text(base: Path, pdfs: dict[str, str], cache: Path, unreadable: list[str]) -> int:
     jobs = []
     for digest, rel in pdfs.items():
         record = text.cache_index(cache, digest)
@@ -159,7 +165,9 @@ def refresh_text(base: Path, pdfs: dict[str, str], cache: Path) -> int:
         with ProcessPoolExecutor(max_workers=min(len(jobs), 6, os.cpu_count() or 1)) as workers:
             for digest, rel, pages in workers.map(_extract, jobs):
                 if pages < 0:
-                    print(f"{rel}: encrypted, excluded", flush=True)
+                    print(f"{rel}: {'encrypted' if pages == ENCRYPTED else 'unreadable'}, excluded", flush=True)
+                    if pages == UNREADABLE:
+                        unreadable.append(rel)
                     del pdfs[digest]
                     continue
                 text._persist_text_node(digest, rel, cache, pages)
@@ -241,9 +249,10 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 if any(changes.values()):
                     _run("materials_manifest.py", "--build")
                 stage = "text"
-                original = set(pdfs)
-                pages = refresh_text(base, pdfs, lexical.get_text_cache_dir(ROOT))
-                encrypted = sorted(original - set(pdfs))
+                original = dict(pdfs)
+                unreadable: list[str] = []
+                pages = refresh_text(base, pdfs, lexical.get_text_cache_dir(ROOT), unreadable)
+                encrypted = sorted(d for d in set(original) - set(pdfs) if original[d] not in unreadable)
                 stage = "outlines"
                 _run("material_outline.py", "--refresh")
                 stage = "word index"
@@ -258,7 +267,9 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                     raise ValueError("incomplete index generation")
                 payload = {"_generated": text._generated_header("tools/refresh_materials.py"),
                            "encrypted": encrypted, "files": files, "outputs": outputs, "versions": _versions()}
-                atomic_write_text_exclusive(stamp, json.dumps(payload) + "\n", boundary=directory, error_factory=OSError)
+                if not unreadable:  # without a stamp the next run tries the damaged file again
+                    atomic_write_text_exclusive(
+                        stamp, json.dumps(payload) + "\n", boundary=directory, error_factory=OSError)
             except Exception:
                 traceback.print_exc()
                 return 1, f"Stopped at {stage}. {summary}. Retry make materials. See {log.relative_to(ROOT)}."
@@ -266,6 +277,10 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 os.dup2(saved_fd, 2)
                 os.close(saved_fd)
     excluded = f" {len(encrypted)} encrypted PDFs excluded." if encrypted else ""
+    if unreadable:
+        names = ", ".join(json.dumps(r, ensure_ascii=False) for r in unreadable[:4])
+        return 1, (f"{summary}. {pages} pages read. Search ready without {len(unreadable)} unreadable: "
+                   f"{names}.{excluded} See {log.relative_to(ROOT)}.")
     return 0, f"{summary}. {pages} pages read. Search ready.{excluded}"
 
 
