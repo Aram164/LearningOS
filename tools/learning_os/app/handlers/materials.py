@@ -1178,7 +1178,7 @@ def _material_form_span(
     pages_text = req.get("pages")
     parsed = (parse_explicit_page_ranges(pages_text.strip())
               if isinstance(pages_text, str) else [])
-    extract = bool(req.get("extract") or is_text)
+    extract = bool(req.get("extract") or req.get("picture") or is_text)
     if not extract or not parsed:
         raise _form_refusal(
             ctx, '--material needs --extract and --pages with explicit PDF pages '
@@ -1517,7 +1517,7 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                     route_id=None,
                     material=rel,
                     pages=pages_spec,
-                    extract=bool(req.get("extract") or is_text),
+                    extract=bool(req.get("extract") or req.get("picture") or is_text),
                     file_sha256=resolved_sha,
                 )
                 result = _material_form_span(

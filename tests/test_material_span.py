@@ -2063,6 +2063,34 @@ def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path, monkeypatch) 
     assert first.stdout != second.stdout
     for refused in (picture("pdf pp. 1-2", "--text"), picture("pdf p. 1")):
         assert refused.returncode == 2 and "FILE:PAGE --picture" in refused.stderr
+    # Without --extract under LOS_REPLY=json (or explicit --json), --picture
+    # must still hit _page_picture's clear refusal rather than demanding --extract.
+    no_extract = run_los(
+        mini_repo, "material-span", "--material", "source-demo-book/lecture-01.pdf",
+        "--pages", "pdf p. 1", "--picture", "--json",
+    )
+    assert no_extract.returncode == 2 and "FILE:PAGE --picture" in no_extract.stderr
+    path_json = run_los(
+        mini_repo, "material-span", "source-demo-book/lecture-01.pdf:1", "--picture", "--json",
+    )
+    assert path_json.returncode == 2 and "FILE:PAGE --picture" in path_json.stderr
+    # Default readable CLI (without LOS_REPLY=json or --text) delivers the private JPEG path.
+    import subprocess
+    import sys
+
+    default_env = {
+        k: v for k, v in os.environ.items()
+        if k not in ("LOS_REPLY", "LOS_PICTURE_FORMAT", "LOS_CHAT_MANAGED_PDF")
+    }
+    los_py = Path(__file__).resolve().parent.parent / "tools" / "los.py"
+    default_pic = subprocess.run(
+        [sys.executable, str(los_py), "--root", str(mini_repo),
+         "material-span", "source-demo-book/lecture-01.pdf:1", "--picture"],
+        env=default_env, capture_output=True, text=True, check=False,
+    )
+    assert default_pic.returncode == 0, default_pic.stderr
+    assert Path(default_pic.stdout.strip()).read_bytes().startswith(b"\xff\xd8")
+    monkeypatch.setenv("LOS_PICTURE_FORMAT", "data-uri")
     missing = picture("pdf p. 9", "--text")
     assert missing.returncode == 3 and "cannot be drawn" in missing.stderr
 
