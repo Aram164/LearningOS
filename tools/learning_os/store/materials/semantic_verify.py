@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
 
-from learning_os.store.materials.pdf_text import cache_page_path
+from learning_os.store.materials import machine_read
 from learning_os.store.materials.semantic_chunks import Chunk, TokenCounter, chunks_in_page
 from learning_os.store.materials.semantic_index import (
     GENERATION_PREFIX,
     VECTOR_BYTES,
     CacheDocument,
     MmapBundleError,
-    bound_page_hashes,
+    bound_pages,
     cache_documents,
     cache_stats,
     index_identity,
@@ -36,24 +35,26 @@ class VerificationReport(TypedDict):
 
 
 def document_chunks(
-    cache_dir: Path, doc: CacheDocument, counter: TokenCounter,
+    cache_dir: Path, doc: CacheDocument, counter: TokenCounter, without: Container[int] = (),
 ) -> Iterator[tuple[int, Chunk]]:
-    hashes = bound_page_hashes(cache_dir, doc.sha256, doc.pages_sha256_digest)
-    if hashes is None or len(hashes) != doc.page_count:
+    pages = bound_pages(cache_dir, doc.sha256, doc.pages_sha256_digest)
+    if pages is None or len(pages.hashes) != doc.page_count:
         raise ValueError(f"text-cache record changed for {doc.sha256}")
-    for page, digest in enumerate(hashes, 1):
-        data = cache_page_path(cache_dir, doc.sha256, page).read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
+    for page in range(1, doc.page_count + 1):
+        if page in without:
+            continue
+        text = pages.text(page)
+        if text is None:
             raise ValueError(f"text-cache page changed for {doc.sha256} page {page}")
-        for chunk in chunks_in_page(data.decode("utf-8"), counter):
+        for chunk in chunks_in_page(text, counter):
             yield page, chunk
 
 
 def _layout(
-    cache_dir: Path, doc: CacheDocument, counter: TokenCounter,
+    cache_dir: Path, doc: CacheDocument, counter: TokenCounter, without: Container[int] = (),
 ) -> list[tuple[int, int, int]]:
     return [(page, chunk.char_start, chunk.char_end)
-            for page, chunk in document_chunks(cache_dir, doc, counter)]
+            for page, chunk in document_chunks(cache_dir, doc, counter, without)]
 
 
 @dataclass
@@ -83,15 +84,25 @@ class _VectorChecks:
 
 def reusable_rows(
     con: sqlite3.Connection, cache_dir: Path, doc: CacheDocument, counter: TokenCounter,
+    recorded: str,
 ) -> list[tuple[str, int, int, int, bytes]] | None:
+    """The rows of an earlier generation whose texts are unchanged, or None.
+
+    Were scanned pages read since, or read anew, only those pages are left out.
+    """
+    read_anew: set[int] = set()
+    if recorded != doc.pages_sha256_digest:
+        readings = machine_read.readings(cache_dir / doc.sha256)
+        read_anew = {page for page, reading in readings.items() if reading}
     try:
-        rows = con.execute(
+        rows = [row for row in con.execute(
             "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
             "WHERE sha256 = ? ORDER BY page_no, chunk_id", (doc.sha256,),
-        ).fetchall()
+        ) if row[1] not in read_anew]
     except sqlite3.Error:
         return None
-    if [(page, start, end) for _, page, start, end, _ in rows] != _layout(cache_dir, doc, counter):
+    if [(page, start, end) for _, page, start, end, _ in rows] != _layout(
+            cache_dir, doc, counter, read_anew):
         return None
     vectors = _VectorChecks()
     vectors.observe(blob for _, _, _, _, blob in rows)

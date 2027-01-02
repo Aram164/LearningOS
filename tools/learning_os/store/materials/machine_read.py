@@ -2,8 +2,8 @@
 
 A scanned page, or a slide that is one picture, holds no words, so no search can
 find it. This reads such pages once per file and keeps the words beside the cached
-page texts, in ``machine-read.json``. The words are a way to find the page and never
-its wording: ``material-span`` does not deliver them, so no quote can rest on them.
+page texts, in ``machine-read.json``. Both indexes take them from ``searchable``. The
+words are a way to find the page and never its wording: ``material-span`` does not deliver them, so no quote can rest on them.
 
 Nothing is installed and nothing leaves the Mac. Where the recogniser or Poppler is
 missing, no page is read and the search stays as it was.
@@ -20,7 +20,6 @@ from pathlib import Path
 
 from learning_os.store.contracts.write_scopes import scoped_write_target
 from learning_os.store.fs import atomic_write_text_exclusive
-from learning_os.store.materials.evidence_verify import pdf_page_picture
 
 FILE_NAME = "machine-read.json"
 _TOOL = "tools/build_material_search_index.py"
@@ -73,6 +72,11 @@ def readings(entry: Path) -> dict[int, str]:
         return {}
 
 
+def searchable(own: str, reading: str) -> str:
+    """The words a page is found by: its own, joined by its reading where that holds more."""
+    return f"{own.strip()}\n{reading}".strip() if len(reading.split()) > len(own.split()) else own
+
+
 def unread_pages(entry: Path) -> list[int]:
     """The cached pages with almost no text that no reading covers yet."""
     done = readings(entry)
@@ -100,6 +104,9 @@ def _recognise(pictures: Sequence[bytes]) -> list[str] | None:
 
 def read_document(repo_root: Path, digest: str, pdf: Path) -> int:
     """Read the unread pages of one cached document, batch by batch; returns how many."""
+    # Every search loads this module for the words already read; only reading draws pages.
+    from learning_os.store.materials.evidence_verify import pdf_page_picture
+
     entry = f"generated/.text-cache/{digest}"
     target = scoped_write_target(
         repo_root, f"{entry}/{FILE_NAME}", ("generated/.text-cache/*/machine-read.json",))

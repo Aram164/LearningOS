@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
 from learning_os.store.derived.cache_registry import register_cache_clear as _register_cache_clear
+from learning_os.store.materials import machine_read
 from learning_os.store.materials import semantic_chunks as policy
 from learning_os.store.materials import semantic_model as model
 from learning_os.store.materials.pdf_text import (
@@ -42,7 +43,7 @@ SemanticStatus = Literal["current", "missing", "stale", "model-missing", "runtim
 OfflineVerification = Literal["verified", "unverified", "failed"]
 GENERATION_PREFIX = f"vec-e5small-{model.MODEL_REVISION[:8]}-"
 VECTOR_BYTES = model.DIM * 4
-SEMANTIC_BUILDER = "semantic-1"
+SEMANTIC_BUILDER = "semantic-2"
 VERIFIER_POLICY_VERSION = "semantic-verification-v1"
 MMAP_BUNDLE_VERSION = "1"
 DISABLE_MMAP_ENV = "LOS_DISABLE_SEMANTIC_MMAP"
@@ -149,6 +150,17 @@ def _digest(value: object) -> str:
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
+def _texts_digest(hashes: list[str], readings: Mapping[int, str]) -> str:
+    """Names the texts a document's vectors stand for: its page files, then its scans as read."""
+    own = _digest(hashes)
+    return f"{own}+{_digest(sorted(readings.items()))}" if any(readings.values()) else own
+
+
+def same_page_files(one: str, other: str) -> bool:
+    """Whether two text digests differ in nothing but the readings of scanned pages."""
+    return one.partition("+")[0] == other.partition("+")[0]
+
+
 def encoder_policy() -> dict[str, object]:
     return {
         "model_id": model.MODEL_ID,
@@ -218,19 +230,45 @@ def cache_documents(cache_dir: Path, stats: Mapping[str, tuple[int, int]]) -> li
             continue
         hashes = page_hashes(cache_dir, sha, count, validate_utf8=True)
         if hashes is not None and hashes == recorded:
-            docs.append(CacheDocument(sha, count, _digest(hashes)))
+            readings = machine_read.readings(cache_dir / sha)
+            docs.append(CacheDocument(sha, count, _texts_digest(hashes, readings)))
     return docs
 
 
-def bound_page_hashes(cache_dir: Path, sha: str, pages_digest: str) -> list[str] | None:
+@dataclass(frozen=True)
+class BoundPages:
+    """The texts one document was indexed from."""
+
+    cache_dir: Path
+    sha256: str
+    hashes: list[str]
+    readings: dict[int, str]
+
+    def text(self, page: int) -> str | None:
+        """The words a page is found by; None when its file is not the indexed one."""
+        if not 1 <= page <= len(self.hashes):
+            return None
+        try:
+            data = cache_page_path(self.cache_dir, self.sha256, page).read_bytes()
+            if hashlib.sha256(data).hexdigest() != self.hashes[page - 1]:
+                return None
+            return machine_read.searchable(data.decode("utf-8"), self.readings.get(page, ""))
+        except (OSError, UnicodeError):
+            return None
+
+
+def bound_pages(cache_dir: Path, sha: str, pages_digest: str) -> BoundPages | None:
     record = cache_index(cache_dir, sha)
     if record is None or record.get("extractor") != CACHE_EXTRACTOR:
         return None
     hashes = record.get("pages_sha256")
     if (not isinstance(hashes, list) or type(record.get("pages")) is not int
-            or record["pages"] != len(hashes) or _digest(hashes) != pages_digest):
+            or record["pages"] != len(hashes)):
         return None
-    return hashes
+    readings = machine_read.readings(cache_dir / sha)
+    if _texts_digest(hashes, readings) != pages_digest:
+        return None
+    return BoundPages(cache_dir, sha, hashes, readings)
 
 
 def generation_files(base_dir: Path) -> list[Path]:
@@ -319,33 +357,19 @@ class DensePage:
         return text[self.char_start:min(self.char_end, self.char_start + 200)]
 
 
-def _verified_page_text(
-    cache_dir: Path, candidate: DensePage, hashes: list[str] | None,
-) -> str | None:
-    if hashes is None or not 1 <= candidate.page_no <= len(hashes):
-        return None
-    path = cache_page_path(cache_dir, candidate.sha256, candidate.page_no)
-    try:
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != hashes[candidate.page_no - 1]:
-            return None
-        return data.decode("utf-8")
-    except (OSError, UnicodeError):
-        return None
-
-
 def verify_dense_pages(
     cache_dir: Path, candidates: Sequence[DensePage], document_digests: Mapping[str, str],
 ) -> tuple[list[DensePage], int]:
     """Drop every candidate from a rejected document and reuse the exact verified snippet bytes."""
-    hashes: dict[str, list[str] | None] = {}
+    bound: dict[str, BoundPages | None] = {}
     rejected: set[str] = set()
     verified = []
     for candidate in candidates:
         sha = candidate.sha256
-        if sha not in hashes:
-            hashes[sha] = bound_page_hashes(cache_dir, sha, document_digests[sha])
-        text = _verified_page_text(cache_dir, candidate, hashes[sha])
+        if sha not in bound:
+            bound[sha] = bound_pages(cache_dir, sha, document_digests[sha])
+        pages = bound[sha]
+        text = pages.text(candidate.page_no) if pages is not None else None
         if text is None:
             rejected.add(sha)
             continue

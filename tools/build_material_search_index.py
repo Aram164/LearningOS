@@ -443,9 +443,9 @@ def build_index_generation(
                 except (OSError, UnicodeDecodeError):
                     decode_failed = True
                     break
-                reading = read_by_machine.get(page_no, "")
-                if len(reading.split()) > len(body_text.split()):
-                    body_text = f"{body_text.strip()}\n{reading}".strip()
+                found_by = machine_read.searchable(body_text, read_by_machine.get(page_no, ""))
+                if found_by != body_text:
+                    body_text = found_by
                     added.append(page_no)
                 if body_text.strip():
                     entry_rows.append((body_text, sha, page_no))

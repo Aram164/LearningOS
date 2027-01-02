@@ -22,6 +22,7 @@ from test_material_search import _validate_response
 from test_research_memory import BOOK, MLE_PDF, SRC, _setup_world
 
 from learning_os.domain.generated_reads import generated_file_findings
+from learning_os.store.materials import machine_read
 from learning_os.store.materials import search_index as search
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_index as semantic
@@ -38,16 +39,16 @@ SHA_A = "a" * 64
 SHA_B = "b" * 64
 
 
-def _cache_page(root: Path, sha: str, text: str) -> Path:
+def _cache_page(root: Path, sha: str, *texts: str) -> Path:
     directory = semantic.text_cache_dir(root) / sha
     directory.mkdir(parents=True, exist_ok=True)
-    material = directory / "pp-0001.txt"
-    material.write_text(text, encoding="utf-8")
+    for page, text in enumerate(texts, 1):
+        (directory / f"pp-{page:04d}.txt").write_text(text, encoding="utf-8")
     record = directory / "index.json"
     record.write_text(json.dumps({
         "sha256": sha,
-        "pages": 1,
-        "pages_sha256": [hashlib.sha256(text.encode()).hexdigest()],
+        "pages": len(texts),
+        "pages_sha256": [hashlib.sha256(text.encode()).hexdigest() for text in texts],
         "extractor": material_text.EXTRACTOR,
     }), encoding="utf-8")
     return record
@@ -163,6 +164,62 @@ def test_reuses_exact_document_vectors_and_prunes_after_publication(cache):
     assert not semantic.verification_path(first).exists()
     assert semantic.verification_path(second).is_file()
     assert semantic.open_semantic_index(cache)[0] == "current"
+
+
+def _read_by_machine(root: Path, sha: str, pages: dict[int, str], reader: str = machine_read.READER) -> None:
+    (semantic.text_cache_dir(root) / sha / machine_read.FILE_NAME).write_text(
+        json.dumps({"reader": reader, "pages": pages}), encoding="utf-8")
+
+
+def test_a_scanned_page_gets_a_vector_of_its_reading_and_nothing_else_is_embedded_anew(cache):
+    _cache_page(cache, SHA_A, "probability weights outcomes by the known relative frequency", "", "2.41")
+    builder.build_index(cache, _CountingEmbedder())
+
+    def rebuilt(*reading) -> tuple[int, dict[str, int], dict[int, bytes], str]:
+        _read_by_machine(cache, SHA_A, *reading)
+        counted = _CountingEmbedder()
+        path, metrics = builder.build_index(cache, counted)
+        assert semantic.open_semantic_index(cache)[0] == "current"
+        with semantic.read_generation(path) as con:
+            vectors = dict(con.execute("SELECT page_no, vec FROM chunks WHERE sha256 = ?", (SHA_A,)))
+            [(digest,)] = con.execute("SELECT pages_sha256_digest FROM docs WHERE sha256 = ?", (SHA_A,))
+        return counted.encoded, metrics, vectors, digest
+
+    def shown(digest: str) -> list[str]:
+        found, _ = semantic.verify_dense_pages(
+            semantic.text_cache_dir(cache), [DensePage(SHA_A, 2, 0, 20, 1.0)], {SHA_A: digest})
+        return [page.verified_text for page in found]
+
+    first = "closed and bounded subsets of the real line are compact by Heine and Borel"
+    encoded, metrics, vectors, digest = rebuilt({2: first, 3: ""})
+    assert (encoded, metrics["reused_chunks"], sorted(vectors)) == (1, 2, [1, 2])
+    expected = HashEmbedder().embed([model.PASSAGE_PREFIX + first])
+    assert np.allclose(np.frombuffer(vectors[2], dtype="<f4"), expected[0])
+    assert shown(digest) == [first]
+
+    second = "every open cover of a closed and bounded interval has a finite subcover"
+    _read_by_machine(cache, SHA_A, {2: second, 3: ""})
+    assert shown(digest) == []  # the reading is no longer the one the vector was made from
+    encoded, metrics, again, digest = rebuilt({2: second, 3: ""})
+    assert (encoded, metrics["reused_chunks"]) == (1, 2)
+    assert again[1] == vectors[1] and again[2] != vectors[2] and shown(digest) == [second]
+
+    assert sorted(rebuilt({2: second}, "another reader")[2]) == [1]
+
+
+def test_a_scanned_page_found_by_meaning_alone_says_who_read_it(indexed_world, monkeypatch):
+    root, embedder = indexed_world, HashEmbedder()
+    sha = hashlib.sha256((root.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    reading = "closed and bounded subsets of the real line are compact by Heine and Borel " * 4
+    _read_by_machine(root, sha, {1: reading})
+    build_material_search_index.build_index_generation(root)
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _directory: embedder)
+    found = search.execute_search(root, "compact subsets Heine Borel", mode="semantic", material=BOOK)
+    best = found.hits[0]
+    assert (best["page"], best["channels"], best["machine_read"]) == (1, ["semantic"], True)
+    assert found.semantic["integrity"]["candidates_rejected"] == 0
+    _validate_response(found.to_dict())
 
 
 def _corrupt_one_vector(path: Path) -> None:

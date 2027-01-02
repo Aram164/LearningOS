@@ -17,7 +17,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from contextlib import ExitStack, closing
 from dataclasses import asdict, replace
 from itertools import batched, groupby
@@ -54,6 +54,7 @@ from learning_os.store.materials.semantic_index import (
     offline_verification,
     open_semantic_index,
     read_generation,
+    same_page_files,
     text_cache_dir,
     verification_path,
     verify_mmap_bundle,
@@ -118,9 +119,9 @@ def _corpus(repo_root: Path) -> tuple[Path, dict[str, tuple[int, int]], list[Cac
 
 
 def _document_chunks(
-    cache_dir: Path, doc: CacheDocument, embedder: Embedder,
+    cache_dir: Path, doc: CacheDocument, embedder: Embedder, without: Container[int] = (),
 ) -> Iterator[tuple[str, int, Chunk]]:
-    for page, chunk in document_chunks(cache_dir, doc, embedder):
+    for page, chunk in document_chunks(cache_dir, doc, embedder, without):
         yield doc.sha256, page, chunk
 
 
@@ -345,16 +346,20 @@ def _create_database(
                         [(sha, *values) for sha, values in sorted(stats.items())])
         for doc in docs:
             con.execute("INSERT INTO docs VALUES (?,?)", (doc.sha256, doc.pages_sha256_digest))
-            if previous is not None and previous_docs.get(doc.sha256) == doc.pages_sha256_digest:
-                rows = reusable_rows(previous, cache_dir, doc, embedder)
+            recorded, kept = previous_docs.get(doc.sha256, ""), set[int]()
+            if previous is not None and same_page_files(recorded, doc.pages_sha256_digest):
+                rows = reusable_rows(previous, cache_dir, doc, embedder, recorded)
                 if rows is not None:
                     con.executemany(_INSERT_CHUNK, rows)
                     chunks += len(rows)
                     reused_chunks += len(rows)
-                    reused_docs += 1
-                    continue
-                reuse_rejected_docs += 1
-            stream = _document_chunks(cache_dir, doc, embedder)
+                    if recorded == doc.pages_sha256_digest:
+                        reused_docs += 1
+                        continue
+                    kept = {row[1] for row in rows}
+                else:
+                    reuse_rejected_docs += 1
+            stream = _document_chunks(cache_dir, doc, embedder, kept)
             for batch in batched(stream, batch_size):
                 con.executemany(_INSERT_CHUNK, _embed_batch(batch, embedder))
                 chunks += len(batch)
