@@ -7654,6 +7654,19 @@
     "type": null
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -9194,7 +9207,7 @@
    {
     "action": "store",
     "choices": null,
-    "default_repr": "50",
+    "default_repr": "None",
     "dest": "limit",
     "metavar": null,
     "nargs": null,
@@ -12277,9 +12290,9 @@
   "material.card.read.schema.json": "18ffb0cf5f8d5d8e2fc6af1f44d3a15e1a5178881fd760d1e7dfb96a8c530fb6",
   "material.card.settle.schema.json": "9bdfdd384d847a807dcb05aa338cd58fcaf72fec06519e571891ceca57e400b1",
   "material.cards.read.schema.json": "1e7f8928222d68e61d0f4fbb77eaba8b9374efc01a241c8f89e4b684e72a2b08",
-  "material.page.card.schema.json": "e4afeb225504273e16918f74b6f94b2b98caa349ce9613eac7ecc5668e7745b7",
+  "material.page.card.schema.json": "e767708341cd0522a653f0bc03d48cfd844e5847d1cd822cf44f422ed212beae",
   "material.search.schema.json": "ba7399b79c117c66dcf37a062481220211a25e1e2de6d425fd449f124af2fb35",
-  "material.span.schema.json": "17bb2af68c714ead42ce69e717e5c0fb20d60f58df90affec794361cac99660c",
+  "material.span.schema.json": "1df93e2e9f3dd4971f68af6a9a2a2e8c7ba9ec6fb2214783063d440567b6e08b",
   "material.study-span.schema.json": "4de3d9a429b76fd023a88d301dac6f42096cb49f892e93cb2daf3c4dff3589d4",
   "materials.manifest.sync.schema.json": "59921e2c85fe247291c565dc20727e28fbaf24d266dbc84ab5134df4b724d141",
   "module.attempt.record.schema.json": "9b08479fbe0c1383762d0a97b35e5bb6ec2db1837e1cfacd64a77e266b47a9a7",
@@ -12295,12 +12308,12 @@
   "note.create.schema.json": "c1c89be2ff4687a2ebe79386219dc1f1760a89e9ada7bc1f2419c014602cb3c5",
   "note.evidence.add.schema.json": "56bd55687e147edf5402296af8f3ad6a9083900b11e00f9a7998540015847790",
   "note.revise.schema.json": "ad749f5b3e53c32588fe2549b109643461fd3bc7e293c02122acaabe7fc37373",
-  "note.search.schema.json": "16bcdbcc496096a79ef129ac358536b954b1c73b24d010b861bb5f6266b9c516",
+  "note.search.schema.json": "26e81fef3d02fd5f35dd5be348d053ac2cae1a40fabc6a984221db59474c20d0",
   "operations.read.schema.json": "33264db3a519e839b700caf6564a9803cf7e028063523945dc215c89c57ee7d6",
   "operator.bootstrap.schema.json": "b8cddfd62d6f8073054b41e0c3b8868e9363704fa1bebb1454d2e089c3c8aaa7",
   "plan.edit-context.schema.json": "d99d1d9c43433d2e8c536b8d38184871f2d62387181a559d887f5ea3152c4526",
   "plan.template.schema.json": "f93c416b66e87a8910156aac542e524a131e08e9f74920fea87e72109b048934",
-  "practice.context.schema.json": "5e8727e7432f894745f433e2dcbd48b15b6d25fae6345d478e14e645e57b8196",
+  "practice.context.schema.json": "253b13bda32c5fefd9b1642fd25448dfc12362e30df3704640cb1950c3cb75b7",
   "practice.verification.record.schema.json": "a01ddabba51863b1bc3edbc6caadc2f3a9901cf1e4ea426f3e3e646a4f01ce75",
   "program.list.schema.json": "0e8f735afe110d7087d15240c13768e32951f935f6b6d66251f901a7d352ee99",
   "program.semester.update.schema.json": "8d5153543590bba807c1be9e970caa9a93bec0099f3070c3849777c4badb4f62",

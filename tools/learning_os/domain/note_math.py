@@ -18,6 +18,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from learning_os.domain.vocabulary import FRONTMATTER_RE
+
 _SUP: dict[str, str] = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵀᵗᵏᵐᵈˣ", "0123456789+−=()niTtkmdx", strict=True))
 _SUB: dict[str, str] = dict(
     zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢⱼₖₘₜₐₑₒₓₕₗₚₛᵣᵤᵥ", "0123456789+−=()nijkmtaeoxhlpsruv", strict=True)
@@ -98,7 +100,6 @@ _CODEY = re.compile(
     r"[A-Za-z]{2,}[._/][A-Za-z]|[a-z]+_[a-z]{2,}|\w+\(\)|;|==|\.py|\\|^\s*[-/.]"
     r"|[a-z]{3,}\(|\"|^[A-Za-z]{3,}$|//"
 )
-_FRONTMATTER_RE = re.compile(r"^---\n.*?\n---\n", re.S)
 _PAREN_DELIM_RE = re.compile(r"\\\((.+?)\\\)", re.S)
 _BRACKET_DELIM_RE = re.compile(r"\\\[(.+?)\\\]", re.S)
 _HANDLE_PAGE_RE = re.compile(r"(?<![A-Za-z0-9/:])([0-9a-f]{12}):([1-9][0-9]{0,4})(?:-([1-9][0-9]{0,4}))?\b")
@@ -433,7 +434,7 @@ def _transform_plain_segment(
 
 
 def _split_frontmatter(text: str) -> tuple[str, str, int]:
-    match = _FRONTMATTER_RE.match(text)
+    match = FRONTMATTER_RE.match(text)
     if match is None:
         return "", text, 0
     head = match.group(0)

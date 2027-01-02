@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import arch_cli_describe
+import arch_surface
 import pytest
 import yaml
 
@@ -773,6 +774,19 @@ def test_generated_parser_matches_baseline_structure():
             "help": note_read_schema["properties"]["projection"]["description"],
         },
     ])
+    # ADR-034: these five answer in readable text. --json is the way to the
+    # record, note-read and search take --text too, and search leaves an
+    # unset limit to the form of the reply.
+    for name in ("inspect", "material-span", "note-read", "resume", "search"):
+        next(action for action in expected["subparsers"][name]["actions"]
+             if action["dest"] == "json")["help"] = arch_surface.READABLE_JSON_HELP
+    for name, schema in (("note-read", note_read_schema), ("search", search_schema)):
+        expected["subparsers"][name]["actions"].append({
+            **copy.deepcopy(text_action),
+            "help": schema["properties"]["reply"]["description"],
+        })
+    next(action for action in expected["subparsers"]["search"]["actions"]
+         if action["dest"] == "limit")["default_repr"] = "None"
     # H4: root-level read-only --as-of flag.
     expected["root_options"].append({
         "option_strings": ["--as-of"],
@@ -886,6 +900,13 @@ def _run(parser, argv: list[str]) -> dict:
             "stdout": stdout_buf.getvalue()}
 
 
+def _leave_an_unset_search_limit_open(argv: list[str], namespace: dict) -> None:
+    """ADR-034: without ``--limit`` the form of the reply decides, not the parser."""
+    if "--limit" not in argv:
+        assert namespace["limit"] == 50, argv
+        namespace["limit"] = None
+
+
 def test_corpus_parity():
     import los
 
@@ -961,10 +982,13 @@ def test_corpus_parity():
         if argv and argv[0] == "search":
             if "namespace" in recorded:
                 recorded["namespace"].setdefault("projection", "full")
+                recorded["namespace"].setdefault("reply", None)
+                _leave_an_unset_search_limit_open(argv, recorded["namespace"])
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if argv and argv[0] == "note-read":
             if "namespace" in recorded:
+                recorded["namespace"].setdefault("reply", None)
                 recorded["namespace"].setdefault("toc", False)
                 recorded["namespace"].setdefault("section", None)
                 recorded["namespace"].setdefault("query", None)
@@ -1035,15 +1059,18 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
                  "backup-manifest": {"skip_plugin_state": False},
                  # Cognitive I/O Phase 1 & 3: additive projection and section-selective flags.
                  "dossier": {"projection": "full", "include_evidence": False, "include_source_map": False},
-                 "search": {"projection": "full"},
+                 "search": {"projection": "full", "reply": None},
                  "note-read": {"toc": False, "section": None, "query": None,
-                               "context_sections": 0, "omit_frontmatter": False, "projection": "full"}}
+                               "context_sections": 0, "omit_frontmatter": False, "projection": "full",
+                               "reply": None}}
     if command not in additions:
         return result
     if "namespace" in result:
         for name, default in additions[command].items():
             assert name not in result["namespace"], (command, name)
             result["namespace"][name] = default
+        if command == "search":
+            _leave_an_unset_search_limit_open(argv, result["namespace"])
     elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume", "dossier", "search", "note-read"):
         # Added options changed the usage line; the error body stays exact.
         _normalize_error_usage(parser, result, command)

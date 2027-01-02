@@ -26,6 +26,12 @@ SURFACE_FILENAME = "surface.json"
 APPROVALS_FILENAME = "surface-approvals.yaml"
 RATCHETS_FILENAME = "ratchets.yaml"
 
+#: What ``--json`` says on a command that answers in readable text (ADR-034).
+#: There the flag is not a no-op: it is how a program asks for the record.
+READABLE_JSON_HELP = (
+    "print the record as JSON for a program; "
+    "without it the reply is readable text")
+
 #: The one tools entrypoint in the SPEC §3.3 surface shape.
 SURFACE_TOOLS = ("seal_envelope.py",)
 

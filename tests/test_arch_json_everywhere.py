@@ -445,6 +445,16 @@ def test_no_b_handler_reads_the_json_flag():
     _assert_no_b_handler_reads_the_json_flag(cli)
 
 
+def _answers_in_readable_text(operation: str) -> bool:
+    """True when the operation's plain reply is readable text, not JSON."""
+    from learning_os.app.handlers import load_all
+    from learning_os.app.registry import REGISTRY
+
+    load_all()
+    entry = REGISTRY.get(operation)
+    return entry is not None and entry.text is not None
+
+
 def _assert_new_json_command_is_approved(sub: str, fname: str, live: dict) -> None:
     """A command born with JSON is an approved addition, not a D16 conversion."""
     operation = fname.removesuffix(".schema.json")
@@ -473,7 +483,10 @@ def _assert_new_json_command_is_approved(sub: str, fname: str, live: dict) -> No
                for row in approved.values()), sub
     assert len({row["plan_ref"] for row in approved.values()}) == 1, sub
     _, reference = _schema_for_subcommand("module-plan-import")
-    assert live["properties"]["json"] == reference["properties"]["json"], sub
+    expected = dict(reference["properties"]["json"])
+    if _answers_in_readable_text(operation):
+        expected["description"] = arch_surface.READABLE_JSON_HELP
+    assert live["properties"]["json"] == expected, sub
 
 
 def _assert_every_subcommand_is_a_b_or_c(base: str, new_cli: dict[str, str]) -> None:
