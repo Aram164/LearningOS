@@ -393,25 +393,54 @@ class ReadingStore:
         return self.root.is_dir()
 
     @contextlib.contextmanager
-    def locked(self, *, create: bool = True) -> Iterator[bool]:
-        """Hold the store lock and recover any journal; yields whether the store exists."""
+    def locked(
+        self,
+        *,
+        create: bool = True,
+        shared: bool = False,
+        recover: bool = True,
+    ) -> Iterator[bool]:
+        """Hold the store lock and optionally recover any journal; yields whether the store exists."""
+        if shared and recover:
+            raise ReadingStoreError("cannot run journal recovery under a shared read lock")
         if self._locked:
             yield True
             return
         try:
-            with self._journal.locked(create=create, shared=False, recover=False) as present:
+            with self._journal.locked(create=create, shared=shared, recover=False) as present:
                 if not present:
                     yield False
                     return
                 self._locked = True
                 try:
-                    self._recover()
+                    if recover:
+                        self._recover()
                     yield True
                 finally:
                     self._read_registry = None
                     self._locked = False
         except PrivateJournalError as exc:
             raise ReadingStoreError(str(exc)) from exc
+
+    def has_pending_journal(self) -> bool:
+        """Read-only check for uncommitted ReadingStore journals."""
+        try:
+            return self._journal.has_pending_journal()
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
+
+    def _page_journal(self) -> PrivateJournalStore:
+        return PrivateJournalStore(
+            self.core_root, subtree="pages", allowed_subtrees=("records",),
+            root=self._explicit_root, is_private_authority_root=self._explicit_root is not None,
+        )
+
+    def has_pending_page_journal(self) -> bool:
+        """Read-only check for uncommitted page-store journals."""
+        try:
+            return self._page_journal().has_pending_journal()
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(f"the page store is unavailable: {exc}") from exc
 
     def _write_file(self, path: Path, data: bytes) -> None:
         try:
@@ -536,15 +565,20 @@ class ReadingStore:
     # ----------------------------------------------------------- whole pages
 
     @contextlib.contextmanager
-    def page_lock(self, *, create: bool) -> Iterator[PrivateJournalStore]:
+    def page_lock(
+        self,
+        *,
+        create: bool,
+        shared: bool = False,
+        recover: bool = True,
+    ) -> Iterator[PrivateJournalStore]:
         """A study worker must never see or replay the journal of unrelated records."""
+        if shared and recover:
+            raise ReadingStoreError("cannot run page-store recovery under a shared read lock")
         try:
-            journal = PrivateJournalStore(
-                self.core_root, subtree="pages", allowed_subtrees=("records",),
-                root=self._explicit_root, is_private_authority_root=self._explicit_root is not None,
-            )
-            with journal.locked(create=create, recover=False) as present:
-                if present:
+            journal = self._page_journal()
+            with journal.locked(create=create, shared=shared, recover=False) as present:
+                if present and recover:
                     def replay(ops: Sequence[Mapping[str, object]]) -> None:
                         if len(ops) != 1 or not isinstance(ops[0], Mapping):
                             raise PrivateJournalError("invalid page journal")

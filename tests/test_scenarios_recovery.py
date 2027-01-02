@@ -430,8 +430,9 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str):
         return
 
     # After the receipt: the commit is irrevocable. Recovery keeps the tree
-    # and only cleans the stale journal; a replay then fails closed, because
-    # this first write in the session left no ledger row to repair from.
+    # and cleans the stale journal; exact replay proves the shared ledgers and
+    # authored files from the committed receipt chain and repairs the session
+    # ledger cleanly (M2 REQ-SAFE-02).
     from learning_os.store.session_ledger import session_ledger as _session_ledger
 
     assert not _session_ledger(ctx.root).is_file()
@@ -452,16 +453,13 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str):
 
     replayed = scenario_harness.launch(
         ctx, _capability_argv(ctx, envelope_path, "stage.progress.update"))
-    assert replayed.returncode == 2, replayed.stdout[-2000:]
+    assert replayed.returncode == 0, replayed.stdout[-2000:] or replayed.stderr[-2000:]
     replayed_response = _response(replayed)
-    assert replayed_response["ok"] is False
-    assert replayed_response["error"]["code"] == "INTERNAL_FAILURE"
-    assert replayed_response["error"]["retryable"] is False
-    assert "reconcile this transaction by hand" in \
-        replayed_response["error"]["message"]
+    assert replayed_response["ok"] is True
+    assert replayed_response["replayed"] is True
+    assert _session_ledger(ctx.root).is_file()
     assert _receipt_names(ctx.root) == committed_names
     assert arch_effects.capture_tree(ctx.root) == committed_tree
-    print(f"characterized after-receipt replay response: {replayed.stdout}")
     scenario_harness.check_witnesses(ctx)
 
 

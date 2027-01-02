@@ -261,20 +261,18 @@ def test_gateway_v2_replay_only_verifies_a_receipt_without_creating_one(
     assert sorted((mini_repo / "work/inbox").glob("*.md")) == captures_before
 
 
-def test_gateway_v2_replay_refuses_to_rebuild_ownership_from_a_lost_ledger(
+def test_gateway_v2_replay_rebuilds_proven_ownership_and_refuses_unproven_ledgers(
     mini_repo: Path, repo_root: Path, tmp_path: Path
 ):
-    """A lost session ledger is reconciled by hand, never reconstructed.
+    """M2 REQ-SAFE-02: clean lost-ledger replay proves shared ledgers from HEAD; tampered ledgers refuse.
 
-    Replay used to rebuild ownership from Receipt V2 after a process died
-    between the durable commit and the ephemeral session-ledger write. It
-    cannot do that safely: rebuilding requires claiming
-    ``revisions.yaml``/``idempotency.yaml``, whose bytes carry rows for many
-    transactions while this receipt proves only its own. Claiming them anyway
-    would launder an unrelated edit into this session's authorship; omitting
-    them would let ``session-end`` commit the authored file while leaving its
-    revision bump out of the same commit. So the replay fails closed, nothing
-    is fabricated, and the operator reconciles manually.
+    When a process dies between the durable commit and the ephemeral
+    session-ledger write, exact replay recovers cleanly ONLY if every authored
+    path matches Receipt V2's ``sha256_after`` AND both shared ledgers
+    (``revisions.yaml``/``idempotency.yaml``) are canonically serialized and
+    provably derived from Git HEAD strictly via valid committed receipts. Any
+    out-of-band edit to the shared ledgers still fails closed with no
+    fabricated replacement ledger.
     """
     _git_init(mini_repo)
     envelope = _envelope(mini_repo, key="capture-replay-ownership-001")
@@ -282,13 +280,28 @@ def test_gateway_v2_replay_refuses_to_rebuild_ownership_from_a_lost_ledger(
     assert committed.returncode == 0, committed.stderr or committed.stdout
     captured = json.loads(committed.stdout)["result"]["captured"]
 
+    # 1. Clean lost session ledger recovers cleanly via receipt-chain proof
     _session_ledger(mini_repo).unlink(missing_ok=True)
     replayed = _run(
         repo_root, mini_repo, tmp_path / "replay-owned.json", envelope,
         replay_only=True,
     )
-    assert replayed.returncode == 2, replayed.stdout or replayed.stderr
-    error = json.loads(replayed.stdout)["error"]
+    assert replayed.returncode == 0, replayed.stdout or replayed.stderr
+    replay_doc = json.loads(replayed.stdout)
+    assert replay_doc["ok"] is True and replay_doc["replayed"] is True
+    assert _session_ledger(mini_repo).is_file()
+    assert (mini_repo / captured).is_file()
+
+    # 2. Tampered shared ledger + lost session ledger MUST still fail closed
+    _session_ledger(mini_repo).unlink(missing_ok=True)
+    rev_path = mini_repo / "operations" / "transactions" / "revisions.yaml"
+    rev_path.write_text(rev_path.read_text(encoding="utf-8") + "# hand edit\n", encoding="utf-8")
+    refused = _run(
+        repo_root, mini_repo, tmp_path / "replay-tampered.json", envelope,
+        replay_only=True,
+    )
+    assert refused.returncode == 2, refused.stdout or refused.stderr
+    error = json.loads(refused.stdout)["error"]
     assert error["code"] == "INTERNAL_FAILURE"
     assert error["retryable"] is False
     assert "cannot prove the bytes" in error["message"]
@@ -296,8 +309,6 @@ def test_gateway_v2_replay_refuses_to_rebuild_ownership_from_a_lost_ledger(
         "a refused repair must not fabricate a replacement ownership ledger"
     )
 
-    # The write really did land; it is simply not claimed by this session.
-    assert (mini_repo / captured).is_file()
     ended = subprocess.run(
         [sys.executable, str(repo_root / "tools/los.py"), "--root", str(mini_repo),
          "session-end"],

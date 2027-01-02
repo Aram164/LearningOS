@@ -26,16 +26,18 @@ from learning_os.store.contracts.json_schema import ContractValidationError, val
 from learning_os.store.private_journal import (
     PrivateJournalError,
     PrivateJournalStore,
+    PrivateJournalUncertainError,
     parse_strict_json_object,
     record_json_bytes,
 )
 
-ALLOWED_SUBTREES = ("marks", "exercises")
+ALLOWED_SUBTREES = ("marks", "exercises", "idempotency")
 STUDY_SUBDIR = "study"
 MARKS_SCHEMA = "study-marks.schema.json"
 EXERCISE_SCHEMA = "study-exercise.schema.json"
 MARKS_REL = "marks/understood.json"
 EXERCISE_DIR = "exercises"
+IDEMPOTENCY_DIR = "idempotency"
 _EXERCISE_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 EXERCISE_STATUSES = frozenset({"active", "withdrawn", "rejected"})
 _EXERCISE_CONTENT_FIELDS = (
@@ -45,6 +47,14 @@ _EXERCISE_CONTENT_FIELDS = (
 
 class StudyStoreError(Exception):
     """Raised when the private study store cannot be read or written."""
+
+
+class StudyConflictError(StudyStoreError):
+    """Raised on idempotency intent conflict."""
+
+
+class StudyUncertainError(StudyStoreError):
+    """Raised when a private study write failed with incomplete rollback."""
 
 
 class StudyCorruptRecordError(StudyStoreError):
@@ -368,3 +378,256 @@ class StudyStore:
             record["status"] = status
             self._write_exercise_locked(record, create_only=False)
             return record
+
+    # ---------------------------------------------- pending recovery & batching
+
+    def has_pending_journal(self) -> bool:
+        """Read-only check for uncommitted StudyStore journals (used by backup_manifest)."""
+        try:
+            return self._journal.has_pending_journal()
+        except PrivateJournalError as exc:
+            raise StudyStoreError(str(exc)) from exc
+
+    def pending_journal_names(self) -> list[str]:
+        try:
+            return self._journal.pending_journal_names()
+        except PrivateJournalError as exc:
+            raise StudyStoreError(str(exc)) from exc
+
+    def recover_or_quarantine(self, *, quarantine_corrupt: bool = False) -> dict[str, list[str]]:
+        """Replay valid pending journals and optionally quarantine unreadable ones non-destructively."""
+        try:
+            with self.locked(create=False, shared=False, recover=False) as present:
+                if not present:
+                    return {"replayed": [], "removed_temps": [], "quarantined": []}
+                quarantined: list[str] = []
+                if quarantine_corrupt:
+                    quarantined = self._journal.quarantine_corrupt_journals()
+                replayed, removed_temps = self._journal.recover_pending(scan_stale_temps=True)
+                return {
+                    "replayed": replayed,
+                    "removed_temps": removed_temps,
+                    "quarantined": quarantined,
+                }
+        except PrivateJournalError as exc:
+            raise StudyStoreError(str(exc)) from exc
+
+    def _idempotency_rel(self, op_id: str) -> str:
+        digest = hashlib.sha256(op_id.encode("utf-8")).hexdigest()[:32]
+        return f"{IDEMPOTENCY_DIR}/op-{digest}.json"
+
+    def _read_idempotency_unlocked(self, op_id: str) -> dict[str, object] | None:
+        rel = self._idempotency_rel(op_id)
+        path = self.root / rel
+        if not path.exists():
+            return None
+        try:
+            raw = self._journal.read_file_bytes(path)
+            return parse_strict_json_object(raw, source_label=f"idempotency {op_id}")
+        except PrivateJournalError as exc:
+            raise StudyCorruptRecordError(str(exc)) from exc
+
+    def replay_operation(
+        self,
+        op_id: str,
+        *,
+        intent_sha256: str,
+    ) -> dict[str, object] | None:
+        """Return prior idempotency record for an exact retry, or None if absent.
+
+        Raises ``StudyConflictError`` if ``op_id`` was committed with a
+        different ``intent_sha256``. Enriches the returned record with the
+        current live status of every referenced exercise so withdrawn or
+        rejected exercises are never presented as still active.
+        """
+        with self.locked(shared=True) as present:
+            if not present:
+                return None
+            prior = self._read_idempotency_unlocked(op_id)
+            if prior is None:
+                return None
+            if str(prior.get("intent_sha256")) != intent_sha256:
+                raise StudyConflictError(
+                    f"idempotency conflict for op_id {op_id!r}: intent differs"
+                )
+            out = dict(prior)
+            prior_ids = prior.get("exercise_ids")
+            current_statuses: dict[str, str] = {}
+            if isinstance(prior_ids, list):
+                for eid in prior_ids:
+                    row = self._read_exercise_unlocked(str(eid))
+                    current_statuses[str(eid)] = str(row.get("status") or "active")
+            out["current_statuses"] = current_statuses
+            return out
+
+    def save_exercises_batch(
+        self,
+        records: Sequence[Mapping[str, object]],
+        *,
+        op_id: str | None = None,
+        intent_sha256: str | None = None,
+        create_only: bool = True,
+        response_payload: Mapping[str, object] | None = None,
+    ) -> tuple[list[dict[str, object]], bool]:
+        """Atomically persist one or more private exercises with optional op_id idempotency.
+
+        Returns ``(stored_records, replayed)``. Either all exercises and the
+        idempotency record commit together or none do (eliminating R2 H1/F2
+        partial multi-item ENOSPC wedges and private-only replay refusals).
+        """
+        if not records:
+            return [], False
+        prepared: list[dict[str, object]] = []
+        seen_ids: set[str] = set()
+        for raw_rec in records:
+            candidate = dict(raw_rec)
+            ex_id_obj = candidate.get("id")
+            if not valid_exercise_id(ex_id_obj):
+                raise StudyStoreError(f"invalid exercise ID: {ex_id_obj!r}")
+            ex_id = str(ex_id_obj)
+            if ex_id in seen_ids:
+                raise StudyStoreError(f"duplicate exercise ID in batch: {ex_id!r}")
+            seen_ids.add(ex_id)
+            _day(candidate.get("kept_on"), label="kept_on")
+            if not isinstance(candidate.get("run"), str):
+                raise StudyStoreError("an exercise needs its run ID")
+            expected_sha = exercise_content_sha256(candidate)
+            if "sha256" in candidate and str(candidate["sha256"]) != expected_sha:
+                raise StudyStoreError("exercise sha256 does not match its content")
+            candidate["sha256"] = expected_sha
+            if candidate.get("status") not in EXERCISE_STATUSES:
+                raise StudyStoreError("exercise status must be active, withdrawn or rejected")
+            prepared.append(self._validate_exercise(candidate))
+
+        effective_intent = intent_sha256 or hashlib.sha256(_canonical(prepared)).hexdigest()
+        with self.locked(create=True):
+            if op_id is not None:
+                prior = self._read_idempotency_unlocked(op_id)
+                if prior is not None:
+                    if str(prior.get("intent_sha256")) != effective_intent:
+                        raise StudyConflictError(
+                            f"idempotency conflict for op_id {op_id!r}: intent differs"
+                        )
+                    prior_ids = prior.get("exercise_ids")
+                    out_rows: list[dict[str, object]] = []
+                    if isinstance(prior_ids, list):
+                        for eid in prior_ids:
+                            row = self._read_exercise_unlocked(str(eid))
+                            out_rows.append(row)
+                    return out_rows, True
+
+            ops: list[dict[str, object]] = []
+            final_rows: list[dict[str, object]] = []
+            for checked in prepared:
+                ex_id = str(checked["id"])
+                existing_path = self._exercise_file(ex_id)
+                if existing_path.exists():
+                    existing = self._read_exercise_unlocked(ex_id)
+                    if create_only:
+                        raise StudyExerciseExistsError(
+                            f"private exercise {ex_id} already exists"
+                        )
+                    if exercise_content_sha256(existing) != exercise_content_sha256(checked):
+                        raise StudyStoreError(f"private exercise {ex_id} content is immutable")
+                    checked["kept_at_ns"] = existing["kept_at_ns"]
+                else:
+                    checked["kept_at_ns"] = time.time_ns()
+                ops.append({
+                    "op": "write",
+                    "path": f"{EXERCISE_DIR}/{ex_id}.json",
+                    "data": record_json_bytes(checked).decode("utf-8"),
+                    "create_only": False,
+                })
+                final_rows.append(checked)
+            if op_id is not None:
+                idem_doc: dict[str, object] = {
+                    "schema_version": 1,
+                    "op_id": op_id,
+                    "action": "save_exercises_batch",
+                    "intent_sha256": effective_intent,
+                    "exercise_ids": [str(r["id"]) for r in final_rows],
+                }
+                if response_payload is not None:
+                    idem_doc["response"] = dict(response_payload)
+                ops.append({
+                    "op": "write",
+                    "path": self._idempotency_rel(op_id),
+                    "data": record_json_bytes(idem_doc).decode("utf-8"),
+                    "create_only": False,
+                })
+            try:
+                self._journal.commit(ops)
+            except PrivateJournalUncertainError as exc:
+                raise StudyUncertainError(str(exc)) from exc
+            except PrivateJournalError as exc:
+                raise StudyStoreError(str(exc)) from exc
+            return final_rows, False
+
+    def set_exercises_status_batch(
+        self,
+        updates: Sequence[tuple[str, str]],
+        *,
+        op_id: str | None = None,
+        intent_sha256: str | None = None,
+        response_payload: Mapping[str, object] | None = None,
+    ) -> tuple[list[dict[str, object]], bool]:
+        """Atomically update statuses of one or more private exercises with optional op_id replay."""
+        if not updates:
+            return [], False
+        for _eid, status in updates:
+            if status not in EXERCISE_STATUSES:
+                raise StudyStoreError(f"unknown exercise status: {status!r}")
+        effective_intent = intent_sha256 or hashlib.sha256(
+            _canonical([[eid, st] for eid, st in updates])
+        ).hexdigest()
+        with self.locked(create=True):
+            if op_id is not None:
+                prior = self._read_idempotency_unlocked(op_id)
+                if prior is not None:
+                    if str(prior.get("intent_sha256")) != effective_intent:
+                        raise StudyConflictError(
+                            f"idempotency conflict for op_id {op_id!r}: intent differs"
+                        )
+                    prior_ids = prior.get("exercise_ids")
+                    out_rows: list[dict[str, object]] = []
+                    if isinstance(prior_ids, list):
+                        for eid in prior_ids:
+                            out_rows.append(self._read_exercise_unlocked(str(eid)))
+                    return out_rows, True
+
+            ops: list[dict[str, object]] = []
+            updated_rows: list[dict[str, object]] = []
+            for eid, status in updates:
+                record = self._read_exercise_unlocked(eid)
+                record["status"] = status
+                checked = self._validate_exercise(record)
+                ops.append({
+                    "op": "write",
+                    "path": f"{EXERCISE_DIR}/{eid}.json",
+                    "data": record_json_bytes(checked).decode("utf-8"),
+                    "create_only": False,
+                })
+                updated_rows.append(checked)
+            if op_id is not None:
+                idem_doc: dict[str, object] = {
+                    "schema_version": 1,
+                    "op_id": op_id,
+                    "action": "set_exercises_status_batch",
+                    "intent_sha256": effective_intent,
+                    "exercise_ids": [eid for eid, _ in updates],
+                }
+                if response_payload is not None:
+                    idem_doc["response"] = dict(response_payload)
+                ops.append({
+                    "op": "write",
+                    "path": self._idempotency_rel(op_id),
+                    "data": record_json_bytes(idem_doc).decode("utf-8"),
+                    "create_only": False,
+                })
+            try:
+                self._journal.commit(ops)
+            except PrivateJournalUncertainError as exc:
+                raise StudyUncertainError(str(exc)) from exc
+            except PrivateJournalError as exc:
+                raise StudyStoreError(str(exc)) from exc
+            return updated_rows, False

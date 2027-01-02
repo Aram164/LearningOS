@@ -33,7 +33,7 @@ from learning_os.derive.retention import (
 from learning_os.derive.surroundings import nearest_topics
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form, note_math
-from learning_os.domain.failures import WriteRefused
+from learning_os.domain.failures import TransactionIdempotencyConflict, WriteRefused
 from learning_os.domain.practice import (
     exercise_label,
     exercise_marker,
@@ -120,9 +120,11 @@ from learning_os.store.receipt_chain import (
     receipt_run_items as _receipt_run_items,
 )
 from learning_os.store.study_store import (
+    StudyConflictError,
     StudyExerciseExistsError,
     StudyStore,
     StudyStoreError,
+    StudyUncertainError,
     exercise_content_sha256,
 )
 from learning_os.store.transactions import parse_expected_revisions
@@ -1125,6 +1127,38 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     # 1. form
     items: list[Item] = [_validate_item_form(item, i + 1, total) for i, item in enumerate(items_raw)]
 
+    # 1b. single-store boundary (M2-R11-R13): one request owns one store.
+    has_private_items = any(_is_private_exercise(item) for item in items)
+    has_canonical_items = any(not _is_private_exercise(item) for item in items)
+    if has_private_items and has_canonical_items:
+        raise _refusal(
+            "a single study.save cannot mix private exercises with public notes or connections; "
+            "save them in separate operations.",
+            "study.save.mixed-store",
+        )
+
+    # 1c. exact replay for private-only study.save before duplicate checks.
+    checking = ctx.invocation == "check"
+    if has_private_items and not has_canonical_items and not checking and request is not None:
+        try:
+            prior = StudyStore(root).replay_operation(
+                request.idempotency_key, intent_sha256=request.intent_sha256,
+            )
+        except StudyConflictError as exc:
+            raise TransactionIdempotencyConflict(str(exc)) from exc
+        except (StudyStoreError, OSError) as exc:
+            raise _refusal(
+                f"the private study folder could not be read: {exc}",
+                "study.save.private-unreadable",
+            ) from exc
+        if prior is not None and isinstance(prior.get("response"), dict):
+            replayed_payload = dict(cast(dict[str, object], prior["response"]))
+            replayed_payload["replayed"] = True
+            current_statuses = prior.get("current_statuses")
+            if isinstance(current_statuses, dict):
+                replayed_payload["current_statuses"] = dict(current_statuses)
+            return Result(replayed_payload, private_writes=True)
+
     # 2. names resolved
     repo = ctx.repo()
     material = MaterialResolver(root, repo)
@@ -1638,37 +1672,6 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
         if exercise_id not in response_created:
             response_created.append(exercise_id)
 
-    checking = ctx.invocation == "check"
-    private_applied = False
-    if planned_private and not checking and request is not None:
-        store = StudyStore(root)
-        for record, row, is_new in planned_private:
-            if not is_new:
-                private_applied = True
-                continue
-            try:
-                saved = store.save_exercise(record, create_only=True)
-            except StudyExerciseExistsError as exc:
-                existing = None
-                try:
-                    existing = store.exercise(str(record["id"]))
-                except StudyStoreError:
-                    existing = None
-                if existing is not None and existing.get("sha256") == exercise_content_sha256(record):
-                    private_applied = True
-                    continue
-                raise _refusal(
-                    f"the private study folder could not be written: {exc}",
-                    "study.save.private-refused",
-                ) from exc
-            except OSError as exc:
-                raise _refusal(
-                    f"the private study folder could not be written: {exc}",
-                    "study.save.private-refused",
-                ) from exc
-            row["id"] = str(saved["id"])
-            private_applied = True
-
     private_only = bool(planned_private) and not writes
     payload: dict[str, object] = {
         "ok": True,
@@ -1680,6 +1683,40 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
         "private_only": private_only,
         "connections": connection_results,
     }
+
+    private_applied = False
+    if planned_private and not checking and request is not None:
+        store = StudyStore(root)
+        to_write = [record for record, _row, is_new in planned_private if is_new]
+        if to_write:
+            try:
+                saved_rows, was_replayed = store.save_exercises_batch(
+                    to_write,
+                    op_id=request.idempotency_key,
+                    intent_sha256=request.intent_sha256,
+                    create_only=True,
+                    response_payload=payload,
+                )
+            except StudyConflictError as exc:
+                raise TransactionIdempotencyConflict(str(exc)) from exc
+            except StudyUncertainError as exc:
+                raise _refusal(
+                    f"the private study save outcome is uncertain: {exc}",
+                    "study.save.private-uncertain",
+                ) from exc
+            except (StudyExerciseExistsError, StudyStoreError, OSError) as exc:
+                raise _refusal(
+                    f"the private study folder could not be written: {exc}",
+                    "study.save.private-refused",
+                ) from exc
+            saved_by_id = {str(item["id"]): item for item in saved_rows}
+            for record, row, is_new in planned_private:
+                if is_new and str(record["id"]) in saved_by_id:
+                    row["id"] = str(saved_by_id[str(record["id"])]["id"])
+            if was_replayed:
+                payload["replayed"] = True
+        private_applied = True
+
     if checking or writes or request is None or not private_applied:
         return Result(
             payload,
@@ -2092,12 +2129,40 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                 "note.revise or concept.relations.change.",
                 "study.take-back.wrong-entrance",
             )
+    checking = ctx.invocation == "check"
+    if not checking and request is not None:
+        try:
+            prior = StudyStore(root).replay_operation(
+                request.idempotency_key, intent_sha256=request.intent_sha256,
+            )
+        except StudyConflictError as exc:
+            raise TransactionIdempotencyConflict(str(exc)) from exc
+        except (StudyStoreError, OSError) as exc:
+            raise _refusal(
+                f"the private study folder could not be read: {exc}",
+                "study.take-back.private-unreadable",
+            ) from exc
+        if prior is not None and isinstance(prior.get("response"), dict):
+            replayed_payload = dict(cast(dict[str, object], prior["response"]))
+            replayed_payload["replayed"] = True
+            current_statuses = prior.get("current_statuses")
+            if isinstance(current_statuses, dict):
+                replayed_payload["current_statuses"] = dict(current_statuses)
+            return Result(replayed_payload, private_writes=True)
     receipts = receipt_documents(root)
     private_records = {
         str(record["id"]): record
         for record in _private_exercise_records(root, "study.take-back.private-unreadable")
     }
     targets, target_is_takeback = _takeback_targets(root, req, receipts, private_records)
+    has_private_targets = any(item_id in private_records for item_id, _fp, _src in targets)
+    has_canonical_targets = any(item_id not in private_records for item_id, _fp, _src in targets)
+    if has_private_targets and has_canonical_targets:
+        raise _refusal(
+            "a single study.take-back cannot mix private exercises with public notes or connections; "
+            "take them back in separate operations.",
+            "study.take-back.mixed-store",
+        )
     action = _takeback_action_name(req, target_is_takeback)
     repo = ctx.repo()
     folded = fold_contribution_states(receipts)
@@ -2313,20 +2378,6 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
         )
     except ValueError as exc:
         raise _refusal(str(exc), "study.take-back.bad-expected-revision") from exc
-    # The private half is written last here: nothing after it can still refuse.
-    checking = ctx.invocation == "check"
-    private_applied = False
-    if private_changes and not checking and request is not None:
-        store = StudyStore(root)
-        for exercise_id, new_state in private_changes:
-            try:
-                store.set_exercise_status(exercise_id, new_state)
-            except (StudyStoreError, OSError) as exc:
-                raise _refusal(
-                    f"the private study folder could not be written: {exc}",
-                    "study.take-back.private-refused",
-                ) from exc
-        private_applied = True
     artifact_ids: list[str] = []
     if request is not None:
         artifact_ids.append(request_artifact_id("study.take-back", request.idempotency_key))
@@ -2343,6 +2394,32 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
         "notes": note_results,
         "private_only": bool(private_changes) and not writes,
     }
+    # The private half is written atomically in one journaled batch.
+    private_applied = False
+    if private_changes and not checking and request is not None:
+        store = StudyStore(root)
+        try:
+            _updated, was_replayed = store.set_exercises_status_batch(
+                private_changes,
+                op_id=request.idempotency_key,
+                intent_sha256=request.intent_sha256,
+                response_payload=payload,
+            )
+        except StudyConflictError as exc:
+            raise TransactionIdempotencyConflict(str(exc)) from exc
+        except StudyUncertainError as exc:
+            raise _refusal(
+                f"the private study update outcome is uncertain: {exc}",
+                "study.take-back.private-uncertain",
+            ) from exc
+        except (StudyStoreError, OSError) as exc:
+            raise _refusal(
+                f"the private study folder could not be written: {exc}",
+                "study.take-back.private-refused",
+            ) from exc
+        if was_replayed:
+            payload["replayed"] = True
+        private_applied = True
     if checking or writes or request is None or not private_applied:
         return Result(
             payload,

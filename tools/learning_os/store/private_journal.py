@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import stat
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +29,7 @@ from learning_os.store.contracts.write_scopes import (
     path_segment,
     relative_path,
 )
-from learning_os.store.fs import iter_non_symlink_files, sync_fd
+from learning_os.store.fs import iter_non_symlink_files, sync_directory, sync_fd
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.study_fence import READING_MEMORY_DIRNAME
 
@@ -39,6 +40,10 @@ MATERIALS_DIRNAME = "materials"
 
 class PrivateJournalError(Exception):
     """Raised when private-authority boundary checks or journaled I/O fail."""
+
+
+class PrivateJournalUncertainError(PrivateJournalError):
+    """Raised when rollback or barrier cleanup fails and outcome is unproved."""
 
 
 class PrivateAuthorityError(PrivateJournalError):
@@ -326,16 +331,13 @@ class PrivateJournalStore:
             ) from exc
 
     def _fsync_dir(self, path: Path) -> None:
+        """Make directory entries durable via F_FULLFSYNC/fsync; never swallow errors."""
         try:
-            descriptor = os.open(path, os.O_RDONLY)
-        except OSError:
-            return
-        try:
-            os.fsync(descriptor)
-        except OSError:
-            pass
-        finally:
-            os.close(descriptor)
+            sync_directory(path)
+        except OSError as exc:
+            raise PrivateJournalError(
+                f"private store directory barrier failed for {path}: {exc}"
+            ) from exc
 
     def has_pending_journal(self) -> bool:
         """True if .journal holds uncommitted *.json journal entries (read-only check)."""
@@ -661,13 +663,58 @@ class PrivateJournalStore:
             else:
                 raise PrivateJournalError(f"unknown journal operation: {op!r}")
 
+    def _snapshot_targets(
+        self,
+        operations: Sequence[Mapping[str, object]],
+    ) -> list[tuple[str, bytes | None]]:
+        """Capture pre-mutation bytes (or None if absent) for atomic rollback on apply error."""
+        seen: set[str] = set()
+        snapshots: list[tuple[str, bytes | None]] = []
+        for operation in operations:
+            rel = operation.get("path")
+            if not isinstance(rel, str):
+                continue
+            clean_rel = relative_path(rel)
+            if clean_rel in seen:
+                continue
+            seen.add(clean_rel)
+            target = self.root / clean_rel
+            if target.exists():
+                snapshots.append((clean_rel, self.read_file_bytes(target)))
+            else:
+                snapshots.append((clean_rel, None))
+        return snapshots
+
+    def _rollback_targets(self, snapshots: Sequence[tuple[str, bytes | None]]) -> None:
+        """Restore targets to their pre-commit snapshot after a failed apply."""
+        for clean_rel, original in reversed(snapshots):
+            target = self.root / clean_rel
+            if original is None:
+                if target.exists():
+                    target.unlink()
+                    self._fsync_dir(target.parent)
+            else:
+                self._write_rel_bytes(
+                    clean_rel,
+                    original,
+                    allow_journal=False,
+                    create_only=False,
+                    verify_existing=False,
+                )
+
     def commit(
         self,
         operations: Sequence[Mapping[str, object]],
         *,
         apply_fn: Callable[[Sequence[Mapping[str, object]]], None] | None = None,
     ) -> None:
-        """Journal, fsync, apply, remove journal, and fsync directory under LOCK_EX."""
+        """Journal, fsync, apply, remove journal, and fsync directory under LOCK_EX.
+
+        If ``apply_fn`` fails (e.g. ENOSPC on item 2), rolls back all touched
+        targets and removes the uncommitted journal so subsequent unrelated
+        writes never resurrect a reported-failed operation. If rollback or
+        journal removal itself fails, raises ``PrivateJournalUncertainError``.
+        """
         if not operations:
             return
         if self._lock_depth <= 0 or self._lock_shared:
@@ -682,22 +729,72 @@ class PrivateJournalStore:
         journal_rel = f".journal/{journal_name}"
         journal = self.root / ".journal" / path_segment(journal_name)
         applier = apply_fn if apply_fn is not None else self.apply_operations
+        snapshots = self._snapshot_targets(operations)
+        journal_written = False
         try:
             self._write_rel_bytes(journal_rel, payload, allow_journal=True, verify_existing=False)
+            journal_written = True
             applier(operations)
             journal.unlink()
             self._fsync_dir(journal.parent)
-        except PrivateJournalError:
-            raise
-        except OSError as exc:
+        except (PrivateJournalError, OSError) as exc:
+            if journal_written:
+                try:
+                    self._rollback_targets(snapshots)
+                    if journal.exists():
+                        journal.unlink()
+                        self._fsync_dir(journal.parent)
+                except (PrivateJournalError, OSError) as rb_exc:
+                    raise PrivateJournalUncertainError(
+                        f"private store write failed ({exc}) and rollback was incomplete ({rb_exc}); "
+                        "explicit recovery required"
+                    ) from exc
+            if isinstance(exc, PrivateJournalError):
+                raise
             raise PrivateJournalError(
-                f"the private store cannot be written: {exc}"
+                f"the private store cannot be written (rolled back cleanly): {exc}"
             ) from exc
+
+    def quarantine_corrupt_journals(self) -> list[str]:
+        """Non-destructively move unreadable .journal/*.json files into .quarantine/ under LOCK_EX."""
+        if self._lock_depth <= 0 or self._lock_shared:
+            raise PrivateJournalError("journal quarantine requires an exclusive store lock")
+        journal_dir = self.root / ".journal"
+        self._check_dir_no_symlink(journal_dir)
+        if not journal_dir.is_dir():
+            return []
+        quarantined: list[str] = []
+        qdir = self.root / ".quarantine"
+        for path in sorted(journal_dir.iterdir()):
+            if path.is_symlink():
+                raise PrivateJournalError(f"private store holds symlink inside .journal: {path.name}")
+            if path.name.startswith(".") or not path.name.endswith(".json"):
+                continue
+            corrupt = False
+            try:
+                parsed = parse_strict_json_object(
+                    self.read_file_bytes(path), source_label=f"journal {path.name}"
+                )
+                ops_raw = parsed.get("operations")
+                if not isinstance(ops_raw, list):
+                    corrupt = True
+            except (PrivateJournalError, OSError, ValueError):
+                corrupt = True
+            if corrupt:
+                self._ensure_single_dir(qdir)
+                dest = qdir / f"{path.name}.{time.time_ns()}.corrupt"
+                os.replace(path, dest)
+                quarantined.append(dest.name)
+        if quarantined:
+            self._fsync_dir(qdir)
+            self._fsync_dir(journal_dir)
+        return quarantined
 
     def recover_pending(
         self,
         *,
         apply_fn: Callable[[Sequence[Mapping[str, object]]], None] | None = None,
+        scan_stale_temps: bool = False,
     ) -> tuple[list[str], list[str]]:
         """Replay pending .journal/*.json entries and clean stale temp files under LOCK_EX."""
         if self._lock_depth <= 0 or self._lock_shared:
@@ -742,7 +839,9 @@ class PrivateJournalStore:
                     raise PrivateJournalError(
                         f"cannot clean stale private-store temp file {stale.name}: {exc}"
                     ) from exc
-        if self.root.is_dir():
+        # Avoid O(N) full-subtree walks on clean writes; scan subtrees only when
+        # a journal actually replayed or caller requested explicit recovery sweep.
+        if (scan_stale_temps or replayed) and self.root.is_dir():
             for tree in sorted(self.root.iterdir()):
                 if tree.name.startswith(".") or tree.name not in self._allowed_subtrees:
                     continue

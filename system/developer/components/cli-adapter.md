@@ -16,7 +16,7 @@ Parse CLI requests and render operation outcomes without owning semantic rules.
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `derived-store`, `diagnostics`, `domain`, `evidence`, `learner-derivations`, `loading`, `materials`, `operation-handlers`, `operation-pipeline`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`.
+Depends on: `contracts`, `derived-store`, `diagnostics`, `domain`, `evidence`, `learner-derivations`, `loading`, `materials`, `operation-handlers`, `operation-pipeline`, `private-memory`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`.
 
 Used by: none.
 <!-- system-map:end -->

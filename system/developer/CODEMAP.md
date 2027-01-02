@@ -42,6 +42,8 @@ and what it still drags along run `tools/system_map.py --after [BASE]`.
 - `practice` — The practice verification sidecar and its one-way LearnKit export: loading
 `knowledge/practice-index.yaml`, item eligibility, and append-only card
 delivery (ADR-024).
+- `private-memory` — Persist private learner memory, study marks, private exercises, and expiring chat
+questions strictly outside Core Git with atomic framing, idempotency, and recovery.
 - `projection` — Publish deterministic views and the producer-owned manifest from loaded state.
 - `search` — Build bounded searchable views over already-loaded knowledge; full-text PDF material page search lives in `materials`.
 - `semantics` — Interpret evidence through predicates, policy, lineage, dossiers and proposals.

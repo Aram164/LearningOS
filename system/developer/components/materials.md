@@ -10,9 +10,6 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/material_analysis.py`
 - `tools/learning_os/store/material_observations.py`
 - `tools/learning_os/store/observations.py`
-- `tools/learning_os/store/private_journal.py`
-- `tools/learning_os/store/study_store.py`
-- `tools/learning_os/store/chat_questions.py`
 
 ## Entry points
 
@@ -20,14 +17,13 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/materials/slices.py::build_unit_slices`; `tools/learning_os/store/materials/page_text.py::read_page`: the one text of a page and its doubts, from `tools/learning_os/store/materials/page_signs.py::page_sheets` and `tools/learning_os/store/materials/font_signs.py::Face` (ADR-035)
 - `tools/learning_os/store/materials/search_index.py::execute_search`
 - `tools/learning_os/store/materials/reading_cards.py::ReadingStore`
-- `tools/learning_os/store/study_store.py::StudyStore`
 
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `derived-store`, `diagnostics`, `domain`, `loading`, `transactions`.
+Depends on: `contracts`, `derived-store`, `diagnostics`, `domain`, `loading`, `private-memory`, `transactions`.
 
-Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`, `derived-store`, `learner-derivations`, `legacy-archive`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `practice`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
+Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`, `derived-store`, `learner-derivations`, `legacy-archive`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `practice`, `private-memory`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

@@ -27,8 +27,14 @@ from learning_os.domain.failures import ToolFailure, WriteRefused
 from learning_os.domain.transaction import TransactionResult
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import GATEWAY_CHANNELS
-from learning_os.store.evidence import shared_ledgers_canonical, shared_ledgers_proven_since
+from learning_os.store.evidence import (
+    dump_idempotency_entries,
+    shared_ledgers_canonical,
+    shared_ledgers_proven_since,
+    verify_idempotency_ledger_rows,
+)
 from learning_os.store.fs import clean_git_env
+from learning_os.store.revisions import dump_revisions
 from learning_os.store.session_ledger import SESSION_LEDGER_STALE_HOURS
 from learning_os.store.session_ledger import close_session_ledger as _close_session_ledger
 from learning_os.store.session_ledger import current_session_id as _current_session_id
@@ -928,11 +934,82 @@ def repair_replayed_session_ownership(root: Path,
             return
         if _receipt_released(root, session, receipt_relative, receipt_sha256):
             return
-        raise _ReplayRecoveryError(
-            "cannot repair session ownership: the session ledger is gone, and this "
-            "receipt cannot prove the bytes of the shared revision and idempotency "
-            "ledgers — reconcile this transaction by hand"
-        )
+        # First-write after-receipt-before-bookkeeping recovery (REQ-SAFE-02):
+        # Rebuild the missing session ledger ONLY when (1) every authored file
+        # and the receipt itself still match the receipt's proven sha256_after,
+        # AND (2) both shared ledgers (revisions.yaml, idempotency.yaml) are
+        # canonically serialized and provably derived from Git HEAD (or empty
+        # baseline when no git HEAD exists) strictly through valid committed
+        # receipts. Any out-of-band edit anywhere fails closed without writing
+        # a replacement ledger.
+        for relative, state in authored.items():
+            if _session_path_state(root, relative) != _row_proven_state(state):
+                raise _ReplayRecoveryError(
+                    "cannot repair session ownership: "
+                    f"{relative} changed since its recorded transaction"
+                )
+        empty_rev_sha = hashlib.sha256(dump_revisions({}).encode("utf-8")).hexdigest()
+        empty_idem_sha = hashlib.sha256(
+            dump_idempotency_entries({}).encode("utf-8")
+        ).hexdigest()
+        has_head = (root / ".git").exists() and _current_head(root) is not None
+        if has_head:
+            head_rev_blob = _git_tree_blob(root, "HEAD", "operations/transactions/revisions.yaml")
+            head_idem_blob = _git_tree_blob(root, "HEAD", "operations/transactions/idempotency.yaml")
+            base_rev_sha = (
+                hashlib.sha256(head_rev_blob).hexdigest()
+                if head_rev_blob is not None
+                else empty_rev_sha
+            )
+            base_idem_sha = (
+                hashlib.sha256(head_idem_blob).hexdigest()
+                if head_idem_blob is not None
+                else empty_idem_sha
+            )
+            ledgers_proven = shared_ledgers_proven_since(
+                root,
+                revisions_sha256=base_rev_sha,
+                idempotency_sha256=base_idem_sha,
+            )
+        else:
+            ledgers_proven = shared_ledgers_proven_since(
+                root,
+                revisions_sha256=empty_rev_sha,
+                idempotency_sha256=empty_idem_sha,
+            )
+            if not ledgers_proven and shared_ledgers_canonical(root):
+                failures, _unverified = verify_idempotency_ledger_rows(root)
+                ledgers_proven = not failures
+        if not ledgers_proven:
+            raise _ReplayRecoveryError(
+                "cannot repair session ownership: the session ledger is gone, and this "
+                "receipt cannot prove the bytes of the shared revision and idempotency "
+                "ledgers — reconcile this transaction by hand"
+            )
+        actor = origin or "unknown"
+        repaired: dict[str, dict[str, str]] = {}
+        for relative, state in authored.items():
+            stamped = dict(state)
+            stamped["channel"] = actor
+            stamped["recorded_at"] = _stamp_session_row(
+                root, relative, actor
+            )["recorded_at"]
+            repaired[relative] = stamped
+        for ledger_relative in UNPROVABLE_AGGREGATE_LEDGERS:
+            if (root / ledger_relative).is_file():
+                repaired[ledger_relative] = _stamp_session_row(
+                    root, ledger_relative, actor
+                )
+        try:
+            _write_session_ledger(
+                root, repaired, session, version=1, state="recording",
+                review=None, commit_sha=None,
+            )
+        except WriteRefused as exc:
+            raise _ReplayRecoveryError(
+                f"cannot repair replayed session ownership: {exc}"
+            ) from exc
+        return
     try:
         envelope = _load_session_ledger(root, session)
     except WriteRefused as exc:

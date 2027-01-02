@@ -16,7 +16,7 @@ Enumerate and verify the declared backup boundary with explicit exclusions.
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `loading`, `materials`, `projection`, `validation`.
+Depends on: `contracts`, `loading`, `materials`, `private-memory`, `projection`, `validation`.
 
 Used by: `operation-handlers`, `operation-pipeline`.
 <!-- system-map:end -->

@@ -26,6 +26,7 @@ from learning_os.store.contracts.write_scopes import (
     guard_tool_output_path,
     path_segment,
 )
+from learning_os.store.diary import DiaryError, DiaryStore
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError, store_root
 from learning_os.store.materials.research_store import (
     ANCHOR_SCHEMA,
@@ -37,6 +38,7 @@ from learning_os.store.materials.research_store import (
     verify_record_integrity,
 )
 from learning_os.store.private_journal import PrivateJournalError, parse_strict_json_object
+from learning_os.store.study_store import StudyStore, StudyStoreError
 
 #: The private reading store (ADR-021): a backup root only while it exists.
 READING_MEMORY = "reading-memory"
@@ -377,6 +379,12 @@ def _load_contract(root: Path) -> dict[str, Any]:
                 raise BackupManifestError(f"backup root {label}.{field} must be a string list")
             for item in entries:
                 _safe_relative(item)
+        if "exempt_derived" in row:
+            exempt = row["exempt_derived"]
+            if not isinstance(exempt, list) or any(not isinstance(item, str) for item in exempt):
+                raise BackupManifestError(f"backup root {label}.exempt_derived must be a string list")
+            for item in exempt:
+                _safe_relative(item)
     return value
 
 
@@ -702,15 +710,42 @@ def build_backup_manifest(
         shipped_before: list[str] | None = None
         aliases_before: dict[str, str] | None = None
         try:
-            with (
-                ReadingStore(root, root=authority).locked(create=False)
+            reading_store = (
+                ReadingStore(root, root=authority)
                 if label == READING_MEMORY
-                else contextlib.nullcontext(True),
-                ReadingStore(root, root=authority).page_lock(create=False)
-                if label == READING_MEMORY else contextlib.nullcontext(),
+                else None
+            )
+            with (
+                reading_store.locked(create=False, shared=True, recover=False)
+                if reading_store is not None
+                else contextlib.nullcontext(True)
+            ) as reading_present, (
+                reading_store.page_lock(create=False, shared=True, recover=False)
+                if reading_store is not None
+                else contextlib.nullcontext()
             ):
+                if reading_store is not None and reading_present and reading_store.has_pending_journal():
+                    raise BackupManifestError(
+                        "BACKUP_PENDING_RECOVERY: reading-memory holds uncommitted "
+                        "journal entries; recover ReadingStore before creating a backup"
+                    )
+                if reading_store is not None and reading_present and reading_store.has_pending_page_journal():
+                    raise BackupManifestError(
+                        "BACKUP_PENDING_RECOVERY: reading-memory/pages holds uncommitted "
+                        "journal entries; recover the page store before creating a backup"
+                    )
                 research_store = (
                     ResearchStore(root, root=authority, is_private_authority_root=True)
+                    if label == READING_MEMORY
+                    else None
+                )
+                study_store = (
+                    StudyStore(root, root=authority, is_private_authority_root=True)
+                    if label == READING_MEMORY
+                    else None
+                )
+                diary_store = (
+                    DiaryStore(root, root=authority, is_private_authority_root=True)
                     if label == READING_MEMORY
                     else None
                 )
@@ -718,12 +753,27 @@ def build_backup_manifest(
                     research_store.locked(create=False, shared=True, recover=False)
                     if research_store is not None
                     else contextlib.nullcontext(False)
-                ) as research_present:
+                ) as research_present, (
+                    study_store.locked(create=False, shared=True, recover=False)
+                    if study_store is not None
+                    else contextlib.nullcontext(False)
+                ) as study_present, (
+                    diary_store.locked(create=False, shared=True)
+                    if diary_store is not None
+                    else contextlib.nullcontext(False)
+                ) as diary_present:
                     if research_store is not None and research_present and research_store.has_pending_journal():
                         raise BackupManifestError(
                             "BACKUP_PENDING_RECOVERY: reading-memory/research holds uncommitted "
                             "journal entries; run `los research-recover` before creating a backup"
                         )
+                    if study_store is not None and study_present and study_store.has_pending_journal():
+                        raise BackupManifestError(
+                            "BACKUP_PENDING_RECOVERY: reading-memory/study holds uncommitted "
+                            "journal entries; recover StudyStore before creating a backup"
+                        )
+                    if diary_store is not None and diary_present:
+                        diary_store.verify_for_backup()
                     core_skip = {PLUGIN_STATE_PATH} if (skip_plugin_state and label == "core") else None
                     admitted_before = _admitted_paths(
                         authority, declared, excluded, skip_paths=core_skip)
@@ -770,7 +820,7 @@ def build_backup_manifest(
                         if current != identity:
                             raise _changed_during_inventory(label, f"{rel} changed")
                         recorded_identities.append((label, authority, rel, identity))
-        except (ReadingStoreError, ResearchStoreError) as exc:
+        except (ReadingStoreError, ResearchStoreError, StudyStoreError, DiaryError) as exc:
             raise BackupManifestError(
                 f"reading store lock failed during backup manifest: {exc}"
             ) from exc
@@ -911,6 +961,58 @@ def undeclared_canonical_inputs(root: Path) -> list[str]:
             continue
         undeclared.append(relative)
     return sorted(set(undeclared))
+
+
+_PRIVATE_STORE_CONTAINERS = frozenset({"pages", "research", "study"})
+_PRIVATE_INFRA_NAMES = frozenset({".lock", ".journal", ".quarantine", ".DS_Store"})
+
+
+def undeclared_private_subtrees(
+    root: Path, *, authority_root: Path | None = None,
+) -> list[str]:
+    """Private store subtrees neither backed up nor explicitly exempt as derived (REQ-BKP-01).
+
+    Checks both the declared code-level private store subtrees (ReadingStore,
+    page store, ResearchStore, StudyStore, DiaryStore) and any live subtrees
+    present under ``reading-memory/`` (ignoring lock/journal infrastructure).
+    """
+    from learning_os.store.materials.research_store import ALLOWED_SUBTREES as RESEARCH_SUBTREES
+    from learning_os.store.study_store import ALLOWED_SUBTREES as STUDY_SUBTREES
+
+    contract = _load_contract(root)
+    declared = contract["roots"][READING_MEMORY]
+    trees = [_safe_relative(value).as_posix() for value in declared["trees"]]
+    files = {_safe_relative(value).as_posix() for value in declared["files"]}
+    exempt = [_safe_relative(value).as_posix() for value in (declared.get("exempt_derived") or ())]
+    covered = [*trees, *exempt]
+
+    def _is_covered(rel: str) -> bool:
+        if rel in files:
+            return True
+        return any(rel == item or rel.startswith(item + "/") for item in covered)
+
+    candidates: set[str] = {
+        "cards", "pending", "settled", "sessions", "log",
+        "pages/records",
+        *(f"research/{sub}" for sub in RESEARCH_SUBTREES),
+        *(f"study/{sub}" for sub in STUDY_SUBTREES),
+        "study/diary",
+    }
+
+    authority = authority_root.resolve() if authority_root is not None else store_root(root)
+    if authority.is_dir() and not authority.is_symlink():
+        for child in sorted(authority.iterdir()):
+            if child.name in _PRIVATE_INFRA_NAMES or child.name.startswith(".tmp-"):
+                continue
+            if child.name in _PRIVATE_STORE_CONTAINERS and child.is_dir() and not child.is_symlink():
+                for sub in sorted(child.iterdir()):
+                    if sub.name in _PRIVATE_INFRA_NAMES or sub.name.startswith(".tmp-"):
+                        continue
+                    candidates.add(f"{child.name}/{sub.name}")
+            else:
+                candidates.add(child.name)
+
+    return sorted(rel for rel in candidates if not _is_covered(rel))
 
 
 def verify_backup_manifest(
