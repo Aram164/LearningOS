@@ -3727,15 +3727,16 @@ def _indexed_search_world(tmp_path: Path) -> tuple[Path, Path, str]:
 
 
 def _prove_private_store_failure(mini_repo, tmp_path, monkeypatch, *, operation):
+    session = ["--session", _STUDY_S1]
     argv = {
-        "material.cards.read": ["material-cards", "card-395ded80ff4a721e-p2-2"],
-        "claim.check": ["claim-check", "--cards"],
-        "material.search": ["material-search", "Chebyshev", "--explore", "memory"],
+        "material.cards.read": ["material-cards", "card-395ded80ff4a721e-p2-2", *session],
+        "claim.check": ["claim-check", "--cards", *session],
+        "material.search": ["material-search", "Chebyshev", "--explore", "memory", *session],
+        "material.page.card": ["page-card", "395ded80ff4a:1", "--says", "Example"],
     }[operation]
     root = _a9_world("material.search", "index-missing", tmp_path).root
     (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
-    result, lines = _a9_run_cli(
-        root, operation, [*argv, "--session", _STUDY_S1], tmp_path, monkeypatch)
+    result, lines = _a9_run_cli(root, operation, argv, tmp_path, monkeypatch)
     assert not result.ok and result.exit_code == 2
     assert lines == _study_line(operation, "store-unavailable")
 
@@ -4340,7 +4341,7 @@ _PROOF_FNS.update({
 
 
 _PROOF_FNS["material.search.bad-navigation"] = _prove_navigation_guard
-for _operation in ("material.cards.read", "claim.check", "material.search"):
+for _operation in ("material.cards.read", "claim.check", "material.search", "material.page.card"):
     _PROOF_FNS[f"{_operation}.store-unavailable"] = _phase4_partial(
         _prove_private_store_failure, operation=_operation)
 for _slug in (
