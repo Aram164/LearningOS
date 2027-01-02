@@ -156,12 +156,17 @@ def question_record(
     return data
 
 
+TECHNICAL_BYTES = 1_000_000
+
+
 def _write_line(state_dir: Path, data: Mapping[str, object], *, prune_questions: bool) -> None:
     line = (json.dumps(dict(data), sort_keys=True) + "\n").encode("utf-8")
     with _log_lock(state_dir):
         state = _private_directory(state_dir)
         log_path = guard_tool_output_path(question_log_path(state))
-        if prune_questions:
+        if not prune_questions and len(line) > TECHNICAL_BYTES // 2:
+            return
+        if prune_questions or (log_path.exists() and log_path.stat().st_size + len(line) > TECHNICAL_BYTES):
             try:
                 existing = log_path.read_bytes()
             except FileNotFoundError:
@@ -171,7 +176,9 @@ def _write_line(state_dir: Path, data: Mapping[str, object], *, prune_questions:
             today = observations.today()
             cutoff = today - _dt.timedelta(days=QUESTION_KEEP_DAYS)
             kept: list[bytes] = []
-            for raw_line in existing.splitlines(keepends=True):
+            technical: list[int] = []
+            size = 0
+            for raw_line in (existing + (b"\n" if existing and existing[-1:] != b"\n" else b"") + line).splitlines(keepends=True):
                 stripped = raw_line.rstrip(b"\r\n")
                 try:
                     parsed = json.loads(stripped.decode("utf-8")) if stripped else None
@@ -180,10 +187,19 @@ def _write_line(state_dir: Path, data: Mapping[str, object], *, prune_questions:
                 if parsed is not None and _is_old_question(parsed, cutoff=cutoff):
                     continue
                 if stripped:
+                    if not (isinstance(parsed, dict) and parsed.get("event") == QUESTION_EVENT
+                            and _question_date(parsed) is not None):
+                        technical.append(len(kept))
+                        size += len(raw_line)
                     kept.append(
                         raw_line if raw_line.endswith(b"\n") else raw_line + b"\n"
                     )
-            kept.append(line)
+            if size > TECHNICAL_BYTES:
+                for index in technical:
+                    size -= len(kept[index])
+                    kept[index] = b""
+                    if size <= TECHNICAL_BYTES // 2:
+                        break
             body = b"".join(kept)
             directory = guard_tool_output_path(log_path.parent, allow_existing_dir=True)
             fd, name = tempfile.mkstemp(dir=directory, prefix=f".{log_path.name}.")

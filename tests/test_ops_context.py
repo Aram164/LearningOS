@@ -88,11 +88,11 @@ def _assert_refusal(root, capsys, *, expected, gateway=None, verified=False,
 
 def test_members_are_exactly_the_spec_list():
     assert [f.name for f in dataclasses.fields(OpContext)] == [
-        "root", "operation", "channel", "invocation", "gateway",
+        "root", "operation", "channel", "invocation", "gateway", "effects",
     ]
     public = {name for name, member in vars(OpContext).items()
               if not name.startswith("_") and callable(member)}
-    assert public == {"repo", "snapshot_id", "require_snapshot"}
+    assert public == {"repo", "plan", "joined", "snapshot_id", "require_snapshot"}
 
 
 def test_repo_and_snapshot_id_load_once_per_context(mini_repo, monkeypatch):
@@ -109,6 +109,7 @@ def test_repo_and_snapshot_id_load_once_per_context(mini_repo, monkeypatch):
 
     monkeypatch.setattr(context_module, "load_repo", counted_load)
     monkeypatch.setattr(context_module, "canonical_fingerprint", counted_walk)
+    monkeypatch.setattr(context_module, "joined", lambda plan, *, whole: plan)
     first, second = _ctx(mini_repo), _ctx(mini_repo)
     assert first.repo() == {"repo": "stub"}
     assert first.repo() == {"repo": "stub"}

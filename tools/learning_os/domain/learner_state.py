@@ -290,6 +290,7 @@ def solved_alone(attempt: Mapping[str, object]) -> bool:
         attempt.get("how") == "alone"
         and attempt.get("basis") in ("seen", "checked")
         and not attempt.get("source_error")
+        and not attempt.get("correction")
         and str(attempt.get("outcome") or "").casefold() in ("correct", "solved", "verified", "passed")
     )
 
@@ -477,6 +478,13 @@ def reduce_diary_batches(
                         "seq": seq,
                     }
 
+    for group in attempts.values():
+        for attempt in group:
+            fixes = corrections.get(str(attempt["event_id"]), ())
+            current = next((fix for fix in reversed(fixes) if not fix["_withdrawn"]), None)
+            if current:
+                attempt["correction"] = {k: v for k, v in current.items() if not k.startswith("_")}
+
     # Derive stopping point strictly from eligible non-withdrawn study activity (M2-R04)
     stop_candidates: list[tuple[str, int, int, dict[str, object]]] = []
     for ex_list in attempts.values():
@@ -586,14 +594,6 @@ def reduce_diary_batches(
             if scope_course is not None and str(att.get("course") or "") != scope_course:
                 continue
             shown = {k: v for k, v in att.items() if not k.startswith("_")}
-            standing = [
-                fix for fix in corrections.get(str(att["event_id"]), ())
-                if not fix["_withdrawn"]
-            ]
-            if standing:
-                shown["correction"] = {
-                    k: v for k, v in standing[-1].items() if not k.startswith("_")
-                }
             kept.append(shown)
         if kept:
             visible_attempts[ex_key] = kept
@@ -648,6 +648,7 @@ def replay_status_for_op(
             continue
         bucket_name = (
             "next" if sk.startswith("next:") else
+            "stuck" if sk.startswith("stuck:") else
             "steps" if sk.startswith("step:") else
             "wants" if sk.startswith("wants:") else
             "records" if sk.startswith("record:") else

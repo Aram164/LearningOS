@@ -28,7 +28,6 @@ from learning_os.domain.learner_state import (
     HOW_VALUES,
     LearnerStateError,
     compute_intent_sha256,
-    exercise_identity_key,
     normalize_how,
     validate_diary_event,
 )
@@ -170,6 +169,7 @@ class ControlOutcome:
     withdrawn_ids: tuple[str, ...] = ()
     #: The message held nothing but the order, so no model needs to answer it.
     only_order: bool = False
+    head: int | None = None
 
 
 @dataclass(frozen=True)
@@ -232,7 +232,7 @@ def _op_id(action: str, turn_key: str, payload: object) -> str:
 
 def _commit(
     store: DiaryStore, *, op_id: str, action: str, scope: Scope,
-    events: Sequence[Mapping[str, object]], auto_capture: bool, capture_gen: int,
+    events: Sequence[Mapping[str, object]], auto_capture: bool, capture_gen: int, expected_head: int | None,
 ) -> None:
     store.commit_batch({
         "v": DIARY_SCHEMA_VERSION,
@@ -246,7 +246,7 @@ def _commit(
         "capture_gen": capture_gen,
         "expected_versions": {},
         "events": list(events),
-    })
+    }, expected_head=expected_head)
 
 
 def apply_pre_capture_controls(
@@ -264,6 +264,7 @@ def apply_pre_capture_controls(
         )
     pause = cast("Mapping[str, int]", state["pause"])
     paused, generation = bool(pause["paused"]), pause["generation"]
+    head = cast(int, state["head_seq"])
     stop = _PAUSE_RE.search(message)
     start = _RESUME_RE.search(message) if paused and stop is None else None
     drop = _WITHDRAW_RE.search(message)
@@ -298,7 +299,7 @@ def apply_pre_capture_controls(
     if not events:
         return ControlOutcome(
             block_capture=paused, paused=paused, capture_gen=generation, question=question,
-            notice=" ".join(notices), only_order=only_order,
+            notice=" ".join(notices), only_order=only_order, head=head,
         )
 
     action = "+".join(actions)
@@ -312,7 +313,7 @@ def apply_pre_capture_controls(
     try:
         _commit(
             store, op_id=op_id, action=f"control.{action}", scope=scope,
-            events=events, auto_capture=False, capture_gen=generation,
+            events=events, auto_capture=False, capture_gen=generation, expected_head=head,
         )
     except DiaryError as exc:
         return ControlOutcome(
@@ -323,7 +324,7 @@ def apply_pre_capture_controls(
     return ControlOutcome(
         block_capture=paused, paused=paused, capture_gen=generation, question=question,
         notice=" ".join(notices), control_action=action, only_order=only_order,
-        withdrawn_ids=(target[0],) if target is not None else (),
+        head=head + 1, withdrawn_ids=(target[0],) if target is not None else (),
     )
 
 
@@ -367,7 +368,9 @@ def _noted_event(
         return None
     unit = lecture or scope.unit_id
     named = _text(item, "lecture", 120)
-    if named and course_of_lecture(root, named) is not None:
+    if named:
+        if course_of_lecture(root, named) != scope.module_id:
+            return None
         unit = named
     course = (course_of_lecture(root, unit) if unit and unit != scope.unit_id else None) or scope.module_id
     text, label = _text(item, "text", 240), _text(item, "label", 60)
@@ -400,11 +403,8 @@ def _already_noted(state: Mapping[str, object], event: Mapping[str, object]) -> 
     """The model often names the same thing again one message later."""
     subject = cast("Mapping[str, str]", event["subject"])
     if event["kind"] == "went":
-        key, _resolved = exercise_identity_key(subject, str(event.get("label") or ""))
-        tries = cast("Mapping[str, Sequence[Mapping[str, object]]]", state["attempts"]).get(key, ())
-        return bool(tries) and bool(event.get("label")) and (
-            tries[-1]["day"], tries[-1]["how"], tries[-1]["outcome"], tries[-1]["source_error"],
-        ) == (event["at"], event["how"], event.get("outcome") or "", bool(event.get("source_error")))
+        # A second turn can be another try. Only an operation id proves a retry.
+        return False
     said = str(event.get("text") or event.get("label")).casefold()
     return any(
         said in (str(row["text"]).casefold(), str(row.get("topic") or "").casefold())
@@ -449,7 +449,7 @@ def commit_noted_candidates(
         ).rstrip(".")
         _commit(
             store, op_id=op_id, action="chat.noted", scope=scope,
-            events=new, auto_capture=True, capture_gen=control.capture_gen,
+            events=new, auto_capture=True, capture_gen=control.capture_gen, expected_head=control.head,
         )
     except DiaryConflictError:
         return NotedOutcome("blocked")

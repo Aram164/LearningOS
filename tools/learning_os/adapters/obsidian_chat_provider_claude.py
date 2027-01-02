@@ -281,7 +281,18 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
     materials = (resolved_root.parent / "materials").resolve()
     base = (str(resolved_root), str(materials), *_SYSTEM_READ_ROOTS)
     extra = extra_read_paths(extra_read_roots, base)
-    allow_read = [*base, *extra, *page_card_paths(resolved_root)]
+    # An open parent wins over a denied descendant in Claude Code. Never
+    # grant an ancestor of a sealed approval, even for an instant.
+    visible = [str(resolved_root)]
+    git_dir = resolved_root / ".git"
+    if git_dir.is_dir():
+        visible = [str(p) for p in sorted(resolved_root.iterdir())
+                   if p != git_dir and not p.is_symlink() and p.name != ".obsidian"]
+        visible += [str(p) for p in sorted(git_dir.iterdir())
+                    if p.name in {"HEAD", "refs", "objects", "packed-refs", "config", "index"}
+                    and not p.is_symlink()]
+        visible += [str(git_dir / "learningos/operator.lock")]
+    allow_read = [*visible, *base[1:], *extra, *page_card_paths(resolved_root)]
     prepare_page_store(resolved_root)
     allow_write = [*chat_write_paths(resolved_root), *page_card_paths(resolved_root)]
     deny_write = [*_closed_to_writing(resolved_root, allow_write), str(materials)]

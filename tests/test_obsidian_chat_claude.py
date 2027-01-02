@@ -618,7 +618,8 @@ def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
             assert "--system-prompt-file" in call_argv
             allow_read = json.loads(call_argv[call_argv.index("--settings") + 1])["sandbox"]["filesystem"]["allowRead"]
             assert resolved_view in allow_read
-            assert str(var_world.resolve()) in allow_read
+            assert str(var_world.resolve()) not in allow_read
+            assert str(var_world.resolve() / "curriculum") in allow_read
             assert not any(entry in {"/", "/var", "/tmp", "/private/var", "/private/tmp"} for entry in allow_read)
         finally:
             shutil.rmtree(var_base, ignore_errors=True)

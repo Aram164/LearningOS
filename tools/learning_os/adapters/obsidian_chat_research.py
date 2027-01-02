@@ -259,6 +259,10 @@ ABOUT_EXAMS = re.compile(
     r"|sittings?|termin\w*|deadlines?|frist(?:en)?|ects|credits|credit\s+points)\b", re.IGNORECASE)
 
 
+def _asks_for_records(question: str) -> bool:
+    return ABOUT_EXAMS.search(question) is not None
+
+
 def prepare_turn_research_view(
     root: Path,
     state_dir: Path,
@@ -281,7 +285,7 @@ def prepare_turn_research_view(
         )
         with contextlib.suppress(DiaryError):  # unreadable: the model's reads say so themselves
             write_private(leaf / TURN_PART, part_for_turn(
-                root, scope.module_id, exams=ABOUT_EXAMS.search(message) is not None))
+                root, scope.module_id, exams=_asks_for_records(message)))
     except BaseException:
         cleanup_research_view_leaf(leaf, owner_fd)
         raise

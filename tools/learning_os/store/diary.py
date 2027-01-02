@@ -24,10 +24,11 @@ import fcntl
 import hashlib
 import os
 import stat
+import threading
 import time
 import zlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -37,12 +38,10 @@ from learning_os.domain.learner_state import (
     LearnerStateError,
     ReplayDisposition,
     canonical_diary_bytes,
-    compute_intent_sha256,
     reduce_diary_batches,
     replay_status_for_op,
     validate_diary_batch,
 )
-from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fs import sync_directory, sync_fd
 from learning_os.store.private_journal import (
@@ -254,6 +253,7 @@ class DiaryStore:
         self.lock_path = self.diary_dir / LOCK_FILENAME
         self.quarantine_dir = self.diary_dir / QUARANTINE_DIRNAME
         self._fault_hook = fault_hook
+        self._mutex = threading.RLock()
         self._lock_depth = 0
         self._lock_shared = False
 
@@ -307,6 +307,11 @@ class DiaryStore:
     @contextlib.contextmanager
     def locked(self, *, create: bool = False, shared: bool = False) -> Iterator[bool]:
         """Acquire flock on ``diary/.lock`` (re-entrant); shared reads never create semantic state."""
+        with self._mutex, self._locked(create=create, shared=shared) as present:
+            yield present
+
+    @contextlib.contextmanager
+    def _locked(self, *, create: bool, shared: bool) -> Iterator[bool]:
         if create and shared:
             raise DiaryRefusedError("cannot create diary under a shared lock")
         if self._lock_depth > 0:
@@ -393,6 +398,7 @@ class DiaryStore:
             return batches, []
         if not repair_uncommitted_tail:
             raise DiaryCorruptError(f"unrepaired torn tail at byte {tail}")
+        self._newest(batches)  # a damaged acknowledged last line must never be truncated
         qpath = self._quarantine_bytes_locked("torn-tail", raw[tail:])
         fd = os.open(self.log_path, os.O_WRONLY | os.O_NOFOLLOW)
         try:
@@ -423,19 +429,23 @@ class DiaryStore:
             raise _unreadable("read how far the diary got", exc) from exc
         try:
             row = parse_strict_json_object(raw, source_label="diary mark")
+            if (row.get("v") != DIARY_SCHEMA_VERSION or type(row.get("seq")) is not int
+                    or int(str(row["seq"])) < 0 or not isinstance(row.get("paused"), bool)
+                    or not isinstance(row.get("withdrawn"), list)):
+                raise ValueError
             return _Mark(
                 int(str(row["seq"])), str(row["sha256"]),
                 frozenset(map(str, cast("list[object]", row["withdrawn"]))), row["paused"] is True,
             )
-        except (KeyError, TypeError, ValueError, PrivateJournalError):
-            return None
+        except (KeyError, TypeError, ValueError, PrivateJournalError) as exc:
+            raise DiaryBehindError("cannot establish newest copy from damaged diary mark") from exc
 
     def _write_mark(self, mark: _Mark, *, durable: bool) -> None:
         path = self._mark_path()
         if path is None:
             return
-        tmp = path.parent / "diary-mark.tmp"
-        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, FILE_MODE)
+        tmp = path.parent / f"diary-mark-{time.time_ns()}.tmp"
+        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
         try:
             _write_all(fd, canonical_diary_bytes({
                 "v": DIARY_SCHEMA_VERSION, "seq": mark.seq, "sha256": mark.sha256,
@@ -466,7 +476,15 @@ class DiaryStore:
             )
         return mark
 
-    def commit_batch(self, batch_input: Mapping[str, object]) -> ReplayDisposition:
+    def _settle(self, mark: _Mark, batches: Sequence[Mapping[str, object]]) -> None:
+        try:
+            self._write_mark(mark.through(batches), durable=True)
+        except OSError as exc:
+            raise DiaryUncertainError("diary decision needs reconciliation by operation id") from exc
+
+    def commit_batch(
+        self, batch_input: Mapping[str, object], *, expected_head: int | None = None,
+    ) -> ReplayDisposition:
         """Atomically append one versioned batch under LOCK_EX with exact idempotency."""
         try:
             validate_diary_batch(batch_input, require_seq=False)
@@ -487,7 +505,21 @@ class DiaryStore:
                         raise DiaryConflictError(
                             f"idempotency conflict for op_id {op_id!r}: intent digest differs"
                         )
+                    if mark is not None and mark.seq < len(batches):
+                        self._settle(mark, batches)
                     return replay_status_for_op(op_id, batches, reduced)
+
+            if expected_head is not None and expected_head != len(batches):
+                raise DiaryConflictError("diary changed since capture began")
+            new_events = cast("list[Mapping[str, object]]", batch_input["events"])
+            identities = {str(event[key]) for b in batches
+                          for event in cast("list[Mapping[str, object]]", b["events"])
+                          for key in ("id", "attempt") if event.get(key)}
+            for event in new_events:
+                names = {str(event[key]) for key in ("id", "attempt") if event.get(key)}
+                if identities & names:
+                    raise DiaryConflictError("event or attempt identity already used")
+                identities.update(names)
 
             # 2. Pause generation fence for automatic capture (M2-R06)
             if bool(batch_input.get("auto_capture", False)):
@@ -498,7 +530,7 @@ class DiaryStore:
                 active_gen = int(pause_obj["generation"]) if isinstance(pause_obj["generation"], int) else 0
                 raw_gen = batch_input.get("capture_gen", 0)
                 req_gen = raw_gen if isinstance(raw_gen, int) and not isinstance(raw_gen, bool) else 0
-                if req_gen < active_gen:
+                if req_gen != active_gen:
                     raise DiaryConflictError(
                         f"stale capture_gen {req_gen} fenced by pause generation {active_gen}"
                     )
@@ -528,12 +560,7 @@ class DiaryStore:
                     raise DiaryRefusedError(f"nothing was saved: {exc}") from exc
             committed = {**batch_input, "v": DIARY_SCHEMA_VERSION, "seq": len(batches) + 1}
             self._append_locked(committed)
-            # The note is saved. A mark that lags behind still tells an older copy, and catches up.
-            with contextlib.suppress(OSError):
-                self._write_mark(mark.through([*batches, committed]), durable=any(
-                    event["kind"] in ("undo", "pause")
-                    for event in cast("list[Mapping[str, object]]", committed["events"])
-                ))
+            self._settle(mark, [*batches, committed])
             if self._fault_hook is not None:
                 self._fault_hook("after_commit_before_ack")
             return ReplayDisposition(
@@ -609,7 +636,9 @@ class DiaryStore:
                 self._newest([])
                 return {"status": "absent", "op_id": op_id}
             batches, quarantined = self._parse_all_locked(repair_uncommitted_tail=True)
-            self._newest(batches)
+            mark = self._newest(batches)
+            if mark is not None and mark.seq < len(batches):
+                self._settle(mark, batches)
             reduced = reduce_diary_batches(batches, include_admin=True)
             for existing in batches:
                 if str(existing["op_id"]) == op_id:
@@ -665,73 +694,22 @@ class DiaryStore:
             }
 
     def recover(self, *, accept: bool = False) -> DiaryRecoveryReport:
-        """Settle what a crash, damage or a restored copy left behind (M2-R05, M2-R13).
-
-        Nothing he saved is given up without ``accept``. With it a damaged log is set
-        aside whole, an older copy is used as it is, and what he had withdrawn or
-        paused since then holds in it again.
-        """
-        with self.locked(create=accept, shared=False) as present:
-            status, detail = "clean", "diary verified clean" if present else "diary does not exist"
-            quarantined: list[str] = []
-            batches: list[dict[str, object]] = []
+        """Repair only a torn uncommitted tail. Never infer absence from lost history."""
+        with self.locked(create=False, shared=False) as present:
             try:
-                if present:
-                    batches, quarantined = self._parse_all_locked(repair_uncommitted_tail=True)
-                if quarantined:
-                    status = "torn_tail_quarantined"
-                    detail = "set aside an unfinished last line; it was never saved"
+                batches, saved = self._parse_all_locked(repair_uncommitted_tail=True) if present else ([], [])
             except DiaryCorruptError:
-                if not accept:
-                    raise
-                quarantined = [self._quarantine_bytes_locked("corrupt-log", self._read_log_bytes_unlocked()).name]
-                self.log_path.unlink(missing_ok=True)
-                sync_directory(self.diary_dir)
-                status, detail = "corrupt_quarantined", "set the damaged diary aside whole and started a new one"
-            try:
-                self._newest(batches)
-            except DiaryBehindError:
-                if not accept:
-                    raise
-                held = self._accept_older_locked(batches)
-                if status != "corrupt_quarantined":
-                    status, detail = "older_copy_accepted", "goes on with the older copy"
-                if held:
-                    detail += f"; {held} later withdrawals or pauses hold again"
-            return DiaryRecoveryReport(status, tuple(quarantined), len(batches), detail)
-
-    def _accept_older_locked(self, batches: list[dict[str, object]]) -> int:
-        """Use this copy from now on, without bringing back what he withdrew after it was made."""
-        path = self._mark_path()
-        last, here = (self._read_mark(path) if path else None) or _Mark(), _Mark().through(batches)
-        saved = {
-            event["id"] for batch in batches for event in cast("list[Mapping[str, object]]", batch["events"])
-        }
-        events: list[dict[str, object]] = [
-            {"kind": "undo", "target_id": target} for target in sorted(last.withdrawn - here.withdrawn)
-            if target in saved
-        ]
-        if last.paused and not here.paused:
-            pause = cast("Mapping[str, int]", reduce_diary_batches(batches)["pause"])
-            events.append({"kind": "pause", "paused": True, "generation": pause["generation"] + 1})
-        if events:
-            op_id = f"older-copy-{_batch_sha256({'after': len(batches), 'last': last.sha256})[:16]}"
-            for index, event in enumerate(events):
-                event.update(
-                    id=f"ev-{_batch_sha256({'op': op_id, 'index': index})[:16]}",
-                    basis="said", at=observations.today().isoformat(), activity=False,
-                )
-            batch: dict[str, object] = {
-                "v": DIARY_SCHEMA_VERSION, "seq": len(batches) + 1, "op_id": op_id,
-                "intent_sha256": compute_intent_sha256(
-                    owner="learner", action="diary.older-copy", scope={}, payload={"events": events},
-                    preconditions={},
-                ),
-                "source": "recover", "auto_capture": False, "capture_gen": 0, "expected_versions": {},
-                "events": events,
-            }
-            validate_diary_batch(batch, require_seq=True)
-            self._append_locked(batch)
-            here = here.through([*batches, batch])
-        self._write_mark(replace(here, withdrawn=here.withdrawn | last.withdrawn), durable=True)
-        return len(events)
+                if accept:
+                    saved_path = self._quarantine_bytes_locked("corrupt-log", self._read_log_bytes_unlocked())
+                    return DiaryRecoveryReport(
+                        "corrupt_quarantined", (saved_path.name,), 0,
+                        "damaged bytes preserved, diary blocked pending verified restoration",
+                    )
+                raise
+            mark = self._newest(batches)
+            if mark and mark.seq < len(batches):
+                self._settle(mark, batches)
+            return DiaryRecoveryReport(
+                "torn_tail_quarantined" if saved else "clean", tuple(saved), len(batches),
+                "unfinished last line preserved separately" if saved else "diary verified clean",
+            )

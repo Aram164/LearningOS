@@ -450,8 +450,14 @@ jobs:
           .venv/bin/python -m pytest -q --basetemp=../pytesttmp \
             --junitxml="../junit-out/junit-$SHARD.xml" $PICKED
 
-      - name: Upload this shard's JUnit results
+      - name: Check junit contents before upload
+        id: safe_junit
         if: always()
+        shell: bash
+        working-directory: .
+        run: python3 repository/.github/check_artifacts.py junit junit-out
+      - name: Upload this shard's JUnit results
+        if: always() && steps.safe_junit.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: junit-${{ matrix.shard }}
@@ -660,8 +666,14 @@ jobs:
             --junitxml=../seatbelt-out/seatbelt.xml
           .venv/bin/python tools/check_shard_completeness.py \
             --zero-skip-junit ../seatbelt-out/seatbelt.xml
-      - name: Upload Seatbelt JUnit results
+      - name: Check seatbelt contents before upload
+        id: safe_seatbelt
         if: always()
+        shell: bash
+        working-directory: .
+        run: python3 repository/.github/check_artifacts.py seatbelt seatbelt-out
+      - name: Upload Seatbelt JUnit results
+        if: always() && steps.safe_seatbelt.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: seatbelt-junit
@@ -808,6 +820,11 @@ jobs:
             --receipt ../release-pair-artifact/pair-receipt.json \
             --artifact-dir ../release-pair-artifact
 
+      - name: Check pair contents before upload
+        id: safe_pair
+        shell: bash
+        working-directory: .
+        run: python3 repository/.github/check_artifacts.py pair release-pair-artifact
       - name: Upload learningos-pair-<core-12>-<ui-12>
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

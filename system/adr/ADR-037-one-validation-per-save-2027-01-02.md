@@ -20,18 +20,12 @@ save. Keeping one thing in the chat cost four full validations.
 2. **Old faults are looked for only after a failure.** When the staged content
    does not validate, the library without the save is validated as well. If it
    was already broken, he gets the same sentence as before.
-3. **The overview is built while the validation runs.** `app/build_ahead.py`
-   forks a child that builds it from the same loaded snapshot. The child writes
-   no file. It hands the text back through a pipe, and the parent publishes it
-   only after the validation has passed and every check for an outside change has
-   held, exactly as before.
-4. **Only a program with one thread is forked.** That is the command line. The
-   chat host and the tests run more than one thread, and there the commit works
-   in order. A fork of a running app could copy a lock that is held for ever.
-5. **A child that fails, hangs or answers badly costs time, never correctness.**
-   The parent then builds the overview itself. It ends the child when the
-   validation refuses the save.
-6. **The check of a study save or take-back does not validate the library.** It
+3. **Build after validation.** During certification the fork was retired.
+   Counting Python threads cannot exclude native threads in an embedded
+   interpreter. A pipe timeout before the first byte cannot bound a stalled
+   transfer after it. Use the existing serial full build on the validated
+   snapshot and retain all publication guards.
+4. **The check of a study save or take-back does not validate the library.** It
    proves the form, the pages, the nearest notes and the guards, and its record
    says `validated: false`. He confirms a text, not a staged library, and the
    save that follows is refused whole if the validation fails. Every other
@@ -52,7 +46,5 @@ save. Keeping one thing in the chat cost four full validations.
 
 ## Consequences
 
-A command uses two processor cores for about a second. What the child looked up
-or worked out comes back with the overview, so the next command finds it
-remembered. Without that, every save would work out the same thousand answers
-again.
+Serial generation takes longer than successful overlap. It avoids a second
+working set and keeps projection lookups in the process that uses them.

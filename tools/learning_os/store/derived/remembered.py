@@ -27,7 +27,6 @@ import math
 import os
 import stat
 from collections import OrderedDict
-from collections.abc import Mapping
 from pathlib import Path
 
 from learning_os.domain.failures import TransactionFailure
@@ -111,12 +110,6 @@ class Remembered:
     def used(self) -> dict[str, str]:
         """Every answer this command asked for, as it is stored."""
         return {key: self._answers[key] for key in self._used if key in self._answers}
-
-    def add(self, answers: Mapping[str, str]) -> None:
-        """Count ``answers``, from another process's :meth:`used`, as used here too."""
-        self._answers.update(answers)
-        self._used.update(answers)
-        self._trim()
 
     def read(self, root: Path) -> None:
         """Take in what an earlier command kept under ``root``, once."""
@@ -224,17 +217,6 @@ def remembered(name: str, root: Path | None = None) -> Remembered:
     if root is not None:
         memory.read(root)
     return memory
-
-
-def used() -> dict[str, dict[str, str]]:
-    """What this command has asked for so far, by kind of question."""
-    return {name: memory.used() for name, memory in _OPEN.items()}
-
-
-def add(root: Path, answers: Mapping[str, Mapping[str, str]]) -> None:
-    """Take in what a child of this command used, or :func:`keep` would forget it."""
-    for name, found in answers.items():
-        remembered(name, root).add(found)
 
 
 def keep(root: Path) -> None:

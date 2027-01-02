@@ -73,11 +73,13 @@ class OpContext:
 
         A reader gets what its session may see of him; what changes him needs the ``whole``.
         """
-        try:
-            return self._joined
-        except AttributeError:
-            self._joined = joined(self.plan(), whole=whole)
-            return self._joined
+        if whole:
+            if not hasattr(self, "_whole"):
+                self._whole = joined(self.plan(), whole=True)
+            return self._whole
+        if not hasattr(self, "_scoped"):
+            self._scoped = joined(self.plan(), whole=False)
+        return self._scoped
 
     def plan(self) -> Repo:
         """The loaded repository as its files say it, loaded once and cached on the context."""

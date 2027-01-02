@@ -325,3 +325,16 @@ def test_material_question_retains_physical_page_identity() -> None:
         link = f"obsidian://learningos-material?page=45&amp;sha256={sha}"
         assert first_page_mention(link) == f"pdf p. 45 ({sha}:45)"
     assert first_page_mention("pdf p. 45") == "pdf p. 45"
+
+
+def test_technical_limit_does_not_evict_a_current_question(tmp_path, monkeypatch):
+    _clock(tmp_path, monkeypatch)
+    state = _state(tmp_path, monkeypatch)
+    monkeypatch.setattr(chat_questions, "TECHNICAL_BYTES", 256)
+    chat_questions.append_question(state, key="q", message="What changed?", topic="demo", found=[])
+    for i in range(20):
+        chat_questions.append_event(state, {"event": "technical", "id": i})
+    lines = (state / "log.jsonl").read_bytes().splitlines(keepends=True)
+    assert b"What changed?" in lines[0]
+    assert sum(map(len, lines[1:])) <= 256
+    assert json.loads(lines[-1])["id"] == 19

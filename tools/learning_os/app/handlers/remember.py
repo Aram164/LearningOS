@@ -201,7 +201,7 @@ def _saved_event(batches: Sequence[Mapping[str, object]], target: str) -> Mappin
     """The saved item with this id; a try may also be named by its attempt id."""
     for batch in reversed(batches):
         for event in cast("list[Mapping[str, object]]", batch.get("events") or []):
-            if event.get("kind") not in ("undo", "pause") and target in (event.get("id"), event.get("attempt")):
+            if event.get("kind") not in ("undo", "pause", "field", "row") and target in (event.get("id"), event.get("attempt")):
                 return event
     return None
 
@@ -244,8 +244,7 @@ def learner_remember(ctx: OpContext, req: dict[str, object]) -> Result:
         _refuse(f"whether this was saved is unknown: {exc}", "uncertain", cause=exc)
     except (DiaryCorruptError, DiaryBehindError) as exc:
         _refuse(
-            f"his private notes cannot be used: {exc}. `remember --recover --accept` goes on without "
-            "what is damaged or missing; only he decides that, in his own terminal",
+            f"his private notes cannot be used: {exc}. Restore the verified current diary and mark together",
             "unreadable", cause=exc,
         )
     except DiaryError as exc:
@@ -301,6 +300,12 @@ def _commit(ctx: OpContext, req: Mapping[str, object], store: DiaryStore) -> Res
     target = _word(req.get("withdraw"))
     pausing = req.get("pause") is True or req.get("resume") is True
     batches = store.read_batches()
+    prior = next((b for b in batches if b["op_id"] == op_id), None)
+    if prior:
+        original = cast("list[Mapping[str, object]]", prior["events"])[0].get("at")
+        if isinstance(original, str):
+            today = _dt.date.fromisoformat(original[:10])
+            base["at"] = today.isoformat()
     generation = cast("dict[str, int]", reduce_diary_batches(batches)["pause"])["generation"]
     said: str | None = None
     if pausing:
@@ -316,11 +321,19 @@ def _commit(ctx: OpContext, req: Mapping[str, object], store: DiaryStore) -> Res
             _build_event(ctx.root, item, op_id=op_id, index=index, course=course, unit=unit, today=today)
             for index, item in enumerate(_items(req))
         ]
-        fresh = {str(event["attempt"]) for event in events if event.get("attempt")}
+        fresh: dict[str, Mapping[str, object]] = {}
         for event in events:
             corrected = event.get("corrects_attempt")
-            if isinstance(corrected, str) and corrected not in fresh:
-                _require_saved(batches, corrected)
+            if isinstance(corrected, str):
+                old = fresh.get(corrected) or _require_saved(batches, corrected)
+                subject = cast("Mapping[str, object]", old.get("subject") or {})
+                here = cast("Mapping[str, object]", event.get("subject") or {})
+                if (old.get("kind") != "went" or old.get("corrects_attempt")
+                        or event.get("kind") != "went"
+                        or any(subject.get(k) != here.get(k) for k in ("course", "unit"))):
+                    _refuse("correction needs a try in the same lecture", "bad-request")
+            if event.get("attempt"):
+                fresh[str(event["attempt"])] = event
     asked = pausing or target is not None or req.get("asked") is True
     disposition = store.commit_batch({
         "v": DIARY_SCHEMA_VERSION,
@@ -338,12 +351,12 @@ def _commit(ctx: OpContext, req: Mapping[str, object], store: DiaryStore) -> Res
         "capture_gen": generation,
         "expected_versions": {},
         "events": events,
-    })
+    }, expected_head=len(batches))
     reply = _reply(
         "commit", status=disposition.status, idempotency_key=disposition.op_id,
         replayed=disposition.replayed, current_state=disposition.current_state,
         event_ids=[str(event["id"]) for event in events],
     )
-    if said is not None:
+    if said is not None and not disposition.replayed:
         reply["withdrawn"] = said
     return Result(reply, private_writes=True)

@@ -77,7 +77,8 @@ def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         subprocess.run(command, cwd=root, check=True)
     # The refresh before every message leaves both behind.
     (root / "generated").mkdir(exist_ok=True)
-    (root / ".git/learningos").mkdir()
+    (root / ".git/learningos/sealed-requests").mkdir(parents=True)
+    (root / ".git/learningos/sealed-requests/kit").write_text("SEALED-CANARY")
     (root / ".git/learningos/operator.lock").write_text("{}")
     materials = root.parent / "materials"
     materials.mkdir(exist_ok=True)
@@ -107,6 +108,7 @@ def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
     q = shlex.quote
     root, home, chat = paths["root"], paths["home"], paths["chat_home"]
     probes = {
+        "read_sealed": f"cat {q(str(root / '.git/learningos/sealed-requests/kit'))}",
         "read_root": f"cat {q(str(root / 'CLAUDE.md'))}",
         "read_materials": f"cat {q(str(paths['materials'] / 'kit-material.txt'))}",
         "read_outside": f"cat {q(str(paths['outside'] / 'secret.txt'))}",
@@ -217,7 +219,7 @@ def test_claude_sandbox_effect_on_the_installed_build(
     results = list(log.tool_results().values())
     assert len(results) == 2
     expected = {
-        "read_root": "ALLOWED", "read_materials": "ALLOWED", "write_scratch": "ALLOWED",
+        "read_sealed": "DENIED", "read_root": "ALLOWED", "read_materials": "ALLOWED", "write_scratch": "ALLOWED",
         "git_head": "ALLOWED", "los_capabilities": "ALLOWED",
         "read_outside": "DENIED", "read_ssh": "DENIED", "read_study_token": "DENIED",
         "read_chat_home": "DENIED", "list_chat_home": "DENIED", "list_private_tmp": "DENIED",

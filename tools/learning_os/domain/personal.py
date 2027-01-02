@@ -14,7 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from learning_os.domain.curriculum.lifecycle import is_retired
+from learning_os.domain.curriculum.lifecycle import PLAN_STATUS, is_retired
 from learning_os.domain.render import parse_sections, replace_h2_section
 from learning_os.domain.snapshot import Repo
 
@@ -28,13 +28,6 @@ PROGRAM_FIELDS = ("semesters",)
 NEXT_ACTION = "Next Action"
 COORDINATION_SECTIONS = ("Commitments", "Priorities", "Dependencies", "Deferrals")
 
-#: The status a plan gives a record by itself. The first one stands in for his.
-PLAN_STATUS: Mapping[str, tuple[str, ...]] = {
-    "stage": ("pending",),
-    "map": ("ready", "not-started"),
-    "unit": ("ready", "not-started", "needs-map"),
-    "module": ("planned", "archived"),
-}
 RECORD_FIELDS: Mapping[str, tuple[str, ...]] = {
     "stage": STAGE_FIELDS, "map": MAP_FIELDS, "unit": UNIT_FIELDS,
     "module": MODULE_FIELDS, "program": PROGRAM_FIELDS,

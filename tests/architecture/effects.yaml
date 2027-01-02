@@ -486,7 +486,7 @@
 
 "tools/learning_os/store/diary.py":
   effect: operational
-  destinations: ["../reading-memory/**", "<STATE>/diary-mark.json", "<STATE>/diary-mark.tmp"]
+  destinations: ["../reading-memory/**", "<STATE>/diary-mark.json", "<STATE>/diary-mark-*.tmp"]
   reason: "Appends and repairs the one private learner diary (ADR-036) under its lock, and marks beside Git's state how far it got."
   witness: external
 

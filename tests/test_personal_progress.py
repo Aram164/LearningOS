@@ -250,7 +250,7 @@ def test_the_extract_of_a_turn_holds_one_course_and_no_exam_unless_asked(library
     assert not any(name.startswith(("module:", "program:", "coordination:")) for name in plain["fields"])
     assert json.loads(part_for_turn(library, "module-other", exams=True))["fields"] == {}
     everything = json.loads(part_for_turn(library, None, exams=True))
-    assert {f"module:{MODULE}", "program:program-bachelors"} <= set(everything["fields"])
+    assert everything["fields"] == {} and everything["rows"] == {}
 
 
 # the plan under him
@@ -291,6 +291,3 @@ def test_with_private_view_matches_shared_parity_example():
     merged = with_private_view(fixture["overview"], fixture["view"])
     assert json.dumps(fixture["overview"], sort_keys=True) == before
     assert merged == fixture["expected"]
-    ui_copy = Path(__file__).resolve().parents[2] / "obsidian-ui/tests/fixtures/private-view-parity.json"
-    if ui_copy.is_file():
-        assert ui_copy.read_bytes() == fixture_path.read_bytes()

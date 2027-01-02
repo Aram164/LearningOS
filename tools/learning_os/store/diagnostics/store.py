@@ -20,9 +20,11 @@ errors to its own caller and never runs inside the write path.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 from learning_os.store.diagnostics import conventions
@@ -85,6 +87,21 @@ def bind_store(root: Path | None) -> None:
         _bound_root = Path(root).resolve()
 
 
+def _open_lock(root: Path) -> int:
+    directory = store_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    return os.open(directory / ".traces.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+
+
+@contextmanager
+def _exclusive(fd: int):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def persist_record(record: dict) -> None:
     """Append one span/event record to the bound store, else do nothing.
 
@@ -121,8 +138,11 @@ def persist_record(record: dict) -> None:
         }
         directory = store_dir(root)
         directory.mkdir(parents=True, exist_ok=True)
-        with open(directory / TRACES_FILENAME, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(stored, sort_keys=True) + "\n")
+        with _exclusive(_open_lock(root)):
+            with open(directory / TRACES_FILENAME, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(stored, sort_keys=True) + "\n")
+            if record["kind"] == "span-end" and record.get("name") == "attempt":
+                _prune_locked(root, automatic=True)
     except Exception:
         return
 
@@ -233,6 +253,15 @@ def prune_store(root: Path, *, keep_last: int = DEFAULT_KEEP_LAST,
     to its caller on failure: retention is explicit maintenance, never part
     of a write, so its errors must be visible, not swallowed.
     """
+    if dry_run or not traces_path(root).exists():
+        return _prune_locked(root, keep_last, pinned_request_ids, dry_run)
+    with _exclusive(_open_lock(root)):
+        return _prune_locked(root, keep_last, pinned_request_ids, dry_run)
+
+
+def _prune_locked(root: Path, keep_last: int = DEFAULT_KEEP_LAST,
+                  pinned_request_ids: frozenset[str] | set[str] = frozenset(),
+                  dry_run: bool = False, *, automatic: bool = False) -> dict:
     path = traces_path(root)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -262,7 +291,7 @@ def prune_store(root: Path, *, keep_last: int = DEFAULT_KEEP_LAST,
     kept_lines = [line for line, data in parsed
                   if data is not None and data.get("trace_id") in keep]
     evicted_ops = len(ops) - len(keep)
-    if not dry_run:
+    if not dry_run and (not automatic or len(kept_lines) < len(lines)):
         atomic_write_text_exclusive(
             path,
             "".join(f"{line}\n" for line in kept_lines),

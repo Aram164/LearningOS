@@ -37,6 +37,14 @@ class WorkspaceStatusRule:
     open_when_unarchived: bool
 
 
+#: The status a plan gives a record by itself (ADR-038). The first one stands in for his.
+PLAN_STATUS: dict[str, tuple[str, ...]] = {
+    "stage": ("pending",),
+    "map": ("ready", "not-started"),
+    "unit": ("ready", "not-started", "needs-map"),
+    "module": ("planned", "archived"),
+}
+
 MODULE_STATUS_TABLE: dict[str, ModuleStatusRule] = {
     "planned": ModuleStatusRule(administrative=True, owes_planning=False, settled=False, retired=False),
     "enrolled": ModuleStatusRule(administrative=True, owes_planning=True, settled=False, retired=False),

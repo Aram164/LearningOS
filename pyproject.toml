@@ -204,7 +204,6 @@ files = [
   "tools/learning_os/store/materials/research_store.py",
   "tools/learning_os/store/materials/research_view.py",
   "tools/learning_os/app/learner_memory.py",
-  "tools/learning_os/app/build_ahead.py",
   "tools/learning_os/app/handlers/remember.py",
   "tools/learning_os/app/handlers/research.py",
   "tools/learning_os/app/handlers/research_context.py",

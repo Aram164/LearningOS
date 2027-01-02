@@ -591,7 +591,10 @@ def test_workflow_matrices_and_population_flow_match_the_manifest():
         assert len(uploads) == 1, (
             f"{workflow.name}: expected exactly one population upload "
             "step, run by every suite leg")
-        assert uploads[0].get("if") == "always()", (
+        checks = [s for s in _job_steps(suite_job) if s.get("id") == "safe_population"]
+        assert len(checks) == 1 and checks[0]["if"] == "always()"
+        assert "check_artifacts.py population" in checks[0]["run"]
+        assert uploads[0].get("if") == "always() && steps.safe_population.outcome == 'success'", (
             f"{workflow.name}: the population upload must run even when "
             "the leg's tests fail, and must not filter legs by name")
         assert uploads[0].get("with", {}).get(
@@ -736,3 +739,22 @@ def test_provider_cli_lock_pins_the_builds_the_chat_admits():
         assert lock["packages"][f"node_modules/{name}"]["version"] == package["dependencies"][name], name
     entries = {key: value for key, value in lock["packages"].items() if key}
     assert entries and all(value.get("integrity", "").startswith("sha512-") for value in entries.values())
+
+
+def test_upload_guard_strips_failure_payload_and_rejects_unknown_files(tmp_path):
+    import subprocess
+    import sys
+
+    def guard():
+        return subprocess.run([sys.executable, ".github/check_artifacts.py", "junit", str(tmp_path)],
+                              capture_output=True, check=False)
+
+    report = tmp_path / "junit-test.xml"
+    report.write_text('<testsuite><testcase classname="a" name="b"><failure>detail</failure></testcase></testsuite>')
+    assert guard().returncode == 0
+    assert "failure" in report.read_text() and "detail" not in report.read_text()
+    report.write_text("M2_" + "PRIVATE_CANARY")
+    blocked = guard()
+    assert blocked.returncode and b"CANARY" not in blocked.stderr
+    report.rename(tmp_path / "unknown.zip")
+    assert guard().returncode

@@ -81,7 +81,7 @@ def _note_reach(course: str | None, exams: bool) -> None:
 
 def part_for_turn(root: Path, course: str | None, exams: bool) -> bytes:
     """The extract a host puts into a turn's folder: the open course, and exams only if asked for."""
-    his = personal_part(DiaryStore(root).read_batches(), course, exams)
+    his = personal_part(DiaryStore(root).read_batches(), course, exams) if course else Personal({}, {})
     return json.dumps(
         {"course": course, "exams": exams, "fields": his.fields, "rows": his.rows}, ensure_ascii=False,
     ).encode("utf-8")
@@ -164,6 +164,6 @@ def ledger_text(repo: Repo, path: Path) -> str:
         encoded for row in rows
         if (encoded := json.dumps(row, sort_keys=True, ensure_ascii=False)) not in in_file
     ]
-    if extra and text and not text.endswith("\n"):
+    if extra and text and text[-1] != "\n":
         text += "\n"
     return text + "".join(line + "\n" for line in extra)

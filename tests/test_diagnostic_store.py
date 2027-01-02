@@ -663,3 +663,17 @@ def test_suite_leaves_the_real_diagnostic_store_untouched():
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     after = store.read_bytes() if store.is_file() else None
     assert after == before, "the nested suite run polluted the real store"
+
+
+def test_writer_automatically_keeps_latest_five_hundred_attempts(tmp_path):
+    from learning_os.store.diagnostics import conventions, store
+
+    store.bind_store(tmp_path)
+    try:
+        for i in range(502):
+            store.persist_record({"op": str(i), "ts": i, "v": conventions.VOCAB_VERSION,
+                                  "kind": "span-end", "name": "attempt"})
+        rows = [json.loads(line) for line in store.traces_path(tmp_path).read_text().splitlines()]
+        assert [r["trace_id"] for r in rows] == list(map(str, range(2, 502)))
+    finally:
+        store.bind_store(None)

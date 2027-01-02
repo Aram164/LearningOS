@@ -422,7 +422,7 @@ def test_the_chat_keeps_what_holds_and_leaves_the_rest(library: Path) -> None:
     assert _noted(library, again, turn="t2")[1].status == "committed"
     assert _noted(library, again, turn="t3")[1].status == "none"  # said again one message later
     retry = {"kind": "went", "basis": "seen", "label": "4a", "how": "helped", "outcome": "correct"}
-    assert [_noted(library, retry, turn=turn)[1].status for turn in ("t4", "t5")] == ["committed", "none"]
+    assert [_noted(library, retry, turn=turn)[1].status for turn in ("t4", "t5")] == ["committed", "committed"]
     # A lecture he named in his message wins over the open note.
     _noted(library, {"kind": "next", "basis": "said", "text": "sheet 1"}, turn="t6", lecture=OTHER)
     assert read_learner_memory(library, course_id="module-other")["open_next"][0]["text"] == "sheet 1"
@@ -513,13 +513,13 @@ def test_seatbelt_denies_diary_and_sealed_requests_across_all_surfaces(tmp_path:
     assert fs_map[str(sealed_dir.resolve())] == "none"
     assert str(diary_dir.resolve()) not in fs_map
 
-    # 3. Claude's settings never open the diary. They cannot close sealed-requests: Claude Code
-    # lets an opened folder win over a closed one inside it, so settled requests are removed.
+    # 3. Claude must not grant an ancestor of sealed requests.
     scratch = tmp_path / "scratch"
     scratch.mkdir(mode=0o700)
     c_set = claude_settings(core, (core.parent / "reading-memory" / "study",), scratch)
     c_fs = c_set["sandbox"]["filesystem"]  # type: ignore[index]
     assert str(diary_dir.resolve()) not in c_fs["allowRead"]
+    assert not any(sealed_file.is_relative_to(Path(p)) for p in c_fs["allowRead"])
 
     # 4. Gemini Seatbelt profile denies BOTH sealed-requests and diary (live macOS sandbox-exec!)
     g_prof = endpoint_profile(core, (core.parent / "reading-memory" / "study",), scratch)
@@ -547,3 +547,15 @@ def test_seatbelt_denies_diary_and_sealed_requests_across_all_surfaces(tmp_path:
                 capture_output=True, text=True, timeout=10,
             )
             assert proc.returncode != 0 and canary not in proc.stdout
+
+
+def test_correction_removes_independent_success_and_fences_course(library: Path) -> None:
+    _note(library, "--kind", "went", "--unit", L01, "--attempt", "t1", "--label", "A",
+          "--basis", "seen", "--how", "alone", "--outcome", "correct")
+    correction = {"kind": "went", "unit": L01, "corrects_attempt": "t1", "text": "wrong sign"}
+    _note(library, "--batch-json", json.dumps([correction]))
+    tries = read_learner_memory(library)["recent_attempts"]
+    assert len(tries) == 1 and not tries[0]["mastered_independently"]
+    _note(library, "--batch-json", json.dumps([dict(correction, unit=OTHER)]), code=2)
+    _, kept = _noted(library, {"kind": "went", "lecture": OTHER, "text": "wrong course"})
+    assert not kept.committed_ids

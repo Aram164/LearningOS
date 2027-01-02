@@ -213,7 +213,8 @@ def test_diary_failed_and_interrupted_writes_and_corrupt_containment(tmp_path: P
 
     rep = store.recover(accept=True)
     assert rep.status == "corrupt_quarantined" and len(rep.quarantined_files) == 1
-    assert store.read_batches() == []
+    with pytest.raises(DiaryCorruptError):
+        store.read_batches()
 
 
 def test_diary_concurrent_two_writers_one_reader(tmp_path: Path) -> None:
@@ -273,6 +274,7 @@ def test_an_older_copy_of_the_diary_is_noticed_and_brings_nothing_back(tmp_path:
     _say(store, "undo", kind="undo", target_id="ev-dropped")
     _say(store, "pause", kind="pause", paused=True, generation=1)
 
+    latest = store.log_path.read_bytes()
     # Time Machine brings the diary of last week. Nothing reads, adds to or certifies it.
     store.log_path.write_bytes(backup)
     for attempt in (
@@ -283,8 +285,11 @@ def test_an_older_copy_of_the_diary_is_noticed_and_brings_nothing_back(tmp_path:
             attempt()
     assert store.log_path.read_bytes() == backup
 
-    # He decides to go on with it. What he had dropped stays dropped, and the pause holds.
-    assert store.recover(accept=True).status == "older_copy_accepted"
+    # Permission to quarantine is never evidence that a lost operation did not happen.
+    with pytest.raises(DiaryBehindError):
+        store.recover(accept=True)
+    store.log_path.write_bytes(latest)
+    assert store.recover().status == "clean"
     state = store.read_state()
     wishes = {row["text"] for row in state["next"].values()}  # type: ignore[attr-defined]
     assert wishes == {"Good wish"}
@@ -313,8 +318,8 @@ def test_a_diary_without_its_mark_waits_for_him(tmp_path: Path) -> None:
             mark.write_bytes(broken)
         with pytest.raises(DiaryBehindError, match="newest copy"):
             store.read_state()
-        assert store.recover(accept=True).status == "older_copy_accepted"
-        assert len(store.read_batches()) == 1
+        with pytest.raises(DiaryBehindError):
+            store.recover(accept=True)
 
 
 def test_a_mark_that_lags_behind_still_counts_and_catches_up(tmp_path: Path) -> None:
@@ -329,21 +334,25 @@ def test_a_mark_that_lags_behind_still_counts_and_catches_up(tmp_path: Path) -> 
     assert store.read_state()["next"] == {}
     _say(store, "second", kind="next", text="Second wish")
     store.log_path.write_bytes(backup)
-    assert store.recover(accept=True).status == "older_copy_accepted"
-    assert store.read_state()["next"] == {}
+    with pytest.raises(DiaryBehindError):
+        store.recover(accept=True)
 
 
 def test_a_damaged_diary_set_aside_keeps_his_pause(tmp_path: Path) -> None:
     core = _mini_core(tmp_path, git=True)
     store = DiaryStore(core)
     _say(store, "pause", kind="pause", paused=True, generation=1)
-    damaged = store.log_path.read_bytes().replace(b"said", b"sajd")
+    trusted = store.log_path.read_bytes()
+    damaged = trusted.replace(b"said", b"sajd")
     store.log_path.write_bytes(damaged)
     with pytest.raises(DiaryCorruptError):
         store.recover()
     report = store.recover(accept=True)
     assert report.status == "corrupt_quarantined"
     assert (store.quarantine_dir / report.quarantined_files[0]).read_bytes() == damaged
+    with pytest.raises(DiaryCorruptError):
+        store.read_state()
+    store.log_path.write_bytes(trusted)
     assert store.read_state()["pause"]["paused"] is True  # type: ignore[index]
 
 
@@ -730,3 +739,26 @@ def test_cli_after_receipt_before_bookkeeping_replay_and_tamper_refusal(mini_rep
     assert not third.ok and third.error is not None
     assert third.error["code"] == "INTERNAL_FAILURE"
     assert not _session_ledger(mini_repo).is_file()
+
+
+def test_same_store_rejects_reused_attempt_and_late_capture(tmp_path: Path) -> None:
+    store = DiaryStore(_mini_core(tmp_path, git=True))
+    _say(store, "try-1", kind="went", attempt="a1")
+    with pytest.raises(DiaryConflictError):
+        _say(store, "try-2", kind="went", attempt="a1")
+    with pytest.raises(DiaryConflictError):
+        store.commit_batch(_mk_batch("old-turn", [
+            {"id": "late", "kind": "next", "basis": "said", "text": "old"},
+        ]), expected_head=0)
+    assert len(store.read_batches()) == 1
+
+
+def test_acknowledged_torn_line_cannot_be_truncated(tmp_path: Path) -> None:
+    store = DiaryStore(_mini_core(tmp_path, git=True))
+    _say(store, "wish", kind="next", text="old")
+    _say(store, "close", kind="undo", target_id="ev-wish")
+    damaged = store.log_path.read_bytes()[:-1]
+    store.log_path.write_bytes(damaged)
+    with pytest.raises(DiaryBehindError):
+        store.recover(accept=True)
+    assert store.log_path.read_bytes() == damaged

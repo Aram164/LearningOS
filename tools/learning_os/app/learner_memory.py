@@ -10,6 +10,7 @@ questions he asked. Nothing recorded reads as ``absent``, a damaged diary as
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -82,7 +83,9 @@ def _place(row: _Row) -> str:
 
 def _try_words(row: _Row) -> str:
     """How a try went, and how we know. Help and hearsay are never left out."""
-    if row.get("source_error"):
+    if row.get("correction"):
+        verdict = "earlier assessment corrected"
+    elif row.get("source_error"):
         verdict = "the task itself has an error"
     else:
         verdict = ", ".join(filter(None, (
@@ -182,6 +185,12 @@ def read_learner_memory(
     attempt_limit: int = DEFAULT_ATTEMPT_LIMIT,
 ) -> dict[str, object]:
     """Everything remembered inside one lecture, one course, or anywhere."""
+    pinned = os.environ.get("LOS_STUDY_SCOPE_COURSE", "").strip()
+    if pinned:
+        course_id, include_questions = pinned, False
+        include_admin = include_admin and os.environ.get("LOS_STUDY_ALLOW_ADMIN") == "1"
+        if unit_id and course_of_lecture(root, unit_id) != pinned:
+            unit_id = None
     if course_id is None and unit_id is not None:
         course_id = course_of_lecture(root, unit_id)
     inside = _scope_filter(root, course_id, unit_id)

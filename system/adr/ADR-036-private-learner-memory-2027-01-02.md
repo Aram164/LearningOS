@@ -34,8 +34,9 @@ record, and every small personal save took the whole academic route.
    on the host side. Administrative records stay closed there.
 8. **An older copy is noticed.** Every save marks in the checkout's own Git state
    how far the diary got, and which items he withdrew. A diary that ends earlier,
-   or has no mark, is closed until he runs `remember --recover --accept` himself.
-   Then his withdrawals and his pause hold again in the older copy.
+   or has no trustworthy mark, stays closed. An explicit quarantine preserves
+   the damaged file. Permission to proceed cannot recover missing operation
+   identities or supersession evidence. Restore the verified current pair.
 
 ## Rejected
 
@@ -49,7 +50,8 @@ record, and every small personal save took the whole academic route.
 Reading folds the whole log, so its cost grows with use. It is measured at one,
 five and ten years. "Forget" closes an item for LearningOS. It cannot reach an
 earlier conversation at a provider or an old backup. A backup that brings back the
-whole library brings back an equally old mark: after such a restore, delete
-`<git-dir>/learningos/diary-mark.json`, and the diary waits for his decision.
+whole library brings back an equally old mark. Before opening the restored
+library compare with an independent, current copy of the mark. If the
+latest mark cannot be established, keep personalization closed.
 
 Amended by [ADR-038](ADR-038-progress-apart-from-the-plan-2027-01-02.md): steps, terms, exam records and results are entries of the same diary.

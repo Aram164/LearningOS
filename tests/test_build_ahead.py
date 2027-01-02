@@ -1,8 +1,4 @@
-"""The overview built in a second process while a commit validates (ADR-037).
-
-Each case runs in a process of its own, as the command line does: a test worker has more
-than one thread, and there the commit builds in order.
-"""
+"""The overview must be equivalent to full regeneration without forking."""
 
 from __future__ import annotations
 
@@ -21,51 +17,17 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 def _python(code: str, *args: str) -> str:
     done = subprocess.run(
-        [sys.executable, "-B", "-c", "import os, sys, threading, time\n"
-         "from learning_os.app import build_ahead\n"
-         "from learning_os.app.build_ahead import BuildAhead\n"
-         "def no_child_left():\n"
-         "    try:\n"
-         "        os.waitpid(-1, os.WNOHANG)\n"
-         "    except ChildProcessError:\n"
-         "        return True\n" + code, *args],
+        [sys.executable, "-B", "-c", "import sys\n" + code, *args],
         capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(TOOLS)},
     )
     assert done.returncode == 0, done.stderr
     return done.stdout
 
 
-def test_a_child_hands_back_everything_it_built() -> None:
-    # More than a pipe holds at once, while the parent is not reading yet.
-    _python("""
-ahead = BuildAhead.start(lambda: {"a.md": "ü" * 400_000, "b.json": ""})
-time.sleep(0.2)
-assert ahead.result() == {"a.md": "ü" * 400_000, "b.json": ""}
-ahead.stop()
-assert no_child_left()
-""")
-
-
-def test_a_child_that_fails_or_hangs_means_building_in_order() -> None:
-    _python("""
-assert BuildAhead.start(lambda: 1 / 0).result() is None
-assert BuildAhead.start(lambda: os.kill(os.getpid(), 9)).result() is None
-build_ahead.PATIENCE = 0.2
-assert BuildAhead.start(lambda: time.sleep(60)).result() is None
-unwanted = BuildAhead.start(lambda: time.sleep(60))
-unwanted.stop()
-unwanted.stop()
-assert no_child_left()
-""")
-
-
-def test_a_program_with_several_threads_is_never_forked() -> None:
-    _python("""
-ended = threading.Event()
-threading.Thread(target=ended.wait).start()
-assert BuildAhead.start(dict) is None
-ended.set()
-""")
+def test_commit_does_not_fork() -> None:
+    import ast
+    tree = ast.parse((TOOLS / "learning_os/app/commit.py").read_text())
+    assert not any(isinstance(n, ast.Attribute) and n.attr == "fork" for n in ast.walk(tree))
 
 
 def test_a_save_publishes_what_building_in_order_would(mini_repo: Path, tmp_path: Path) -> None:
@@ -78,7 +40,7 @@ def test_a_save_publishes_what_building_in_order_would(mini_repo: Path, tmp_path
         assert (root / "generated" / name).read_text(encoding="utf-8") == text, name
 
 
-def test_the_child_hands_back_what_it_looked_up(mini_repo: Path, tmp_path: Path) -> None:
+def test_commit_keeps_projection_lookups(mini_repo: Path, tmp_path: Path) -> None:
     """Or ``keep`` would forget it, and every later save would work it out again."""
     root, _sha, prefix = _study_repo(mini_repo)
     code, out, err = _seal_and_submit(root, {"items": [_explanation_item(prefix)]}, "ahead", tmp_path=tmp_path)

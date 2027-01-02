@@ -110,6 +110,13 @@ runs:
     # Run the full shard selection with no marker deselection.
     # --basetemp pins the session witness file and audit dir under
     # pytesttmp/ so this leg can upload them for the zz merge below.
+    - name: Check new fixture lines before tests
+      shell: bash
+      working-directory: .
+      env:
+        BASE: ${{ inputs.ratchet_base }}
+      run: python3 repository/.github/check_artifacts.py fixtures "$BASE"
+
     - name: Run this shard of the suite
       working-directory: repository
       env:
@@ -127,8 +134,14 @@ runs:
         .venv/bin/python -m pytest -q --basetemp=../pytesttmp \
           --junitxml="../junit-out/junit-$SHARD.xml" $PICKED
 
-    - name: Upload this shard's JUnit results
+    - name: Check junit contents before upload
+      id: safe_junit
       if: always()
+      shell: bash
+      working-directory: .
+      run: python3 repository/.github/check_artifacts.py junit junit-out
+    - name: Upload this shard's JUnit results
+      if: always() && steps.safe_junit.outcome == 'success'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: junit-${{ inputs.shard }}
@@ -143,8 +156,14 @@ runs:
     # triple). The globs name the session fixtures' own basetemp
     # locations, because private witness files some tests create under
     # their per-test tmp dirs must never enter the population.
-    - name: Upload this leg's witness population
+    - name: Check population contents before upload
+      id: safe_population
       if: always()
+      shell: bash
+      working-directory: .
+      run: python3 repository/.github/check_artifacts.py population pytesttmp
+    - name: Upload this leg's witness population
+      if: always() && steps.safe_population.outcome == 'success'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: population-${{ inputs.shard }}
