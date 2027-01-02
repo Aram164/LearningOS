@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from learning_os.app.agent_projections import agent_dossier_payload
 from learning_os.app.context import OpContext
+from learning_os.app.learner_memory import read_learner_memory
 from learning_os.app.proposal import Result
 from learning_os.app.question_lines import question_lines
 from learning_os.app.registry import OperationEffects, register
@@ -381,28 +382,40 @@ def _historical_destination(repo):
     return None
 
 
-def _resolve_stage(repo):
+def _resolve_stage(repo, *, learner_memory: dict[str, object] | None = None):
     """Return ``(via, module_id, unit_id, study_map_id, stage_id)`` — or
     ``(None, options-payload)`` when recovery has choices to offer.
 
-    The pointer wins when it resolves. It is the learner's own last explicit
-    study action — `stage.progress.update` writes it in the same transaction
-    as the records that moved — so nothing derived may outrank it.
-
-    What follows is *recovery* for a pointer that is missing or no longer
-    resolves, and recovery asks instead of guessing: the open study choices
-    come back as a menu built independently of any history, and the
-    historical trail — last recorded result, then the most recently touched
-    study map — rides along as clearly labeled context, opening as the
-    destination only when nothing is selectable anywhere.
-
-    The trail reads commit timestamps and evidence chronology, neither of
-    which is a statement of intent: a result recorded against one subject
-    says nothing about which subject he chose to sit down with next. Before
-    2026-09-13 nothing wrote the pointer at all, so this fallback *was* the
-    destination, and activating an Analysis stage still sent him back to
-    Statistics (audit `workbench/audits/synthetic-learner-2026-09-12`, F05).
+    The private learner-memory study stop wins when recorded in DiaryStore and
+    resolvable against the current plan. Next is the legacy canonical resume
+    pointer when present; otherwise recovery asks instead of guessing.
     """
+    if isinstance(learner_memory, dict):
+        stop = learner_memory.get("stop")
+        if isinstance(stop, dict):
+            s_unit = stop.get("unit")
+            s_stage = stop.get("stage")
+            if isinstance(s_unit, str) and s_unit in repo.units:
+                unit = repo.units[s_unit]
+                cur_map_id = (unit.data or {}).get("current_study_map")
+                smap = repo.study_maps.get(cur_map_id) if isinstance(cur_map_id, str) else None
+                if smap is None:
+                    smap = next((m for m in repo.study_maps.values() if m.unit_id == s_unit), None)
+                if smap is not None:
+                    stages = [s for s in (smap.data or {}).get("stages", []) if isinstance(s, dict)]
+                    stage = (
+                        next((s for s in stages if s.get("id") == s_stage), None)
+                        if isinstance(s_stage, str)
+                        else (stages[0] if stages else None)
+                    )
+                    if stage is not None:
+                        return (
+                            "private learner memory",
+                            unit.module_id,
+                            unit.id,
+                            smap.id,
+                            str(stage["id"]),
+                        )
     pointer = repo.resume_pointer if isinstance(repo.resume_pointer, dict) else {}
     # Reaching past this point at all is recovery, and the screen says so
     # either way. A pointer that exists but no longer resolves and a pointer
@@ -898,6 +911,7 @@ def _resume_text_view(
     questions: tuple[str, ...] = (),
     stage_progress: dict | None = None,
     stage_results: dict | None = None,
+    learner_memory: dict[str, object] | None = None,
 ) -> dict[str, object]:
     unit_title: str | None = None
     step_num: int | None = None
@@ -975,6 +989,7 @@ def _resume_text_view(
         "stage_results": stage_results,
         "questions": list(questions),
         "exams": exams,
+        "learner_memory": learner_memory,
     }
 
 
@@ -983,15 +998,30 @@ def resume(ctx: OpContext, req: dict) -> Result:
     """Compile and print the return-to-study screen. Read-only."""
     root = ctx.root
     repo = ctx.repo()
+    today_val = observed_today()
+    memory = read_learner_memory(
+        root,
+        repo,
+        unit_id=req.get("unit") if req.get("study") else None,
+        include_admin=False,
+        include_questions=False,
+        today=today_val,
+    )
+    has_diary_state = (
+        memory.get("status") in ("ok", "unavailable")
+        and (int(memory.get("head_seq") or 0) > 0 or memory.get("status") == "unavailable")
+    )
     is_text = not req.get("study") and req.get("reply") in ("text", "chat") and not req.get("json")
     questions = (
-        tuple(question_lines(root, today=observed_today())) if is_text else ()
+        tuple(question_lines(root, today=today_val)) if is_text else ()
     )
     study_option = None
     if req.get("study"):
         resolved, study_option = _study_option(repo, unit_id=req.get("unit"))
         if resolved is None:
             if isinstance(study_option, dict):
+                if has_diary_state:
+                    study_option = {**study_option, "learner_memory": memory}
                 return Result(study_option,
                               human_view={"screen": "study-menu"})
             raise WriteRefused(
@@ -1008,9 +1038,14 @@ def resume(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     else:
-        resolved = _resolve_stage(repo)
+        resolved = _resolve_stage(repo, learner_memory=memory if has_diary_state else None)
     if resolved[0] is None:
         if isinstance(resolved[1], dict):
+            menu_payload = (
+                {**resolved[1], "learner_memory": memory}
+                if has_diary_state
+                else resolved[1]
+            )
             text_view = None
             if is_text:
                 recovery = resolved[1].get("recovery") or {}
@@ -1026,16 +1061,17 @@ def resume(ctx: OpContext, req: dict) -> Result:
                     stage_id=hist.get("stage_id"),
                     study_map_id=hist.get("study_map_id"),
                     how="touched last",
-                    today_iso=observed_today().isoformat(),
+                    today_iso=today_val.isoformat(),
                     reply=req.get("reply"),
                     snapshot_id=_snapshot(root),
                     questions=questions,
+                    learner_memory=memory if has_diary_state else None,
                 )
             # Recovery with selectable choices: the menu is the answer, and
             # it must reach JSON clients in the payload — the human view is
             # presentation-only, so options living there alone would make
             # --json blind to the very choices the screen shows.
-            return Result(resolved[1],
+            return Result(menu_payload,
                           human_view={"screen": "recovery-menu"},
                           text_view=text_view)
         if is_text:
@@ -1046,10 +1082,11 @@ def resume(ctx: OpContext, req: dict) -> Result:
                 stage_id=None,
                 study_map_id=None,
                 how="touched last",
-                today_iso=observed_today().isoformat(),
+                today_iso=today_val.isoformat(),
                 reply=req.get("reply"),
                 snapshot_id=snap,
                 questions=questions,
+                learner_memory=memory if has_diary_state else None,
             )
             return Result(text_reply_payload(snap), text_view=text_view)
         raise WriteRefused(
@@ -1146,14 +1183,29 @@ def resume(ctx: OpContext, req: dict) -> Result:
             prefixed=True,
             exit_code=2,
         ) from exc
+    scoped_memory = (
+        read_learner_memory(
+            root,
+            repo,
+            course_id=module_id,
+            unit_id=unit_id,
+            include_admin=False,
+            include_questions=False,
+            today=today_val,
+        )
+        if has_diary_state
+        else None
+    )
     output = {"key": dossier.key, "via": via,
               "content": {section: value for section, value in dossier.content}}
+    if scoped_memory is not None:
+        output["learner_memory"] = scoped_memory
     if study_option is not None:
         output["study_option"] = study_option
     aims = _recorded_aims(repo, module_id, unit_id)
     view = {
         "screen": "main",
-        "today_iso": observed_today().isoformat(),
+        "today_iso": today_val.isoformat(),
         "stage_id": dossier.stage_id,
         "requirement": requirement,
         "observations": observations,
@@ -1166,6 +1218,7 @@ def resume(ctx: OpContext, req: dict) -> Result:
         "stage_note": stage_note,
         "stage_progress": stage_progress,
         "untargeted_section": untargeted_section,
+        "learner_memory": scoped_memory,
     }
     text_view = None
     if is_text:
@@ -1174,12 +1227,13 @@ def resume(ctx: OpContext, req: dict) -> Result:
             unit_id=unit_id,
             stage_id=stage_id,
             study_map_id=study_map_id,
-            how="saved by you" if via == "resume pointer" else "touched last",
+            how="saved by you" if via in ("resume pointer", "private learner memory") else "touched last",
             today_iso=view["today_iso"],
             reply=req.get("reply"),
             snapshot_id=_snapshot(root),
             questions=questions,
             stage_progress=stage_progress,
             stage_results=untargeted_section,
+            learner_memory=scoped_memory,
         )
     return Result(output,  human_view=view, text_view=text_view)

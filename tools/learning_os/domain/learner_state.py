@@ -27,6 +27,7 @@ DIARY_SCHEMA_VERSION = 1
 EVENT_KINDS: frozenset[str] = frozenset({
     "went",
     "step",
+    "stuck",
     "next",
     "wants",
     "record",
@@ -47,6 +48,7 @@ HOW_VALUES: frozenset[str] = frozenset({
     "wrong",
     "stuck",
     "self_reported",
+    "self-reported",
 })
 
 STEP_STATUS_VALUES: frozenset[str] = frozenset({
@@ -136,6 +138,10 @@ def slot_key_for_event(event: Mapping[str, object]) -> str | None:
     if kind == "step":
         stage = str(subj.get("stage") or "")
         return f"step:{course}:{stage}"
+    if kind == "stuck":
+        unit = str(subj.get("unit") or "")
+        topic = str(event.get("topic") or event.get("label") or event.get("id") or "general")
+        return f"stuck:{course}:{unit}:{topic}"
     if kind == "wants":
         topic = str(event.get("topic") or "general")
         return f"wants:{course}:{topic}"
@@ -394,6 +400,8 @@ def reduce_diary_batches(
                     "label": label,
                     "how": str(ev.get("how") or "alone"),
                     "basis": str(ev["basis"]),
+                    "outcome": str(ev.get("outcome") or ""),
+                    "verified_by": str(ev.get("verified_by") or ""),
                     "source_error": bool(ev.get("source_error", False)),
                     "activity": bool(ev.get("activity", True)),
                     "at": str(ev.get("at") or ""),
@@ -478,6 +486,7 @@ def reduce_diary_batches(
                 "unit": str(subj.get("unit") or ""),
                 "stage": str(subj.get("stage") or ""),
                 "status": str(ev_raw.get("status") or ""),
+                "text": str(ev_raw.get("text") or ""),
                 "basis": str(ev_raw["basis"]),
             },
         ))
@@ -486,6 +495,7 @@ def reduce_diary_batches(
 
     active_next: dict[str, dict[str, object]] = {}
     active_steps: dict[str, dict[str, object]] = {}
+    active_stuck: dict[str, dict[str, object]] = {}
     active_wants: dict[str, dict[str, object]] = {}
     active_records: dict[str, dict[str, object]] = {}
     for sk, sdata in sorted(slots.items()):
@@ -508,12 +518,24 @@ def reduce_diary_batches(
                 "course": course,
                 "unit": str(subj.get("unit") or ""),
                 "basis": str(ev_raw["basis"]),
+                "seq": _as_int(ev_raw.get("_seq")),
+            }
+        elif sk.startswith("stuck:"):
+            active_stuck[sk] = {
+                "rev": rev,
+                "event_id": str(ev_raw["id"]),
+                "text": str(ev_raw.get("text") or ""),
+                "course": course,
+                "unit": str(subj.get("unit") or ""),
+                "basis": str(ev_raw["basis"]),
+                "seq": _as_int(ev_raw.get("_seq")),
             }
         elif sk.startswith("step:"):
             active_steps[sk] = {
                 "rev": rev,
                 "event_id": str(ev_raw["id"]),
                 "status": str(ev_raw.get("status") or ""),
+                "text": str(ev_raw.get("text") or ""),
                 "course": course,
                 "unit": str(subj.get("unit") or ""),
                 "stage": str(subj.get("stage") or ""),
@@ -560,6 +582,7 @@ def reduce_diary_batches(
         "pause": {"paused": pause_paused, "generation": pause_gen},
         "stop": stop,
         "next": active_next,
+        "stuck": active_stuck,
         "steps": active_steps,
         "wants": active_wants,
         "records": active_records,

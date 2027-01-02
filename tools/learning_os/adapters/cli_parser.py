@@ -56,6 +56,7 @@ _SUBCOMMAND_ORDER = (
     "material-cards",
     "material-card-settle",
     "page-card",
+    "remember",
     "search",
     "intelligence-scan",
     "goal",

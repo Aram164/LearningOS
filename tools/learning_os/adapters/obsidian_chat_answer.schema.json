@@ -47,6 +47,37 @@
           }
         }
       ]
+    },
+    "noted": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "basis"],
+            "properties": {
+              "kind": {"type": "string", "enum": ["step", "went", "stuck", "next", "wants"]},
+              "basis": {"type": "string", "enum": ["seen", "checked", "said", "inferred"]},
+              "course": {"type": ["string", "null"]},
+              "unit": {"type": ["string", "null"]},
+              "stage": {"type": ["string", "null"]},
+              "exercise": {"type": ["string", "null"]},
+              "source": {"type": ["string", "null"]},
+              "label": {"type": ["string", "null"]},
+              "attempt": {"type": ["string", "null"]},
+              "how": {"type": ["string", "null"], "enum": ["alone", "helped", "self-reported", null]},
+              "outcome": {"type": ["string", "null"]},
+              "status": {"type": ["string", "null"]},
+              "topic": {"type": ["string", "null"]},
+              "text": {"type": ["string", "null"]},
+              "source_error": {"type": ["boolean", "null"]}
+            }
+          }
+        }
+      ]
     }
   }
 }

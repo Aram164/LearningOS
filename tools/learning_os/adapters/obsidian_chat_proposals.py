@@ -54,6 +54,11 @@ from learning_os.adapters.obsidian_chat_core import (
     write_new_private,
     write_private,
 )
+from learning_os.adapters.obsidian_chat_memory import (
+    ControlOutcome,
+    apply_pre_capture_controls,
+    commit_noted_candidates,
+)
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     ChatProvider,
@@ -3315,6 +3320,7 @@ def _print_answer_around(
     looked_topics = turn.looked_topics if turn is not None else ()
     lines_mode = turn.lines_mode if turn is not None else "once"
     found_topics = turn.found if turn is not None else ()
+    block_qlog = turn.block_question_log if turn is not None else False
     page = first_page_mention(shown_answer)
     try:
         outcome = render_answer_around(
@@ -3329,17 +3335,18 @@ def _print_answer_around(
         )
     except Exception as exc:  # noqa: BLE001 - best-effort enrichment never blocks an answer
         chat_event(state_dir, request.key, "around-failed", type(exc).__name__)
-        fallback_topic = (
-            found_topics[0] if found_topics
-            else (looked_topics[0] if looked_topics else None)
-        )
-        try:
-            chat_question(
-                state_dir, request.key, request.user_message,
-                topic=fallback_topic, found=found_topics, page=page,
+        if not block_qlog:
+            fallback_topic = (
+                found_topics[0] if found_topics
+                else (looked_topics[0] if looked_topics else None)
             )
-        except Exception:  # noqa: BLE001 - never cost the answer because the log failed
-            chat_event(state_dir, request.key, "question-log-failed")
+            try:
+                chat_question(
+                    state_dir, request.key, request.user_message,
+                    topic=fallback_topic, found=found_topics, page=page,
+                )
+            except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+                chat_event(state_dir, request.key, "question-log-failed")
         return chat
     if outcome.settled_reason == "invalid":
         chat_event(state_dir, request.key, "around-settled", "invalid")
@@ -3361,17 +3368,18 @@ def _print_answer_around(
         if updated_shown != (chat.shown or {}):
             chat = replace(chat, shown=updated_shown)
             save_map(state_dir, request.key, chat)
-    topic = outcome.question_topic or (
-        found_topics[0] if found_topics
-        else (looked_topics[0] if looked_topics else None)
-    )
-    try:
-        chat_question(
-            state_dir, request.key, request.user_message,
-            topic=topic, found=found_topics, page=page, ended=outcome.ended,
+    if not block_qlog:
+        topic = outcome.question_topic or (
+            found_topics[0] if found_topics
+            else (looked_topics[0] if looked_topics else None)
         )
-    except Exception:  # noqa: BLE001 - never cost the answer because the log failed
-        chat_event(state_dir, request.key, "question-log-failed")
+        try:
+            chat_question(
+                state_dir, request.key, request.user_message,
+                topic=topic, found=found_topics, page=page, ended=outcome.ended,
+            )
+        except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+            chat_event(state_dir, request.key, "question-log-failed")
     return chat
 
 
@@ -3387,8 +3395,30 @@ def finish_answer(
     decoded: tuple[str, object] | None = None,
 ) -> None:
     answer, proposed = decode_answer(raw, provider=provider) if decoded is None else decoded
+    turn = TURN_AROUND.get()
+    control = (
+        turn.control_outcome
+        if turn is not None and isinstance(turn.control_outcome, ControlOutcome)
+        else apply_pre_capture_controls(
+            root,
+            message=request.user_message,
+            scope=scope,
+            turn_key=f"{request.key}:{chat.turns}",
+        )
+    )
+    if (turn is None or not isinstance(turn.control_outcome, ControlOutcome)) and control.notice:
+        print(control.notice, flush=True)
     print(answer or "(no answer text)", flush=True)
     chat = _print_answer_around(root, state_dir, request, chat, scope, raw, answer)
+    noted = commit_noted_candidates(
+        root,
+        raw_answer=raw,
+        scope=scope,
+        turn_key=f"{request.key}:{chat.turns}",
+        control=control,
+    )
+    if noted.notice:
+        print(noted.notice, flush=True)
     if proposed is None:
         return
     if (

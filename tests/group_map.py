@@ -230,6 +230,7 @@ GROUPS: dict[str, list[str]] = {
         "test_operations_gate.py",
         "test_phase4_hardening.py",
         "test_private_persistence_kernel.py",
+        "test_learner_memory_phase2.py",
         "test_ops_check.py",
         "test_ops_commit.py",
         "test_ops_context.py",

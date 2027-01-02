@@ -108,6 +108,7 @@ from learning_os.adapters.obsidian_chat_evidence import (
     ManagedReadCollector,
     TurnEvidence,
 )
+from learning_os.adapters.obsidian_chat_memory import apply_pre_capture_controls
 from learning_os.adapters.obsidian_chat_proposals import (
     announce_recovered_study,
     cleanup_proposal_artifacts,
@@ -2640,6 +2641,17 @@ def handle_chat(
                     finally:
                         if turn_scratch is not None:
                             active_provider.finish_turn(turn_scratch)
+            # Deterministic pre-capture control handling (M2-R06): runs even if the
+            # model returned empty, malformed, or incomplete output, and fences both
+            # auto-capture and question logging when paused or corrupt.
+            mem_control = apply_pre_capture_controls(
+                root,
+                message=request.user_message,
+                scope=scope,
+                turn_key=f"{request.key}:{chat.turns}",
+            )
+            if mem_control.notice:
+                print(mem_control.notice, flush=True)
             if isinstance(active_provider, (ClaudeProvider, GeminiProvider)) and (status != 0 or not complete):
                 if isinstance(active_provider, GeminiProvider) and status != 0:
                     outcome = active_provider.refine_failure(outcome, stderr_path)
@@ -2647,31 +2659,35 @@ def handle_chat(
                     chat_event(state_dir, request.key, "turn-incomplete", outcome)
                 # The host appends stdout to the conversation. Show one local explanation
                 # even if the CLI exited zero without a usable result.
-                _record_failed_question(
-                    root, state_dir, request, looked, open_lecture, answer,
-                )
+                if not mem_control.block_question_log:
+                    _record_failed_question(
+                        root, state_dir, request, looked, open_lecture, answer,
+                    )
                 print(f"LearningOS: {active_provider.failure_message(status, outcome)}", flush=True)
                 return status or 2
             if status != 0:
-                _record_failed_question(
-                    root, state_dir, request, looked, open_lecture, answer,
-                )
+                if not mem_control.block_question_log:
+                    _record_failed_question(
+                        root, state_dir, request, looked, open_lecture, answer,
+                    )
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
                 return status
             if not saw_thread:
-                _record_failed_question(
-                    root, state_dir, request, looked, open_lecture, answer,
-                )
+                if not mem_control.block_question_log:
+                    _record_failed_question(
+                        root, state_dir, request, looked, open_lecture, answer,
+                    )
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
             if outcome is not None and outcome != TURN_COMPLETED:
                 # #115: exit 0 is not completion. Without the provider's terminal event the
                 # answer may be partial, so none is shown and the brief does not advance.
                 chat_event(state_dir, request.key, "turn-incomplete", outcome)
-                _record_failed_question(
-                    root, state_dir, request, looked, open_lecture, answer,
-                )
+                if not mem_control.block_question_log:
+                    _record_failed_question(
+                        root, state_dir, request, looked, open_lecture, answer,
+                    )
                 print(f"LearningOS: the {active_provider.name} turn did not complete ({outcome}). "
                       "No answer was kept; send the message again.")
                 return 2
@@ -2726,6 +2742,8 @@ def handle_chat(
                     looked_topics=looked.topics if looked is not None else (),
                     lines_mode=chat_config.lines,
                     found=looked.found if looked is not None else (),
+                    block_question_log=mem_control.block_question_log,
+                    control_outcome=mem_control,
                 )
             )
             try:

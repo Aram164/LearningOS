@@ -1,7 +1,8 @@
 """Framed-JSONL private learner-memory store (Milestone 2 persistence kernel).
 
 Implements the empirically selected single private persistence authority under
-``LearningOS/reading-memory/study/diary/log.jsonl``:
+``LearningOS/reading-memory/diary/log.jsonl`` (outside ``study/`` so model
+sandboxes cannot read raw diary bytes directly):
 - Versioned length + CRC32 framed batches (``LOSD1:<hex_len>:<hex_crc32> <json>\\n``).
 - Exclusive/shared ``fcntl.flock`` serialization, ``O_NOFOLLOW``, owner-only
   ``0o700``/``0o600`` modes, hardlink refusal, short-write loop, and non-swallowed
@@ -50,7 +51,6 @@ from learning_os.store.private_journal import (
 
 FRAME_MAGIC = b"LOSD1"
 DIARY_SUBTREE = "diary"
-STUDY_SUBDIR = "study"
 LOG_FILENAME = "log.jsonl"
 LOCK_FILENAME = ".lock"
 QUARANTINE_DIRNAME = "quarantine"
@@ -147,7 +147,7 @@ def decode_diary_frame(line: bytes) -> dict[str, object]:
 
 
 class DiaryStore:
-    """Single-authority Framed-JSONL private diary under ``reading-memory/study/diary/``."""
+    """Single-authority Framed-JSONL private diary under ``reading-memory/diary/``."""
 
     def __init__(
         self,
@@ -162,7 +162,7 @@ class DiaryStore:
             self.authority = PrivateAuthority.build(
                 self.core_root,
                 allowed_subtrees=(DIARY_SUBTREE,),
-                subtree=STUDY_SUBDIR,
+                subtree=None,
                 explicit_root=root,
                 is_private_authority_root=is_private_authority_root,
             )
@@ -468,7 +468,7 @@ class DiaryStore:
                 current_state="active",
             )
 
-    def reconcile(self, op_id: str, intent_sha256: str) -> dict[str, object]:
+    def reconcile(self, op_id: str, intent_sha256: str | None = None) -> dict[str, object]:
         """Reconcile an uncertain write under LOCK_EX by exact op_id (M2-R11)."""
         with self.locked(create=False, shared=False) as present:
             if not present:
@@ -477,7 +477,7 @@ class DiaryStore:
             reduced = reduce_diary_batches(batches, include_admin=True)
             for existing in batches:
                 if str(existing["op_id"]) == op_id:
-                    if str(existing["intent_sha256"]) != intent_sha256:
+                    if intent_sha256 is not None and str(existing["intent_sha256"]) != intent_sha256:
                         raise DiaryConflictError(
                             f"reconcile intent mismatch for op_id {op_id!r}"
                         )

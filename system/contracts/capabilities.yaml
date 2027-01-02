@@ -200,6 +200,16 @@ queries:
     - effects derived-write to the private reading store only (LearningOS/reading-memory/pages/, ADR-021, ADR-035); no receipt, every earlier version stays
     - keeps an unverified interpretation keyed by file digest and page. The reply preserves doubts and does not attest to image inspection
     - a card is no evidence, a quotation is still checked against the page itself; a card made for an older page reader no longer counts where the new one reads the page without doubt
+  learner.remember:
+    handler: learner_remember
+    cli_command: remember
+    kind: tool
+    result: learner-remember-v1
+    schema: system/schema/learner-remember.schema.json
+    invariants:
+    - reads, records, withdraws, pauses, resumes, or reconciles scoped private learner memory in LearningOS/reading-memory/diary/ only; never touches Git or canonical files
+    - enforces course/unit broker scope pins and denies implicit administrative reads/writes in scoped sessions
+    - preserves exact op_id + intent_sha256 idempotency, withdrawal closure without revival, epistemic provenance without false promotion, and fail-closed corruption containment
   material.search:
     handler: material_search
     cli_command: material-search

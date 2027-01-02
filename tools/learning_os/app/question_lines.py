@@ -21,6 +21,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
+from learning_os.app.learner_memory import read_learner_memory
 from learning_os.domain.resume_brief import (
     DEFAULT_MAX_BYTES,
     ResumeBriefResult,
@@ -30,7 +31,7 @@ from learning_os.domain.resume_brief import (
 )
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.state_diff import state_from_repo
-from learning_os.store import chat_questions, observations
+from learning_os.store import observations
 from learning_os.store.fs import clean_git_env
 from learning_os.store.loader import load_repo
 from learning_os.store.receipt_chain import committed_receipts, load_receipts
@@ -174,16 +175,32 @@ def _assemble_brief(
 ) -> ResumeBriefResult | None:
     """Compile the compact brief from live stores, or None when nothing is recorded."""
     day = today if today is not None else observations.today()
-    questions = chat_questions.read_questions(state_dir, today=day)
-    if not questions:
-        return None
     resolved_root = Path(root).resolve()
     repo = load_repo(resolved_root)
-    marks = _read_study_marks(resolved_root, study_root=study_root)
+    memory = read_learner_memory(
+        resolved_root,
+        repo,
+        unit_id=unit_id,
+        include_admin=False,
+        include_questions=True,
+        state_dir=state_dir,
+        study_root=study_root,
+        today=day,
+    )
+    questions = memory.get("recent_questions")
+    q_rows = [dict(q) for q in questions] if isinstance(questions, list) else []
+    if not q_rows:
+        return None
+    marks_raw = memory.get("understood_marks")
+    marks = (
+        dict(marks_raw)
+        if isinstance(marks_raw, Mapping)
+        else _read_study_marks(resolved_root, study_root=study_root)
+    )
 
     prelim = build_resume_brief(
         repo,
-        questions=questions,
+        questions=q_rows,
         marks=marks,
         changes_since=(),
         today=day,
@@ -195,19 +212,19 @@ def _assemble_brief(
     changes: list[TopicChange] = []
     anchor_dt = _parse_iso(prelim.anchor_at)
     if anchor_dt is not None:
-        git_changes = (
-            _changes_from_git_h1(resolved_root, repo, since_at=anchor_dt)
-            if use_git_diff
-            else None
-        )
-        if git_changes is not None:
-            changes.extend(git_changes)
+        # Prefer fast receipt scanning over expensive `git archive` + second `load_repo`
+        # unless no receipts cover the anchor window.
+        receipt_changes = _changes_from_receipts(resolved_root, repo, since_at=anchor_dt)
+        if receipt_changes or not use_git_diff:
+            changes.extend(receipt_changes)
         else:
-            changes.extend(_changes_from_receipts(resolved_root, repo, since_at=anchor_dt))
+            git_changes = _changes_from_git_h1(resolved_root, repo, since_at=anchor_dt)
+            if git_changes is not None:
+                changes.extend(git_changes)
 
     return build_resume_brief(
         repo,
-        questions=questions,
+        questions=q_rows,
         marks=marks,
         changes_since=changes,
         today=day,
@@ -230,6 +247,19 @@ def last_time_block(
     use_git_diff: bool = True,
 ) -> str:
     """Render the <= 1,000-byte "Where you were" block, or ``""`` when nothing is recorded."""
+    resolved_root = Path(root).resolve()
+    day = today if today is not None else observations.today()
+    memory = read_learner_memory(
+        resolved_root,
+        None,
+        unit_id=unit_id,
+        include_admin=False,
+        include_questions=False,
+        state_dir=state_dir,
+        study_root=study_root,
+        today=day,
+    )
+    startup = str(memory.get("startup_block") or "").strip()
     result = _assemble_brief(
         root,
         state_dir=state_dir,
@@ -240,11 +270,14 @@ def last_time_block(
         max_bytes=max_bytes,
         use_git_diff=use_git_diff,
     )
-    if result is None or result.mode == "empty":
-        return ""
-    if result.mode == "fallback_pointer" and not result.changes_included:
-        return ""
-    return result.text
+    q_text = ""
+    if result is not None and result.mode != "empty":
+        if not (result.mode == "fallback_pointer" and not result.changes_included):
+            q_text = result.text
+    if startup and q_text:
+        combined = f"{startup}\n\n{q_text}"
+        return combined[:max_bytes].rstrip() if len(combined.encode("utf-8")) > max_bytes else combined
+    return startup or q_text
 
 
 def question_lines(

@@ -63,6 +63,7 @@ def _without_stage6_choice(actual: dict) -> dict:
             )
             for verb in ("study-sequence", "material-search", "material-study-span",
                          "material-card-settle", "material-cards", "material-card", "page-card",
+                         "remember",
                          "workspace-complete",
                          "module-status-update", "ai-action-apply-preview",
                          "unit-map-import-preview", "practice-context",
@@ -589,7 +590,7 @@ def test_all_q4_examples_parse_and_match_command():
             example = schema["x-los-help"]["example"]
             assert parser.parse_args(example).command == cmd["name"]
             seen.add(cmd["name"])
-    assert len(seen) == 115
+    assert len(seen) == 116
 
 
 def test_generated_parser_matches_baseline_structure():
@@ -600,6 +601,7 @@ def test_generated_parser_matches_baseline_structure():
     expected = _normalize_describe(baseline)
     for added in ("study-sequence", "material-search", "material-study-span",
                   "material-card-settle", "material-card", "material-cards", "page-card",
+                  "remember",
                   "workspace-complete",
                   "module-status-update", "ai-action-apply-preview",
                   "unit-map-import-preview", "practice-context",
@@ -1192,7 +1194,7 @@ def test_lazy_operation_map_matches_register_decorators():
     assert OPERATION_MODULES == scanned
     assert set(HANDLER_MODULES) == modules
     assert len(HANDLER_MODULES) == len(set(HANDLER_MODULES))
-    assert len(OPERATION_MODULES) == 113
+    assert len(OPERATION_MODULES) == 114
 
 
 def test_lazy_registration_imports_only_the_requested_handler():

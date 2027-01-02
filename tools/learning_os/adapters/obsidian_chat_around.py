@@ -42,6 +42,8 @@ class AroundTurn:
     looked_topics: tuple[str, ...] = ()
     lines_mode: Literal["once", "asked", "off"] = "once"
     found: tuple[str, ...] = ()
+    block_question_log: bool = False
+    control_outcome: object = None
 
 
 #: Per-turn controller metadata passed across the unchanged ``finish_answer`` signature.

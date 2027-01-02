@@ -29,7 +29,7 @@ Used by: `backup`, `cli-adapter`, `learner-derivations`, `materials`, `operation
 ## Invariants
 
 - All private stores live under `LearningOS/reading-memory/` or private owner-only state outside Git, enforce `0o700`/`0o600` modes, `O_NOFOLLOW`, hardlink refusal, and non-swallowed `F_FULLFSYNC` file + directory barriers. Pinning: `tests/test_private_persistence_kernel.py`.
-- `DiaryStore` stores versioned length- and CRC32-framed JSONL batches under `reading-memory/study/diary/log.jsonl` with exact `op_id` + `intent_sha256` replay, lock-serialized uncertain reconciliation, torn-tail quarantine, and fail-closed corruption containment. Pinning: `tests/test_private_persistence_kernel.py`.
+- `DiaryStore` stores versioned length- and CRC32-framed JSONL batches under `reading-memory/diary/log.jsonl` with exact `op_id` + `intent_sha256` replay, lock-serialized uncertain reconciliation, torn-tail quarantine, and fail-closed corruption containment. Pinning: `tests/test_private_persistence_kernel.py`.
 - `PrivateJournalStore.commit` rolls back partial failures cleanly without phantom resurrection and exposes non-destructive corrupt-journal quarantine; `backup_manifest` checks pending journals and diary integrity uniformly across all private stores. Pinning: `tests/test_private_persistence_kernel.py`, `tests/test_study_store.py`.
 
 ## Pinning tests

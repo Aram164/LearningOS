@@ -66,6 +66,7 @@ def protected_reads(core: Path) -> list[Path]:
         resolved / "generated" / "derived-state",
         resolved / "knowledge" / "summaries",
         resolved / "operations" / "ai-actions" / "requests",
+        resolved / ".git" / "learningos" / "sealed-requests",
     ]
 
 

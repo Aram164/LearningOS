@@ -482,7 +482,11 @@ def codex_argv(
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
     extra_paths = extra_read_paths(extra_read_roots, roots)
-    denied = ("/private/tmp", "/private/var/tmp")
+    denied = (
+        "/private/tmp",
+        "/private/var/tmp",
+        str(root.resolve() / ".git/learningos/sealed-requests"),
+    )
     entries = (
         [(path, "read") for path in (*roots, *extra_paths)]
         + [(path, "write") for path in chat_write_paths(root)]

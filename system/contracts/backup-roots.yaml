@@ -125,11 +125,12 @@ roots:
       - research/idempotency
       - research/sessions
       # Step 4 / Milestone 2: private marks, exercises, idempotency records, and
-      # framed-JSONL learner diary kept beside Core.
+      # framed-JSONL learner diary kept beside Core (diary sits outside study/
+      # so model sandboxes can never read raw diary bytes directly).
       - study/marks
       - study/exercises
       - study/idempotency
-      - study/diary
+      - diary
     files: []
     # Reconstructible derived subtrees explicitly exempted from backup coverage.
     # Every entry here must have an automated rebuild-equivalence test.

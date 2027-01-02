@@ -132,6 +132,7 @@ def test_build_seatbelt_profile_is_deterministic_non_regex_and_complete(tmp_path
         real_core / "generated" / "derived-state",
         real_core / "knowledge" / "summaries",
         real_core / "operations" / "ai-actions" / "requests",
+        real_core / ".git" / "learningos" / "sealed-requests",
     ]
     assert [Path(os.path.realpath(p)) for p in protected_reads(real_core)] == expected_closed
     for closed in expected_closed:

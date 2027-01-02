@@ -370,7 +370,7 @@ def test_backup_manifest_refuses_pending_study_journal_and_corrupt_diary(mini_re
     # Clean state: backup manifest succeeds and includes study/diary/log.jsonl!
     manifest = build_backup_manifest(mini_repo, ui_root=ui)
     rm_paths = {row["path"] for row in manifest["entries"] if row["root"] == "reading-memory"}
-    assert "study/diary/log.jsonl" in rm_paths
+    assert "diary/log.jsonl" in rm_paths
     assert "study/marks/understood.json" in rm_paths
 
     # Pending StudyStore journal MUST refuse backup with BACKUP_PENDING_RECOVERY

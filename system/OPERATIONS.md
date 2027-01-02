@@ -16,7 +16,7 @@ is rarely used.
 
 | Where it is named | Who uses it | Jobs | Operations |
 |---|---|---|---|
-| Named in the start text | any study chat | T P N B | `practice.context`, `material.search`, `material.span`, `material.page.card`, `study.save`, `study.take-back` |
+| Named in the start text | any study chat | T P N B | `practice.context`, `material.search`, `material.span`, `material.page.card`, `learner.remember`, `study.save`, `study.take-back` |
 | Named in the "Next" line of a reply | any chat | T P N | `study.sequence`, `note.content`, `note.search`, `ability.context`, `operator.bootstrap`, `study.kept` |
 | His clicks in the app | Aram, in the app; the first two also from the chat with a code | T N B | `stage.progress.update`, `unit.note.append`, `stage.attachment.add`, `source.feedback.record`, `unit.source-selection.set`, `detour.create`, `detour.resolve`, `atlas.context`, `atlas.question.save`, `concept.relations.change`, `practice.verification.record`, `claim.review.record`, `review.prepare`, `review.apply`, `garden.seed.create`, `capture.create`, `ability.candidate.append`, `learner.ability-observation.append`, `learner.observation.append`, `workspace.complete`, `understood.set` |
 | Records on his word | the chat, with a code | B | `learner.stage-result.append`, `note.create`, `module.attempt.record`, `module.sitting.update`, `module.status.update`, `program.semester.update`, `workspace.next-action.update` |

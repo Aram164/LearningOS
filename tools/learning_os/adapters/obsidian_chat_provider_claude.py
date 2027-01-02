@@ -300,7 +300,7 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
             "allowUnsandboxedCommands": False,
             "network": {"allowedDomains": []},
             "filesystem": {
-                "denyRead": ["/"],
+                "denyRead": ["/", str(resolved_root / ".git/learningos/sealed-requests")],
                 "allowRead": allow_read,
                 "allowWrite": allow_write,
                 "denyWrite": deny_write,

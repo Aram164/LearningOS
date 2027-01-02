@@ -996,7 +996,7 @@ def undeclared_private_subtrees(
         "pages/records",
         *(f"research/{sub}" for sub in RESEARCH_SUBTREES),
         *(f"study/{sub}" for sub in STUDY_SUBTREES),
-        "study/diary",
+        "diary",
     }
 
     authority = authority_root.resolve() if authority_root is not None else store_root(root)

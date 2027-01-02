@@ -1,0 +1,678 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/learner.remember",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "show": {
+      "type": "boolean",
+      "description": "Show scoped private learner memory (default when no write flag is passed)",
+      "x-los-cli": {
+        "flags": ["--show"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "kind": {
+      "type": ["string", "null"],
+      "enum": ["step", "went", "stuck", "next", "wants", "record", null],
+      "description": "Diary event kind to record",
+      "x-los-cli": {
+        "flags": ["--kind"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["step", "went", "stuck", "next", "wants", "record"],
+        "metavar": "KIND",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "course": {
+      "type": ["string", "null"],
+      "description": "Course / module scope ID",
+      "x-los-cli": {
+        "flags": ["--course"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "MODULE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "unit": {
+      "type": ["string", "null"],
+      "description": "Unit scope ID",
+      "x-los-cli": {
+        "flags": ["--unit"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "UNIT_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "stage": {
+      "type": ["string", "null"],
+      "description": "Stage ID within the unit",
+      "x-los-cli": {
+        "flags": ["--stage"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "STAGE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "exercise": {
+      "type": ["string", "null"],
+      "description": "Stable exercise ID",
+      "x-los-cli": {
+        "flags": ["--exercise"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "EXERCISE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "source": {
+      "type": ["string", "null"],
+      "description": "Source sheet/document ID for exercise identity",
+      "x-los-cli": {
+        "flags": ["--source"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SOURCE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "label": {
+      "type": ["string", "null"],
+      "description": "Exercise label (e.g. 3a)",
+      "x-los-cli": {
+        "flags": ["--label"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "LABEL",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "attempt": {
+      "type": ["string", "null"],
+      "description": "Attempt identifier for a went event",
+      "x-los-cli": {
+        "flags": ["--attempt"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "ATTEMPT_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "basis": {
+      "type": ["string", "null"],
+      "enum": ["seen", "checked", "said", "inferred", null],
+      "description": "Epistemic basis (seen, checked, said, inferred)",
+      "x-los-cli": {
+        "flags": ["--basis"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["seen", "checked", "said", "inferred"],
+        "metavar": "BASIS",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "how": {
+      "type": ["string", "null"],
+      "enum": ["alone", "helped", "self-reported", null],
+      "description": "Independence level for went events (alone, helped, self-reported)",
+      "x-los-cli": {
+        "flags": ["--how"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["alone", "helped", "self-reported"],
+        "metavar": "HOW",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "outcome": {
+      "type": ["string", "null"],
+      "description": "Result outcome (correct, partial, incorrect, abandoned)",
+      "x-los-cli": {
+        "flags": ["--outcome"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "OUTCOME",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "status": {
+      "type": ["string", "null"],
+      "description": "Status for step events",
+      "x-los-cli": {
+        "flags": ["--status"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "STATUS",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "text": {
+      "type": ["string", "null"],
+      "description": "Concise human-readable summary, intention, difficulty, or preference",
+      "x-los-cli": {
+        "flags": ["--text"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "TEXT",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "topic": {
+      "type": ["string", "null"],
+      "description": "Topic key for wants/preference events",
+      "x-los-cli": {
+        "flags": ["--topic"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "TOPIC",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "field": {
+      "type": ["string", "null"],
+      "description": "Administrative record field name (requires admin scope)",
+      "x-los-cli": {
+        "flags": ["--field"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "FIELD",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "value": {
+      "type": ["string", "null"],
+      "description": "Administrative record field value",
+      "x-los-cli": {
+        "flags": ["--value"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "VALUE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "corrects_attempt": {
+      "type": ["string", "null"],
+      "description": "Prior attempt ID corrected by this event (does not move stopping point)",
+      "x-los-cli": {
+        "flags": ["--corrects-attempt"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "ATTEMPT_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "verified_by": {
+      "type": ["string", "null"],
+      "description": "Source or authority that verified a check or correction",
+      "x-los-cli": {
+        "flags": ["--verified-by"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "REF",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "source_error": {
+      "type": "boolean",
+      "description": "Mark that an error came from the source material rather than the learner",
+      "x-los-cli": {
+        "flags": ["--source-error"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "withdraw": {
+      "type": ["string", "null"],
+      "description": "Durably withdraw a prior diary event ID without reviving older intentions",
+      "x-los-cli": {
+        "flags": ["--withdraw"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "EVENT_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "pause": {
+      "type": "boolean",
+      "description": "Pause automatic learner-memory capture and question logging",
+      "x-los-cli": {
+        "flags": ["--pause"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "resume": {
+      "type": "boolean",
+      "description": "Resume automatic learner-memory capture (never backfills paused turns)",
+      "x-los-cli": {
+        "flags": ["--resume"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "batch_json": {
+      "type": ["string", "null"],
+      "description": "Atomic JSON batch of diary events",
+      "x-los-cli": {
+        "flags": ["--batch-json"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "JSON",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "op_id": {
+      "type": ["string", "null"],
+      "description": "Caller-generated durable operation ID for exact idempotent replay",
+      "x-los-cli": {
+        "flags": ["--op-id"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "OP_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "intent_sha256": {
+      "type": ["string", "null"],
+      "description": "Optional canonical intent digest for --reconcile verification",
+      "x-los-cli": {
+        "flags": ["--intent-sha256"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SHA256",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "reconcile": {
+      "type": "boolean",
+      "description": "Reconcile an uncertain write outcome by --op-id under lock",
+      "x-los-cli": {
+        "flags": ["--reconcile"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "recover": {
+      "type": "boolean",
+      "description": "Recover a torn tail or optionally quarantine a corrupt diary log",
+      "x-los-cli": {
+        "flags": ["--recover"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "quarantine": {
+      "type": "boolean",
+      "description": "With --recover, non-destructively move a corrupt mid-file diary to quarantine",
+      "x-los-cli": {
+        "flags": ["--quarantine"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "include_admin": {
+      "type": "boolean",
+      "description": "Include administrative records when explicitly authorized",
+      "x-los-cli": {
+        "flags": ["--include-admin"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "auto_capture": {
+      "type": "boolean",
+      "description": "Mark batch as automatic capture fenced by pause state and capture generation",
+      "x-los-cli": {
+        "flags": ["--auto-capture"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "capture_gen": {
+      "type": ["integer", "null"],
+      "description": "Expected pause capture generation for --auto-capture fencing",
+      "x-los-cli": {
+        "flags": ["--capture-gen"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": "int",
+        "choices": null,
+        "metavar": "GEN",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "source_surface": {
+      "type": ["string", "null"],
+      "description": "Originating interface label (cli, obsidian-chat, claude-code, codex, ui)",
+      "x-los-cli": {
+        "flags": ["--source-surface"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SURFACE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "Print JSON output",
+      "x-los-cli": {
+        "flags": ["--json"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "remember",
+    "help": "read, record, withdraw, pause, or reconcile scoped private learner memory",
+    "description": "Read, record, withdraw, pause, resume, or reconcile scoped private learner memory in DiaryStore.",
+    "epilog": null,
+    "mutually_exclusive": [],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:learner.remember",
+    "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study and memory",
+    "example": [
+      "remember",
+      "--show",
+      "--course",
+      "module-hu-m2-statistik-analysis"
+    ]
+  }
+}

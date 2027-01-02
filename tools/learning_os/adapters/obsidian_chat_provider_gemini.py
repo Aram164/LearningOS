@@ -412,6 +412,7 @@ def endpoint_profile(
         f"(subpath {json.dumps(path, ensure_ascii=False)})"
         for path in (str(scratch.resolve()), *chat_write_paths(root), *page_card_paths(root.resolve()))
     )
+    sealed = str(root.resolve() / ".git/learningos/sealed-requests")
     return (
         "(version 1)\n"
         "(deny default)\n"
@@ -421,6 +422,7 @@ def endpoint_profile(
         f"(allow file-read-metadata file-test-existence {ancestors})\n"
         f"(allow file-map-executable {reads})\n"
         f'(allow file-read* file-test-existence {reads} (literal "/dev/null") (literal "/dev/urandom"))\n'
+        f'(deny file-read* (subpath {json.dumps(sealed, ensure_ascii=False)}))\n'
         f'(allow file-write* {writable} (literal "/dev/null"))\n'
         "(deny network*)\n"
     )

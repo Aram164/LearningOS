@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/learner-remember-v1",
+  "title": "Learner remember response",
+  "description": "Scoped private learner-memory response returned by learner.remember.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "contract",
+    "action"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "learner-remember-v1"
+    },
+    "action": {
+      "type": "string",
+      "enum": ["show", "commit", "reconcile", "recover"]
+    }
+  }
+}

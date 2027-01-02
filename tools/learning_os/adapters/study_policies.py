@@ -58,6 +58,7 @@ STUDY_COMMANDS: frozenset[str] = frozenset({
     "material-cards",
     "material-card-settle",
     "page-card",
+    "remember",
 })
 
 # Read-only `--check` preflights permitted without granting write capabilities.
