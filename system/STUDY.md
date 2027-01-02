@@ -35,9 +35,8 @@ question, so open the page.
 - `LOOK FIRST`: run the `--picture` command it names, open the image, work from
   what you see. Then save the page's formulas:
   `page-card HANDLE:PAGE --says "..."`.
-- `ALREADY LOOKED AT`: an earlier agent's reading of the picture. It is
-  unverified. Use it to save the look, and if the reply also says the text is
-  still doubtful and your answer depends on an exact symbol, look yourself.
+- `SAVED READING`: a saved, unverified interpretation. Image inspection is
+  unknown. Check the picture yourself when an exact symbol matters.
   Save a corrected reading if it is wrong.
 - No warning means no problem was detected, not that the text is right. Where an
   answer turns on a negation, root, fraction bar, inequality, index or exponent,

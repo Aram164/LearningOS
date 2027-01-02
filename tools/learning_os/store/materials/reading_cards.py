@@ -4,7 +4,7 @@ The store sits beside the repository, never inside it::
 
     <LearningOS>/reading-memory/
         cards/<sha256>/p<start>-<end>/v<N>.json   immutable card versions
-        pages/records/<sha256>/p<N>/v<N>.json             what an agent read from the picture of one page
+        pages/records/<sha256>/p<N>/v<N>.json             unverified interpretation of one page
         pending/<entry>.json                     open or overdue reading debts
         settled/<entry>.json                     settled debts (a dismissal covers its session)
         sessions/<session>.json                  last call, recorded end, Stop asks
@@ -609,7 +609,7 @@ class ReadingStore:
     def save_page(
         self, digest: str, page: int, text: str, *, reader: str, now: dt.datetime | None = None,
     ) -> tuple[dict[str, object], bool]:
-        """Keep what a page really says; an earlier version stays. True when nothing new was said."""
+        """Keep unverified text with its extractor version. Earlier versions stay. True when nothing new was said."""
         if not DIGEST_RE.fullmatch(digest) or page < 1:
             raise ReadingStoreError("a page card needs the whole file digest and a page")
         if type(page) is not int or not text.strip() or len(text) > 12_000 or not reader.strip():

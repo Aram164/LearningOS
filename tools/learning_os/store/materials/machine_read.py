@@ -12,7 +12,9 @@ missing, no page is read and the search stays as it was.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -47,7 +49,7 @@ function run() {
     request.recognitionLanguages = $(["de-DE", "en-US"])
     const picture = $.NSData.alloc.initWithBase64EncodedStringOptions(page, 0)
     const reader = $.VNImageRequestHandler.alloc.initWithDataOptions(picture, $({}))
-    if (!reader.performRequestsError($([request]), null)) return ""
+    if (!reader.performRequestsError($([request]), null)) return null
     const lines = []
     for (let i = 0; i < request.results.count; i++)
       lines.push(request.results.objectAtIndex(i).topCandidates(1).objectAtIndex(0).string.js)
@@ -61,14 +63,32 @@ def available() -> bool:
     return shutil.which("osascript") is not None and shutil.which("pdftoppm") is not None
 
 
+def _checksum(pages: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(pages, sort_keys=True).encode()).hexdigest()
+
+
 def readings(entry: Path) -> dict[int, str]:
-    """Page number -> recognised text of one cached document; empty when none was read."""
+    """Only accept successful readings for this exact PDF and reader."""
+    path = entry / FILE_NAME
     try:
-        record = json.loads((entry / FILE_NAME).read_text(encoding="utf-8"))
-        if record["reader"] != READER:
+        if path.is_symlink() or entry.is_symlink() or not re.fullmatch("[0-9a-f]{64}", entry.name):
             return {}
-        return {int(page): str(text) for page, text in record["pages"].items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record["reader"] != READER or record["sha256"] != entry.name:
+            return {}
+        pages = record["pages"]
+        if not isinstance(pages, dict) or any(
+            not re.fullmatch("[1-9][0-9]*", key) or not isinstance(text, str)
+            for key, text in pages.items()
+        ):
+            return {}
+        # The old writer used "" for failed renders too. Retry just those pages once.
+        if "failed" not in record and "pages_checksum" not in record:
+            return {int(key): text for key, text in pages.items() if text}
+        if record.get("pages_checksum") != _checksum(pages):
+            return {}
+        return {int(key): text for key, text in pages.items()}
+    except (OSError, ValueError, KeyError, TypeError):
         return {}
 
 
@@ -85,7 +105,7 @@ def unread_pages(entry: Path) -> list[int]:
             and len(path.read_text(encoding="utf-8").split()) < FEW_WORDS]
 
 
-def _recognise(pictures: Sequence[bytes]) -> list[str] | None:
+def _recognise(pictures: Sequence[bytes]) -> list[str | None] | None:
     """The text of each picture, top to bottom; None when the recogniser cannot run."""
     pages = json.dumps([base64.b64encode(picture).decode("ascii") for picture in pictures])
     for _ in range(2):
@@ -98,7 +118,9 @@ def _recognise(pictures: Sequence[bytes]) -> list[str] | None:
             continue
         except (OSError, ValueError):
             return None
-        return [str(text) for text in texts] if len(texts) == len(pictures) else None
+        if done.returncode or not isinstance(texts, list) or len(texts) != len(pictures):
+            return None
+        return [text if isinstance(text, str) else None for text in texts]
     return None
 
 
@@ -111,19 +133,28 @@ def read_document(repo_root: Path, digest: str, pdf: Path) -> int:
     target = scoped_write_target(
         repo_root, f"{entry}/{FILE_NAME}", ("generated/.text-cache/*/machine-read.json",))
     todo, content, count = unread_pages(target.parent), pdf.read_bytes(), 0
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise ValueError("PDF changed before machine reading")
+    pages = readings(target.parent)
+    failed: list[int] = []
     for start in range(0, len(todo), BATCH):
         batch = todo[start : start + BATCH]
         drawn = {page: picture for page in batch
                  if (picture := pdf_page_picture(content, page, _SIDE)) is not None}
         texts = _recognise(list(drawn.values())) if drawn else []
-        if texts is None:
-            break
-        # A page that cannot be drawn or holds nothing is kept as read, or it would be tried forever.
-        pages = readings(target.parent) | dict.fromkeys(batch, "") | dict(zip(drawn, texts, strict=True))
+        successes = {page: value for page, value in zip(drawn, texts or (), strict=False) if value is not None}
+        pages.update(successes)
+        failed.extend(page for page in batch if page not in successes)
+        stored = {str(page): pages[page] for page in sorted(pages)}
         record = {"_generated": _GENERATED, "reader": READER, "sha256": digest,
-                  "pages": {str(page): pages[page] for page in sorted(pages)}}
+                  "pages": stored, "pages_checksum": _checksum(stored), "failed": failed}
         atomic_write_text_exclusive(
             target, json.dumps(record, ensure_ascii=False, indent=1) + "\n",
             boundary=target.parent.resolve(), durable=False, error_factory=OSError)
-        count += len(batch)
+        count += len(successes)
+        if texts is None:
+            break
+    if failed:
+        # Keep the last published indexes. A retry skips every successful page, including blanks.
+        raise OSError(f"Machine reading failed for {digest} on pages {failed[:10]}. Retry make materials.")
     return count

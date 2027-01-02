@@ -6,10 +6,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import logging
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -48,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _stat(path: Path) -> list[int]:
     st = path.lstat()
-    if path.is_symlink():
+    if stat.S_ISLNK(st.st_mode):
         raise ValueError(f"redirected path: {path}")
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
@@ -100,16 +102,28 @@ def delta(
 
 def _versions() -> list[str]:
     return [text.EXTRACTOR, lexical.LEXICAL_BUILDER, dense.SEMANTIC_BUILDER,
-            dense.index_identity([]).sha256, machine_read.READER]
+            dense.index_identity([]).sha256, machine_read.READER, str(machine_read.available())]
 
 
-def _outputs(root: Path, digests: set[str]) -> dict[str, list[int]]:
-    """Cheap invalidation hints only. Builders still prove their inputs on reuse."""
+def _page_pin(entry: Path) -> int:
+    """Bind the names and lstat metadata of every native page, without reading its contents."""
+    fingerprint = hashlib.sha256()
+    with os.scandir(entry) as files:
+        for page in sorted(files, key=lambda item: item.name):
+            if not (page.name.startswith("pp-") and page.name.endswith(".txt")):
+                continue
+            st = page.stat(follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError("invalid cached page")
+            fingerprint.update(repr((page.name, st.st_dev, st.st_ino, st.st_size,
+                                     st.st_mtime_ns, st.st_ctime_ns)).encode())
+    return int.from_bytes(fingerprint.digest(), "big")
+
+
+def _cache_pins(root: Path, digests: set[str]) -> dict[str, list[int]]:
     cache = lexical.get_text_cache_dir(root)
     outlines = lexical.get_outline_base_dir(root)
-    index = lexical.get_search_base_dir(root)
-    semantic = dense.get_semantic_base_dir(root)
-    if any(p.is_symlink() for p in (cache, outlines, semantic, index)):
+    if any(p.is_symlink() for p in (cache, outlines)):
         raise ValueError("redirected index directory")
     pins: dict[str, list[int]] = {}
     for sha in digests:
@@ -118,6 +132,26 @@ def _outputs(root: Path, digests: set[str]) -> dict[str, list[int]]:
             raise ValueError("redirected text cache")
         for path in (entry, entry / "index.json", outlines / f"{sha}.json"):
             pins[str(path.relative_to(root))] = _stat(path)
+        pins[str(entry.relative_to(root))].append(_page_pin(entry))
+        sidecar = entry / machine_read.FILE_NAME
+        try:
+            pin = _stat(sidecar)
+        except FileNotFoundError:
+            continue
+        if not sidecar.is_file():
+            raise ValueError("invalid machine reading")
+        pin.append(int.from_bytes(hashlib.sha256(sidecar.read_bytes()).digest(), "big"))
+        pins[str(sidecar.relative_to(root))] = pin
+    return pins
+
+
+def _outputs(root: Path, digests: set[str]) -> dict[str, list[int]]:
+    """Cheap invalidation hints only. Builders still prove their inputs on reuse."""
+    index = lexical.get_search_base_dir(root)
+    semantic = dense.get_semantic_base_dir(root)
+    if index.is_symlink() or semantic.is_symlink():
+        raise ValueError("redirected index directory")
+    pins = _cache_pins(root, digests)
     paths = [*index.glob("index-*.sqlite3"), index / "references.sqlite3"]
     generations = dense.generation_files(semantic)
     if len(paths) < 2 or not generations:
@@ -303,7 +337,13 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 stage = "outlines"
                 _run("outlines")
                 stage = "word index"
+                native = {sha: _page_pin(cache / sha) for sha in pdfs}
                 _run("word index")
+                # Only the word builder can extend the readings. Neither builder
+                # may replace page text or certify a different input generation.
+                inputs = _cache_pins(ROOT, set(pdfs))
+                if any(inputs[str((cache / sha).relative_to(ROOT))][-1] != pin for sha, pin in native.items()):
+                    raise ValueError("page files changed while indexing words")
                 stage = "meaning index"
                 _run("meaning index")
                 stage = "verification"
@@ -312,6 +352,8 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 if scan(base, files, False) != files or any(delta(after_files, files).values()):
                     raise ValueError("inventory changed during refresh")
                 outputs = _outputs(ROOT, set(pdfs))
+                if any(outputs.get(name) != pin for name, pin in inputs.items()):
+                    raise ValueError("cache changed while indexing meaning")
                 if not outputs:
                     raise ValueError("incomplete index generation")
                 # Damaged files (and any duplicate path with the same digest) stay off the stamp,

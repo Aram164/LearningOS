@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -3098,7 +3099,7 @@ def test_source_alias_changes_before_delivery(world, monkeypatch, missing):
 
 @needs_pdftotext
 def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch) -> None:
-    """ADR-035: look first, keep what the page says, and nobody has to look again."""
+    """ADR-035: keep a versioned interpretation without attesting to inspection."""
     from learning_os.app.handlers import materials as handler
     from learning_os.app.study_replies import material_span_text
     from learning_os.domain.failures import WriteRefused
@@ -3139,14 +3140,17 @@ def test_what_one_reader_saw_on_a_page_reaches_the_next(world: Path, monkeypatch
     assert keep("f(e), e in F")["version"] == 2
     second = read()
     assert "LOOK FIRST" not in second
-    assert second.index("ALREADY LOOKED AT") < second.index("f(e), e in F") < second.index("sum f(e)")
+    assert "Image inspection unknown" in second and "from its picture" not in second
+    monkeypatch.setenv("LOS_PAGE_READINGS", "1")
+    assert "Image inspection unknown" in ask("material.span", routed).payload["next_action"]
+    assert second.index("SAVED READING") < second.index("f(e), e in F") < second.index("sum f(e)")
     assert "text of page 1 is still doubtful (parts of a formula" in second
     via_route = read_route()
     assert "LOOK FIRST" not in via_route and "f(e), e in F" in via_route and "still doubtful" in via_route
 
     # A card made for an older reader counts only as long as the page is in doubt.
     monkeypatch.setattr(handler, "CACHE_EXTRACTOR", "page-text-next")
-    assert "ALREADY LOOKED AT" in read()
+    assert "SAVED READING" in read()
     monkeypatch.setattr(slices, "pdf_page", lambda _reader, _page: PageText("the sum of f(e)"))
     assert "LOOK" not in read() and "doubtful" not in read() and "LOOK" not in read_route()
 
@@ -3267,3 +3271,38 @@ def test_reader_drift_warns_without_hiding_hits(world, monkeypatch):
     monkeypatch.setattr(search_index, "CACHE_EXTRACTOR", "a newer reader")
     result = execute_search(world, "Chebyshev")
     assert result.hits and result.freshness["matches_text_cache"] is False
+
+
+def test_machine_reading_binds_document_and_retries_only_failures(tmp_path, monkeypatch):
+    from learning_os.store.materials import evidence_verify, machine_read
+
+    pdf = tmp_path / "test.pdf"
+    pdf.write_bytes(b"synthetic pdf")
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    entry = tmp_path / "generated/.text-cache" / digest
+    entry.mkdir(parents=True)
+    for page in range(1, 5):
+        (entry / f"pp-{page:04d}.txt").write_text("")
+    sidecar = entry / machine_read.FILE_NAME
+    record = {"reader": machine_read.READER, "pages": {"1": "text", "2": ""}}
+    for invalid in (record, dict(record, sha256="a" * 64), dict(record, sha256=digest, pages={"1": None})):
+        sidecar.write_text(json.dumps(invalid))
+        assert not machine_read.readings(entry)
+    sidecar.write_text(json.dumps(dict(record, sha256=digest)))
+    assert machine_read.unread_pages(entry) == [2, 3, 4]
+    monkeypatch.setattr(evidence_verify, "pdf_page_picture", lambda _, n, size: None if n == 4 else b"image")
+    monkeypatch.setattr(machine_read, "_recognise", lambda images: ["", None])
+    with pytest.raises(OSError, match="Machine reading failed"):
+        machine_read.read_document(tmp_path, digest, pdf)
+    assert machine_read.readings(entry) == {1: "text", 2: ""}
+    assert machine_read.unread_pages(entry) == [3, 4]
+    assert json.loads(sidecar.read_text())["failed"] == [3, 4]
+    monkeypatch.setattr(evidence_verify, "pdf_page_picture", lambda *_: b"image")
+    monkeypatch.setattr(machine_read, "_recognise", lambda images: ["ok"] * len(images))
+    assert machine_read.read_document(tmp_path, digest, pdf) == 2
+    assert machine_read.unread_pages(entry) == []
+    sidecar.write_text(sidecar.read_text().replace('"ok"', '"no"'))
+    assert not machine_read.readings(entry)
+    pdf.write_bytes(b"replacement")
+    with pytest.raises(ValueError, match="PDF changed"):
+        machine_read.read_document(tmp_path, digest, pdf)

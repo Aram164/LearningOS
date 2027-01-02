@@ -2566,7 +2566,8 @@ def _joined(
     """One score per page: *share* of it comes from the meaning, the rest from the words.
 
     By meaning the best page counts 1 and the last of the fetched pages 0: the raw
-    cosine of the model only says how pages compare, never how well one fits.
+    cosine is used for relative ranking only. Even a weak or tied pool gives
+    its best match the full share. This score is not a confidence estimate.
     """
     if not meaning:
         return list(words)
@@ -2613,6 +2614,7 @@ def _dense_candidates(
     lexical_docs: Mapping[str, DocRecord],
     batch: SearchBatch | None = None,
     together: Sequence[str] = (),
+    rejected: set[str] | None = None,
 ) -> tuple[SemanticStatus, list[DensePage], str | None, dict[str, object]]:
     if batch is None:
         status, index = open_semantic_index(repo_root)
@@ -2673,6 +2675,9 @@ def _dense_candidates(
                 else:
                     candidates = index.dense_pages(allowed, dead, encoded[0], k=_MEANING_PAGES)
         dense, documents_rejected = verify_dense_pages(get_text_cache_dir(repo_root), candidates, index.docs)
+        if rejected is not None:
+            rejected.update({c.sha256 for c in candidates} - {c.sha256 for c in dense})
+            documents_rejected = len(rejected)
         scoped_docs = eligible & lexical_docs.keys()
         embedded_pages = index.embedded_pages()
         if GenerationStat.read(index.path) != index.generation_stat:
@@ -3318,11 +3323,25 @@ def execute_search(
         dense: list[list[DensePage]] = [[] for _ in questions]
         semantic_identity = None
         if requested_mode != "lexical":
+            rejected: set[str] = set()
             for number, question in enumerate(questions):
+                previous_identity = semantic_identity
                 semantic_status, dense[number], semantic_identity, detail = _dense_candidates(
                     repo_root, question, set(reader.docs) if allowed_shas is None else allowed_shas,
-                    effective_dead, reader.docs, batch=batch, together=questions,
+                    effective_dead, reader.docs, batch=batch, together=questions, rejected=rejected,
                 )
+                # Coverage belongs to one generation. Count checks per phrasing,
+                # but a document rejected by both languages only once.
+                prior, current = semantic.get("integrity"), detail.get("integrity")
+                if isinstance(prior, dict) and isinstance(current, dict):
+                    for metric in ("candidates_checked", "candidates_rejected"):
+                        current[metric] += prior[metric]
+                    if prior["offline"] == "unverified" and current["offline"] == "verified":
+                        current["offline"] = "unverified"
+                if previous_identity is not None and semantic_status == "current" and (
+                    previous_identity != semantic_identity or semantic.get("coverage") != detail.get("coverage")
+                ):
+                    semantic_status = "stale"
                 semantic.update(detail)
                 if semantic_status != "current" or "fallback_reason" in detail:
                     # Half an answer by meaning would favour one phrasing over the other.

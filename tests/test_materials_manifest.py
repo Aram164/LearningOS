@@ -1336,3 +1336,36 @@ def test_search_names_pdfs_the_last_refresh_has_not_seen(tmp_path):
     (base / "new.PDF").write_text("new")
     (base / "notes.txt").write_text("changed, but never searched")
     assert search_index.unrefreshed_pdfs(root) == ["a.pdf", "b.pdf", "new.PDF"]
+
+
+def test_refresh_detects_in_place_page_and_ocr_changes(tmp_path, monkeypatch):
+    import os
+
+    import refresh_materials as refresh
+
+    sha = "a" * 64
+    cache = refresh.lexical.get_text_cache_dir(tmp_path) / sha
+    search = refresh.lexical.get_search_base_dir(tmp_path)
+    outlines = refresh.lexical.get_outline_base_dir(tmp_path)
+    db = refresh.dense.get_semantic_base_dir(tmp_path) / "generation.sqlite3"
+    bundle = db.parent / "test.bundle"
+    for folder in (cache, search, outlines, bundle):
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(refresh.dense, "generation_files", lambda _: [db])
+    monkeypatch.setattr(refresh.dense, "bundle_dir_path", lambda _: bundle)
+    monkeypatch.setattr(refresh.dense, "verification_path", lambda _: db.with_suffix(".json"))
+    for path in (db, db.with_suffix(".json"), search / "index-a.sqlite3", search / "references.sqlite3",
+                 outlines / f"{sha}.json", cache / "index.json"):
+        path.touch()
+    page, ocr = cache / "pp-0001.txt", cache / refresh.machine_read.FILE_NAME
+    page.write_text("before")
+    ocr.write_text("before")
+    unchanged = refresh._outputs(tmp_path, {sha})
+    assert unchanged and unchanged == refresh._outputs(tmp_path, {sha})
+    for path in (page, ocr):
+        old = path.stat()
+        path.write_text("change")
+        os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+        updated = refresh._outputs(tmp_path, {sha})
+        assert updated != unchanged
+        unchanged = updated

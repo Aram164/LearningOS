@@ -20,11 +20,12 @@ in good faith. No rule reads every formula in every file.
    doubts: the page is a scan, a part of a formula found no place, a sign could
    not be read (`⍰`). In doubt it says "look". The page reply then begins with
    `LOOK FIRST`, the picture command and the save command.
-3. **Nobody looks twice.** `page-card HANDLE:PAGE --says "..."` keeps what an
-   agent read from the picture, in the private reading memory (ADR-021) by file
-   digest and page. The next page reply begins with `ALREADY LOOKED AT` and that
-   text. Every earlier version stays. A card made for an older reader counts only
-   while the page is still in doubt.
+3. **Saved interpretations.** `page-card HANDLE:PAGE --says "..."` keeps
+   supplied text in private reading memory (ADR-021) by file digest and page.
+   `SAVED READING` means unverified text only. Image inspection and authorship
+   are unknown, including for old versions. The stored `reader` identifies the
+   extraction version. Every earlier version stays. A card for an older
+   extractor counts only while the page is still in doubt.
 4. **A card is no evidence.** Quotations are checked against the page. Both
    readings of a page count there, so quotations from before this decision hold.
 5. **The name of the reader dates every cache.** `READER` is pinned to the bytes

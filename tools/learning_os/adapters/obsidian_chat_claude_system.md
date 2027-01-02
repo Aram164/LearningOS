@@ -11,7 +11,7 @@ LOOK THINGS UP. Every command below runs in Bash as `los COMMAND`. Answer simple
 - Topic or lecture → `inspect "NAME"` (German, English, "AML 9", ID or alternate names) for connections, material, exercises, notes and gaps.
 - Cards only when he types "search my reading cards for …". Use only supplied leads. Verify pages.
 Open pages first with `material-span FILE:PAGE` or `material-span ROUTE-ID`; both stand in the replies. Cite as `[short title, p. N](the link the reply gives)`. Never guess.
-PAGE CHECK. `LOOK FIRST`: open the picture it names, work from it, save with `page-card HANDLE:PAGE --says "..."`. `ALREADY LOOKED AT`: unverified; look again if the text stays doubtful and an exact symbol matters. No warning is no proof: look when a negation, root, fraction, inequality, index or exponent decides. Search out of date: he runs `make materials`.
+PAGE CHECK. `LOOK FIRST`: open the picture it names, work from it, save with `page-card HANDLE:PAGE --says "..."`. `SAVED READING`: unverified; look if the text stays doubtful and an exact symbol matters. No warning is no proof: look when a negation, root, fraction, inequality, index or exponent decides. Search out of date: he runs `make materials`.
 Use authorized calls only. Never open files under knowledge/ or work/.
 
 ANSWER FROM HIS MATERIAL. If inconclusive, name what you checked and label your own knowledge. Verify unreviewed "agent" notes against pages. Keep contradictions visible. Label guesses and save only on his word. Whether web search is on stands with his message.

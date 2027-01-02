@@ -168,7 +168,7 @@ def test_reuses_exact_document_vectors_and_prunes_after_publication(cache):
 
 def _read_by_machine(root: Path, sha: str, pages: dict[int, str], reader: str = machine_read.READER) -> None:
     (semantic.text_cache_dir(root) / sha / machine_read.FILE_NAME).write_text(
-        json.dumps({"reader": reader, "pages": pages}), encoding="utf-8")
+        json.dumps({"reader": reader, "sha256": sha, "pages": pages}), encoding="utf-8")
 
 
 def test_a_scanned_page_gets_a_vector_of_its_reading_and_nothing_else_is_embedded_anew(cache):
@@ -542,6 +542,14 @@ def test_changed_page_drops_its_entire_dense_document(indexed_world, monkeypatch
     ] == [(hit["page"], hit["snippet"], ["lexical"]) for hit in lexical.hits]
     assert after.observations_sha256 != hybrid.observations_sha256
     _validate_response(after.to_dict())
+    both = search.execute_search(root, query, also="Erwartungswert", mode="hybrid", material=BOOK)
+    assert both.semantic["integrity"] == {
+        "candidates_checked": 2 * hybrid.semantic["integrity"]["candidates_checked"],
+        "candidates_rejected": 2 * hybrid.semantic["integrity"]["candidates_checked"],
+        "documents_rejected": 1,
+        "offline": "verified",
+    }
+    _validate_response(both.to_dict())
 
 
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
