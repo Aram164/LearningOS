@@ -987,6 +987,9 @@ NO_REFUSAL_UNIT = {
                          "only filters manifest rows"),
     "project.list": ("no refusal raise in the handler closure: "
                           "project_list only filters manifest rows"),
+    "overview.private": ("no refusal raise in the handler closure: "
+                         "view_of_him returns available=False when the "
+                         "diary cannot be read"),
     "projection.observe": ("no refusal raise in the handler closure: "
                            "settlement_ready only reads the receipt and the "
                            "current projection"),

@@ -398,8 +398,10 @@ def facts_check(root: Path) -> list[str]:
                         errors.append(
                             f"receipts: {operation} wrote {write['path']}, and no fact row owns it"
                         )
+    former = table.get("former_writes") or {}
     for operation, path in sorted(did):
-        if not _fact_path_allowed(path, _fact_may(operation, table, operations)):
+        historical = former.get(operation) or []
+        if not _fact_path_allowed(path, [*_fact_may(operation, table, operations), *historical]):
             errors.append(f"receipts: {operation} wrote {path}, and its list does not allow it")
     return errors
 

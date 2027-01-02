@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 import yaml
+from gateway_helpers import saves
 from repo_builders import add_curriculum, run_los, write_yaml
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_proposals
@@ -73,7 +74,7 @@ def test_capability_outside_allowlist_refused_before_core(tmp_path, monkeypatch,
     def unexpected(*_args, **_kwargs):
         pytest.fail("the refusal must precede any Core call")
 
-    monkeypatch.setattr(obsidian_chat_proposals, "load_repo", unexpected)
+    monkeypatch.setattr(obsidian_chat_proposals, "load_joined", unexpected)
     monkeypatch.setattr(obsidian_chat_proposals, "run_core", unexpected)
     raw = json.dumps({
         "answer_markdown": "Here is a plan edit.",
@@ -109,7 +110,7 @@ def test_payload_refusals_before_core(tmp_path, monkeypatch, capability, payload
     def unexpected(*_args, **_kwargs):
         pytest.fail("the refusal must precede any Core read or subprocess")
 
-    monkeypatch.setattr(obsidian_chat_proposals, "load_repo", unexpected)
+    monkeypatch.setattr(obsidian_chat_proposals, "load_joined", unexpected)
     monkeypatch.setattr(obsidian_chat_proposals, "run_core", unexpected)
     monkeypatch.setattr(subprocess, "run", unexpected)
     if "pad" in payload:
@@ -361,7 +362,7 @@ def test_log_line_files_one_capture_without_model(mini_repo, tmp_path, monkeypat
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
     text = "finished exercise 4 – Übung"
     request = _request(mini_repo, "log: " + text)
-    receipts, _ = receipt_index(mini_repo)
+    receipts = saves(mini_repo)
 
     def no_model():
         pytest.fail("a dictation must not start Codex")
@@ -378,7 +379,7 @@ def test_log_line_files_one_capture_without_model(mini_repo, tmp_path, monkeypat
     chat["turns"] = 0  # Simulate interruption after the gateway commits.
     chat_path.write_text(json.dumps(chat))
     assert handle_chat(mini_repo.resolve(), request, no_model) == 0
-    assert receipt_index(mini_repo)[0] == after
+    assert saves(mini_repo) == after
 
 
 def test_check_preview_and_exact_replay_after_commit(mini_repo, tmp_path, monkeypatch, capsys):
@@ -404,7 +405,7 @@ def test_check_preview_and_exact_replay_after_commit(mini_repo, tmp_path, monkey
     reply = _request(root, "yes " + match[1], resume=True)
     save_map(state, request.key, replace(chat, pending_proposal_id=proposal.proposal_id))
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
-    before, _ = receipt_index(root)
+    before = saves(root)
     save = Proposal.save
 
     def crash_before_settlement(self, directory, status):
@@ -415,17 +416,17 @@ def test_check_preview_and_exact_replay_after_commit(mini_repo, tmp_path, monkey
     monkeypatch.setattr(Proposal, "save", crash_before_settlement)
     with pytest.raises(SystemExit):
         handle_chat(root, reply, lambda: pytest.fail("approval must not start Codex"))
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
     monkeypatch.setattr(Proposal, "save", save)
     reconcile_all(root, state, request.key)
     recovered = load_proposal(state, proposal.proposal_id)
     assert recovered is not None
     assert recovered.state == "committed"
-    assert receipt_index(root)[0] == after
+    assert saves(root) == after
     assert handle_chat(root, reply, lambda: pytest.fail("duplicate approval must not start Codex")) == 0
     assert "already applied" in capsys.readouterr().out
-    assert receipt_index(root)[0] == after
+    assert saves(root) == after
 
 
 def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monkeypatch, capsys):

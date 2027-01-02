@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from learning_os.derive.projection.atlas import ATLAS_COLLECTION_DOMAIN
+from learning_os.derive.projection.common import NOT_ABOUT_HIM
 from learning_os.derive.projection.common import first_para as _first_para
 from learning_os.derive.projection.common import git_last_commit as _git_last_commit
 from learning_os.derive.projection.common import md_header as _md_header
@@ -47,7 +48,7 @@ def adoption_counts(repo: Repo, git_table: dict[str, str] | None = None) -> dict
 def build_coordination_view(
     repo: Repo, generated_at: str, git_table: dict[str, str] | None = None
 ) -> str:
-    lines = _md_header("Coordination view", generated_at)
+    lines = [*_md_header("Coordination view", generated_at), NOT_ABOUT_HIM, ""]
     lines.append("*Assembled from: the exam spine in each module's module.yaml, "
                  "workspace frontmatter, the facts in work/COORDINATION.md, "
                  "and Git-derived neglect signals. Disposable — rebuild anytime.*")

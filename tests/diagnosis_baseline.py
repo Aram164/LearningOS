@@ -39,9 +39,8 @@ from repo_builders import add_curriculum  # noqa: E402
 
 LOS = ROOT / "tools" / "los.py"
 
-STAGE_PAYLOAD = {"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"}
-STAGE_ARTIFACTS = ["unit-demo-l01", "study-map-demo-l01"]
+NOTE_PAYLOAD = {"unit_id": "unit-demo-l01", "text": "A line of his."}
+NOTE_ARTIFACTS = ["unit-demo-l01"]
 
 
 def _fresh_mini(scratch: Path, name: str) -> Path:
@@ -161,11 +160,11 @@ def _seed_envelope(root: Path, key: str) -> dict:
 def _s1_success(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s1")
     proc = _run_capability(mini, approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s1"))
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s1"))
     body = _response(proc)
     return {
-        "scenario": "S1 successful stage.progress.update",
+        "scenario": "S1 successful unit.note.append",
         "request_id": "request-baseline-s1",
         "idempotency_key": "baseline-s1",
         "response": body,
@@ -181,15 +180,15 @@ def _s1_success(scratch: Path) -> dict:
             "operations/transactions/transaction-*.yaml (receipt)",
             "generated/manifest.json snapshot_after (UI observation)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
     }
 
 
 def _s2_stale_snapshot(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s2")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s2",
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s2",
         expected_snapshot="sha256:" + "0" * 64)
     # Re-sign: the envelope helper signs the real snapshot, but the scenario
     # is a genuinely stale guard, so the approval must cover the stale value.
@@ -215,7 +214,7 @@ def _s2_stale_snapshot(scratch: Path) -> dict:
             "generated/manifest.json _generated.snapshot_id (current guard)",
             "operations/transactions/ (absence of a receipt proves no commit)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …",
+        "commands_run_today": ["los capability unit.note.append …",
                                "los generate (refresh the guard, then retry)"],
     }
 
@@ -223,9 +222,9 @@ def _s2_stale_snapshot(scratch: Path) -> dict:
 def _s3_revision_conflict(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s3")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s3")
-    envelope["expected_revisions"]["study-map-demo-l01"] += 5
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s3")
+    envelope["expected_revisions"]["unit-demo-l01"] += 5
     from learning_os.store.contracts.gateway import intent_sha256
 
     envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
@@ -248,15 +247,15 @@ def _s3_revision_conflict(scratch: Path) -> dict:
             "operations/transactions/revisions.yaml (current guards)",
             "operations/transactions/ (absence of a receipt proves no commit)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
     }
 
 
 def _s4_invalid_payload(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s4")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload={"unit_id": "x"},
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s4")
+        mini, capability="unit.note.append", payload={"unit_id": "x"},
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s4")
     proc = _run_capability(mini, envelope)
     body = _response(proc) or {}
     return {
@@ -275,15 +274,15 @@ def _s4_invalid_payload(scratch: Path) -> dict:
             "CLI stdout (typed INVALID_REQUEST error)",
             "system/schema/capabilities/<name>.schema.json (expected shape)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
     }
 
 
 def _s5_child_failure(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s5")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s5")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s5")
     try:
         proc = subprocess.run(
             ["/nonexistent-python-9f3b", str(LOS), "--root", str(mini),
@@ -322,8 +321,8 @@ def _s5_child_failure(scratch: Path) -> dict:
 def _s6_lost_response(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s6")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s6")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s6")
     first = _run_capability(mini, envelope)
     # The response bytes are lost (pipe closed, window shut): the diagnoser
     # sees only "no readable answer", while canonical state has committed.
@@ -356,7 +355,7 @@ def _s6_lost_response(scratch: Path) -> dict:
             "operations/transactions/transaction-*.yaml (the one receipt)",
             "operations/transactions/idempotency.yaml (one entry)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …",
+        "commands_run_today": ["los capability unit.note.append …",
                                "los capability … --replay-only (same bytes)"],
     }
 
@@ -368,9 +367,9 @@ def _s7_projection_failure(scratch: Path) -> dict:
     # receipt, no ledger entry.
     mini = _fresh_mini(scratch, "s7")
     proc = _run_capability_broken_projection(mini, approved_v2_envelope(
-        mini, capability="stage.progress.update",
-        payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s7"), scratch)
+        mini, capability="unit.note.append",
+        payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s7"), scratch)
     body = _response(proc) or {}
     return {
         "scenario": "S7 commit-time projection publication fails",
@@ -391,7 +390,7 @@ def _s7_projection_failure(scratch: Path) -> dict:
             "operations/transactions/idempotency.yaml (no entry)",
             "generated/ permissions (the cause, found last)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
         "note": "the UI must read INTERNAL_FAILURE as ambiguous (not a "
                 "definitive no-commit code) even though this instance "
                 "rolled back — the resolver's job in Phase 3 is to sharpen "
@@ -402,8 +401,8 @@ def _s7_projection_failure(scratch: Path) -> dict:
 def _s8_recovery_replay(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s8")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s8")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s8")
     frozen = json.dumps(envelope)  # the persisted recovery bytes
     first = _run_capability(mini, json.loads(frozen))
     assert first.returncode == 0, first.stderr
@@ -431,15 +430,15 @@ def _s8_recovery_replay(scratch: Path) -> dict:
             "operations/transactions/ (exactly one receipt)",
             "operations/transactions/idempotency.yaml (exactly one entry)",
         ],
-        "commands_run_today": ["los capability stage.progress.update … (same bytes)"],
+        "commands_run_today": ["los capability unit.note.append … (same bytes)"],
     }
 
 
 def _s9_ambiguous_then_stale_recovery(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s9")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s9")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s9")
     first = _run_capability_broken_projection(mini, envelope, scratch)
     assert (_response(first) or {}).get("error", {}).get("code") == "INTERNAL_FAILURE", \
         (_response(first), first.stderr[-500:])
@@ -470,7 +469,7 @@ def _s9_ambiguous_then_stale_recovery(scratch: Path) -> dict:
             "CLI stdout, both attempts (INTERNAL_FAILURE, then STALE_SNAPSHOT)",
             "operations/transactions/ (no receipt for either attempt)",
         ],
-        "commands_run_today": ["los capability stage.progress.update … (twice)"],
+        "commands_run_today": ["los capability unit.note.append … (twice)"],
         "note": "the STALE_SNAPSHOT refusal covers only the recovery attempt; "
                 "attempt 1 stays ambiguous, so the operation does too.",
     }
@@ -479,8 +478,8 @@ def _s9_ambiguous_then_stale_recovery(scratch: Path) -> dict:
 def _s10_ambiguous_then_revision_recovery(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s10")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s10")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s10")
     first = _run_capability_broken_projection(mini, envelope, scratch)
     assert (_response(first) or {}).get("error", {}).get("code") == "INTERNAL_FAILURE", \
         (_response(first), first.stderr[-500:])
@@ -494,11 +493,11 @@ def _s10_ambiguous_then_revision_recovery(scratch: Path) -> dict:
     # operation, so its spans belong to no diagnosis here. (A hand-written
     # ledger cannot model this: the next command startup would replay
     # attempt 1's stale rollback intent and delete the foreign write.)
-    writer_payload = dict(STAGE_PAYLOAD)
-    writer_payload["status"] = "active"
+    writer_payload = dict(NOTE_PAYLOAD)
+    writer_payload["text"] = "Another line of his."
     writer = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=writer_payload,
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s10-writer")
+        mini, capability="unit.note.append", payload=writer_payload,
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s10-writer")
     saved_trace = dict(_TRACE_ENV)
     _TRACE_ENV.clear()
     try:
@@ -540,7 +539,7 @@ def _s10_ambiguous_then_revision_recovery(scratch: Path) -> dict:
             "REVISION_CONFLICT)",
             "operations/transactions/revisions.yaml (moved between attempts)",
         ],
-        "commands_run_today": ["los capability stage.progress.update … (thrice)"],
+        "commands_run_today": ["los capability unit.note.append … (thrice)"],
         "note": "the REVISION_CONFLICT refusal covers only the recovery attempt; "
                 "attempt 1 stays ambiguous, so the operation does too.",
     }
@@ -549,8 +548,8 @@ def _s10_ambiguous_then_revision_recovery(scratch: Path) -> dict:
 def _s11_ambiguous_then_invalid_recovery(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s11")
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s11")
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s11")
     first = _run_capability_broken_projection(mini, envelope, scratch)
     assert (_response(first) or {}).get("error", {}).get("code") == "INTERNAL_FAILURE", \
         (_response(first), first.stderr[-500:])
@@ -581,15 +580,15 @@ def _s11_ambiguous_then_invalid_recovery(scratch: Path) -> dict:
         "evidence_opened_today": [
             "CLI stdout, both attempts (INTERNAL_FAILURE, then INVALID_REQUEST)",
         ],
-        "commands_run_today": ["los capability stage.progress.update … (twice)"],
+        "commands_run_today": ["los capability unit.note.append … (twice)"],
     }
 
 
 def _s12_tampered_receipt(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s12")
     proc = _run_capability(mini, approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s12"))
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s12"))
     body = _response(proc) or {}
     assert body.get("ok") is True, (body, proc.stderr[-500:])
     # Adversarial: the receipt's intent binding is edited after a genuine
@@ -622,7 +621,7 @@ def _s12_tampered_receipt(scratch: Path) -> dict:
             "operations/transactions/transaction-*.yaml (intent edited post-commit)",
             "los operations (strict verification fails: not COMMITTED)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
         "note": "no failure occurred during execution; the ambiguity is the "
                 "tampered binding, found by verification, not by spans.",
     }
@@ -631,8 +630,8 @@ def _s12_tampered_receipt(scratch: Path) -> dict:
 def _s13_tampered_ledger_row(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s13")
     proc = _run_capability(mini, approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s13"))
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s13"))
     body = _response(proc) or {}
     assert body.get("ok") is True, (body, proc.stderr[-500:])
     # Adversarial: the idempotency row is repointed at a transaction that
@@ -662,7 +661,7 @@ def _s13_tampered_ledger_row(scratch: Path) -> dict:
             "operations/transactions/idempotency.yaml (row repointed post-commit)",
             "los operations (strict verification fails: not COMMITTED)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
         "note": "no failure occurred during execution; the ambiguity is the "
                 "tampered row, found by verification, not by spans.",
     }
@@ -671,8 +670,8 @@ def _s13_tampered_ledger_row(scratch: Path) -> dict:
 def _s14_tampered_revision_floor(scratch: Path) -> dict:
     mini = _fresh_mini(scratch, "s14")
     proc = _run_capability(mini, approved_v2_envelope(
-        mini, capability="stage.progress.update", payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="baseline-s14"))
+        mini, capability="unit.note.append", payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="baseline-s14"))
     body = _response(proc) or {}
     assert body.get("ok") is True, (body, proc.stderr[-500:])
     # Adversarial: the live revision floor is dropped below what the genuine
@@ -706,7 +705,7 @@ def _s14_tampered_revision_floor(scratch: Path) -> dict:
             "operations/transactions/revisions.yaml (floor dropped post-commit)",
             "los operations (strict verification fails: not COMMITTED)",
         ],
-        "commands_run_today": ["los capability stage.progress.update …"],
+        "commands_run_today": ["los capability unit.note.append …"],
         "note": "no failure occurred during execution; the ambiguity is the "
                 "tampered floor, found by verification, not by spans.",
     }
@@ -785,7 +784,7 @@ def _resolve_row(row: dict, debug: Path) -> None:
         mini,
         request_id=row["request_id"],
         idempotency_key=row["idempotency_key"],
-        capability="stage.progress.update",
+        capability="unit.note.append",
         response=row.get("response"),
         transport_error=row.get("transport_note"),
         observed_snapshot=_observe(mini),

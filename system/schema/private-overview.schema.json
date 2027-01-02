@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/private-overview-v1",
+  "title": "Private overview response",
+  "description": "His private part of the published overview, returned by overview.private: what the app lays over generated/manifest.json. It is never published itself.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "available",
+    "snapshot_id",
+    "rows",
+    "gone",
+    "sections"
+  ],
+  "properties": {
+    "contract": {
+      "const": "private-overview-v1"
+    },
+    "available": {
+      "type": "boolean",
+      "description": "false: his diary cannot be read, and nothing here says anything about him"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "the overview this belongs to"
+    },
+    "rows": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      },
+      "description": "changed keys by record ID; a step is MAP-ID/STEP-ID"
+    },
+    "gone": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "keys the plan has and he does not, by record ID"
+    },
+    "sections": {
+      "type": "object",
+      "description": "whole top-level sections that replace those of the overview"
+    },
+    "his_part": {
+      "type": "string",
+      "description": "what this session may not see of him, and why"
+    }
+  }
+}

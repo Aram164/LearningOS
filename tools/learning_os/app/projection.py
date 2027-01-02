@@ -20,6 +20,7 @@ from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import StagedPublication
 from learning_os.store.derived.model import DerivedError
 from learning_os.store.derived.remembered import keep as keep_remembered
+from learning_os.store.diary import DiaryError
 from learning_os.store.fingerprint import (
     canonical_fingerprint,
     seed_source_fingerprint,
@@ -32,6 +33,7 @@ from learning_os.store.manifest_identity import (
     manifest_text,
     observe_inputs,
 )
+from learning_os.store.personal import his_part, joined, note_unseen
 
 
 def _check_inputs_stable(root: Path, inputs_before: dict | None) -> None:
@@ -172,6 +174,23 @@ class _LazyRepo:
         if self._lazy_repo is None:
             self._lazy_repo = load_repo(self._lazy_root)
         return self._lazy_repo
+
+    def __getattr__(self, name: str):
+        return getattr(self.resolve(), name)
+
+
+class _LazyJoined:
+    """The library as he sees it, loaded on first use like the plan it lies over."""
+
+    def __init__(self, plan: Repo | _LazyRepo) -> None:
+        self._lazy_plan = plan
+        self._lazy_seen: Repo | None = None
+
+    def resolve(self) -> Repo:
+        if self._lazy_seen is None:
+            plan = self._lazy_plan
+            self._lazy_seen = joined(plan if isinstance(plan, Repo) else plan.resolve())
+        return self._lazy_seen
 
     def __getattr__(self, name: str):
         return getattr(self.resolve(), name)
@@ -350,3 +369,42 @@ def fresh_manifest(root: Path, *, snapshot_id: str | None = None,
                     restamp: bool = False) -> dict:
     manifest, _ = fresh_manifest_and_repo(root, snapshot_id=snapshot_id, restamp=restamp)
     return manifest
+
+
+def view_of_him(root: Path) -> dict:
+    """What his private part changes in the current overview, boards included, for the interface."""
+    from learning_os.derive.projection.private_view import boards_of_him, private_view
+
+    manifest, repo = fresh_manifest_and_repo(root)
+    answer = {"contract": "private-overview-v1", "available": True, "rows": {}, "gone": {}, "sections": {},
+              "snapshot_id": manifest["_generated"]["snapshot_id"]}
+    try:
+        his = his_part(root)
+    except DiaryError as exc:
+        note_unseen(exc)
+        return {**answer, "available": False}
+    has_terms = any(name in fields for fields in his.fields.values() for name in ("semester", "semesters"))
+    boards = boards_of_him(manifest, _LazyJoined(repo).resolve()) if has_terms else None
+    return {**answer, **private_view(manifest, his, boards)}
+
+
+def manifest_and_repo_as_he_sees(
+    root: Path, *, snapshot_id: str | None = None, restamp: bool = False,
+) -> tuple[dict, object]:
+    """``fresh_manifest_and_repo`` with his private part laid over both (ADR-038).
+
+    Where the diary cannot be read this is the plan alone, and the answer says so (``unseen``).
+    """
+    from learning_os.derive.projection.private_view import private_view, with_private_view
+
+    manifest, repo = fresh_manifest_and_repo(root, snapshot_id=snapshot_id, restamp=restamp)
+    seen = _LazyJoined(repo)
+    try:
+        return with_private_view(manifest, private_view(manifest, his_part(root))), seen
+    except DiaryError as exc:
+        note_unseen(exc)
+        return manifest, seen
+
+
+def manifest_as_he_sees(root: Path, *, snapshot_id: str | None = None, restamp: bool = False) -> dict:
+    return manifest_and_repo_as_he_sees(root, snapshot_id=snapshot_id, restamp=restamp)[0]

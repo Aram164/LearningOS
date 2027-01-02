@@ -17,6 +17,7 @@ import codex_obsidian
 import pytest
 import yaml
 from conftest import route_legacy_turn_through_run
+from gateway_helpers import saves
 from repo_builders import add_curriculum
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_core, obsidian_chat_provider
@@ -28,7 +29,6 @@ from learning_os.adapters.obsidian_chat import (
     Scope,
     handle_chat,
     load_chat_config,
-    receipt_index,
 )
 from learning_os.adapters.obsidian_chat_core import controller_message, sandbox_markers_present
 from learning_os.adapters.obsidian_chat_proposals import (
@@ -424,11 +424,11 @@ def test_p9_sandbox_markers_kernel_and_platform_fallback(mini_repo, tmp_path, mo
 def test_p10_request_id_prefix_and_channel_preserved(mini_repo, tmp_path, monkeypatch):
     root, state = _setup_vault(mini_repo, tmp_path, monkeypatch)
     state.mkdir(mode=0o700)
-    req = _request(root, "Mark stage-demo complete")
+    req = _request(root, "Add to the lecture note: A line of his.")
     chat = replace(ChatMap.new(req, provider="codex"), turns=1)
     validated = validate_proposal(root, {
-        "capability": "stage.progress.update",
-        "payload_json": json.dumps({"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete"}),
+        "capability": "unit.note.append",
+        "payload_json": json.dumps({"unit_id": "unit-demo-l01", "text": "A line of his."}),
         "rationale": "Done.",
     }, SCOPE, req.user_message)
 
@@ -473,10 +473,10 @@ def test_p10_request_id_prefix_and_channel_preserved(mini_repo, tmp_path, monkey
     assert legacy_loaded.gateway_channel == "codex"
     assert legacy_loaded.request_id == f"request-chat-{legacy_id}"
 
-    before, _ = receipt_index(root)
+    before = saves(root)
     reloaded.save(state, "approved")
     committed = reconcile_all(root, state, req.key)
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
     assert len(committed) == 1 and committed[0].receipt is not None
     receipt = yaml.safe_load((root / committed[0].receipt["receipt_path"]).read_text(encoding="utf-8"))

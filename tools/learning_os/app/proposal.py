@@ -12,6 +12,7 @@ from typing import Literal, Protocol, TypedDict
 
 from learning_os.domain.ai_types import ApplyDeliveryResult
 from learning_os.domain.failures import Refusal, WriteRefused
+from learning_os.domain.personal import Change
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import PublishHook
 from learning_os.domain.validation import Issue
@@ -57,6 +58,7 @@ class CommitConfirmation(TypedDict, total=False):
     artifact_revisions: dict[str, int]
     snapshot_after: str
     replayed: bool
+    private_only: bool
     delivery_receipt: ApplyDeliveryResult
 
 
@@ -97,6 +99,13 @@ class InboxCompletion:
 
 
 @dataclass(frozen=True)
+class FreshStart:
+    """He starts this lecture's replaced plan anew: what he did with the old one no longer counts."""
+
+    unit_id: str
+
+
+@dataclass(frozen=True)
 class TransactionProposal:
     """Every input of one ``TransactionService.commit`` call (SPEC §11.1)."""
 
@@ -117,7 +126,10 @@ class TransactionProposal:
     touched: TouchedHook | None | Literal["STANDARD"] = "STANDARD"
     clock: Callable[[], datetime] | None = None
     expected_snapshot: str | None = None        # None omits the engine kwarg (standard shapes); AI carries its explicit token
-    completion: DeliveryCompletion | InboxCompletion | None = None
+    completion: DeliveryCompletion | InboxCompletion | FreshStart | None = None
+    # Facts about him that belong with these writes. They go into his diary once the staged
+    # content is valid and before it is decided, so that no interruption can lose them.
+    about_him: tuple[Change, ...] = ()
     refusal: tuple[Sequence[object], WriteRefused] | None = None
     translate: Callable[[BaseException], BaseException | None] | None = None
     # The call site's own except-chain around commit; the pipeline raises the

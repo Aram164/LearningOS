@@ -329,8 +329,7 @@
       },
       "then": {
         "required": [
-          "institution",
-          "semester"
+          "institution"
         ]
       }
     }

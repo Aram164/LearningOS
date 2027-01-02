@@ -1316,10 +1316,9 @@ def test_r2_c06_old_references_stay_historical_and_supersession_is_fixed(world, 
 
 def test_later_study_recovers_corrected_evidence_and_unresolved_question(world, tmp_path):
     """Independent ledgers and human judgments survive a fresh CLI process."""
-    from gateway_helpers import approved_v2_call
+    from gateway_helpers import approved_v2_call, as_he_sees
 
     from learning_os.derive.abilities import read_ability_observations
-    from learning_os.store.loader import load_repo
 
     aid = "ability-demo-expectation"
     ability = {
@@ -1356,7 +1355,7 @@ def test_later_study_recovers_corrected_evidence_and_unresolved_question(world, 
                                  idempotency_key=f"continuity-{i}")
         assert write.returncode == 0, write.stderr + write.stdout
         if not i:
-            first = read_ability_observations(load_repo(world))[0]["id"]
+            first = read_ability_observations(as_he_sees(world))[0]["id"]
             review = _review(world, NOTE_ID, _claim(world, "claim-weighted"), "supports", "review-continuity")
             assert review.returncode == 0, review.stderr
     history = _ok(_los(world, "ability-context", aid, "--section", "evidence", "--json"))

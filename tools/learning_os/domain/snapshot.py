@@ -9,6 +9,7 @@ is complaining about.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -149,6 +150,10 @@ class Repo:
     coordination: Coordination | None = None
     duplicate_ids: list[tuple[str, str, Path]] = field(default_factory=list)
     parse_failures: list[tuple[Path, str]] = field(default_factory=list)
+    # His part, only where it was laid over the plan (``store/personal.py``): result rows by
+    # ledger path, and why it could not be read. The plan alone never says what he did.
+    private_rows: Mapping[str, Sequence[Mapping[str, object]]] = field(default_factory=dict)
+    private_problem: str | None = None
 
     # -- convenience -------------------------------------------------------
     @property

@@ -1,167 +1,34 @@
 {
-  "canonical_changed": {
-    "work/active/workspace-demo/stage-results.jsonl": "961a7d4743b4975344a60e74e76a54524477b748c6432f9f85c05516a44cd82b"
-  },
+  "canonical_changed": {},
   "exit": 0,
-  "idempotency_changed": {
-    "after": {
-      "entries": {
-        "KEY2": {
-          "capability": "learner.stage-result.append",
-          "channel": "operator",
-          "intent_sha256": "INTENT1",
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "request_id": "KEY1",
-          "revisions": {
-            "workspace-demo": 1
-          },
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "transaction_id": "TX1"
-        }
-      },
-      "schema_version": 1,
-      "type": "transaction-idempotency-ledger"
-    },
-    "before": null
-  },
+  "idempotency_changed": {},
   "outcome": "ok",
-  "receipts": [
-    {
-      "artifact_revisions": {
-        "workspace-demo": {
-          "after": 1,
-          "before": 0
-        }
-      },
-      "authority": {
-        "capability_contract_version": 2,
-        "enforced": true,
-        "grants": [
-          {
-            "capability": "learner.stage-result.append",
-            "declared_writes": [
-              "work/active/*/stage-results.jsonl"
-            ]
-          }
-        ]
-      },
-      "capability": "learner.stage-result.append",
-      "committed_at": "2026-10-01T09:00:00+02:00",
-      "expected_revisions": {
-        "workspace-demo": 0
-      },
-      "id": "TX1",
-      "metadata": {
-        "data_roots_sha256": "sha256:57a4130340f50f4d6b732888433f86207fc65bd4c0f1046c99c281c1e1b8a99e",
-        "fingerprint_definition": 2
-      },
-      "request": {
-        "approval": {
-          "kind": "operator-approval",
-          "subject_sha256": "INTENT1"
-        },
-        "channel": "operator",
-        "idempotency_key": "KEY2",
-        "intent_sha256": "INTENT1",
-        "request_id": "KEY1"
-      },
-      "schema_version": 2,
-      "snapshot_after": "SNAP1",
-      "snapshot_before": "<FIXTURE_SNAPSHOT>",
-      "status": "committed",
-      "type": "transaction-receipt",
-      "writes": [
-        {
-          "created": true,
-          "path": "work/active/workspace-demo/stage-results.jsonl",
-          "sha256_after": "961a7d4743b4975344a60e74e76a54524477b748c6432f9f85c05516a44cd82b",
-          "sha256_before": null
-        }
-      ]
-    }
-  ],
-  "revisions_changed": {
-    "after": {
-      "revisions": {
-        "unit-demo-l01": 3,
-        "workspace-demo": 1
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    },
-    "before": {
-      "revisions": {
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    }
-  },
-  "session_ledger_changed": {
-    "after": {
-      "commit_sha": null,
-      "paths": {
-        "operations/transactions/TX1.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER1",
-          "state": "file"
-        },
-        "operations/transactions/idempotency.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER2",
-          "state": "file"
-        },
-        "operations/transactions/revisions.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER3",
-          "state": "file"
-        },
-        "work/active/workspace-demo/stage-results.jsonl": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "961a7d4743b4975344a60e74e76a54524477b748c6432f9f85c05516a44cd82b",
-          "state": "file"
-        }
-      },
-      "review": null,
-      "schema_version": 3,
-      "session_id": "channel:operator",
-      "state": "recording",
-      "version": 1
-    },
-    "before": null
-  },
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.stage-result.append\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"stage_result_id\":\"stage-result-7ed30e7f4ae051c03e071057224d97a2\",\"workspace_id\":\"workspace-demo\",\"unit\":\"unit-demo-l01\",\"stage\":\"stage-demo\",\"credit\":\"none\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"workspace-demo\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.stage-result.append\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"stage_result_id\":\"stage-result-7ed30e7f4ae051c03e071057224d97a2\",\"workspace_id\":\"workspace-demo\",\"unit\":\"unit-demo-l01\",\"stage\":\"stage-demo\",\"credit\":\"none\",\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "learner.stage-result.append",
     "error": null,
     "idempotency_key": "KEY2",
     "ok": true,
-    "receipt_path": "operations/transactions/TX1.yaml",
+    "receipt_path": null,
     "replayed": false,
     "request_id": "KEY1",
     "result": {
-      "artifact_revisions": {
-        "workspace-demo": 1
-      },
       "credit": "none",
       "ok": true,
-      "receipt_path": "operations/transactions/TX1.yaml",
+      "private_only": true,
       "replayed": false,
-      "snapshot_after": "SNAP1",
+      "snapshot_after": "<FIXTURE_SNAPSHOT>",
       "stage": "stage-demo",
       "stage_result_id": "stage-result-7ed30e7f4ae051c03e071057224d97a2",
-      "transaction_id": "TX1",
       "unit": "unit-demo-l01",
       "workspace_id": "workspace-demo"
     },
     "schema_version": 2,
-    "snapshot_after": "SNAP1",
-    "transaction_id": "TX1"
+    "snapshot_after": "<FIXTURE_SNAPSHOT>",
+    "transaction_id": null
   }
 }

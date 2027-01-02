@@ -122,6 +122,7 @@ OPERATION_MODULES: dict[str, str] = {
     "note.search": "notes",
     "operations.read": "platform",
     "operator.bootstrap": "reads",
+    "overview.private": "reads",
     "plan.edit-context": "materials",
     "plan.template": "maps",
     "practice.context": "practice",

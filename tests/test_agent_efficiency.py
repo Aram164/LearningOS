@@ -74,7 +74,9 @@ def test_entry_doc_commands_execute_through_the_declared_gateway(tmp_path):
     assert "$ los capabilities stage.progress.update --json" in session_end
     assert "$ los capability stage.progress.update --payload-file" in session_end
     assert "tools/warning_baseline.py --root \"$LOS_FX\" --check" in start_here
-    assert "$ $H/los-assert-receipt --last --capability stage.progress.update" in session_end
+    assert "$ $H/los-assert-private " in session_end
+    assert "--capability stage.progress.update" in session_end
+    assert "$ $H/los-assert-receipt --last --capability unit.note.append" in session_end
     assert "$ $H/los-assert-file curriculum/modules/module-demo/units/" in session_end
     assert re.search(r'"validation"\s*:\s*"0 error\(s\)', session_end)
 
@@ -300,7 +302,7 @@ def test_batch_builds_once_and_preserves_aliases(mini_repo, monkeypatch):
         calls.append(root)
         return {"project_aliases": {"old": "new"}, "records": [{"id": "new"}]}, None
 
-    monkeypatch.setattr(platform_handlers, "_fresh_manifest_and_repo", manifest)
+    monkeypatch.setattr(platform_handlers, "_manifest_and_repo", manifest)
     ctx = OpContext(root=mini_repo, operation="inspect",
                     channel="operator", invocation="query", gateway=None)
     result = platform_handlers.inspect(
@@ -318,7 +320,7 @@ def test_batch_refuses_changed_snapshot_before_emitting_records(mini_repo, monke
     from learning_os.domain.failures import StaleSnapshot
     from learning_os.store import fingerprint as plumbing
 
-    monkeypatch.setattr(platform_handlers, "_fresh_manifest_and_repo",
+    monkeypatch.setattr(platform_handlers, "_manifest_and_repo",
                         lambda root, **kwargs: ({"records": [{"id": "a"}]}, None))
     fingerprints = iter(["a" * 64, "b" * 64])
     monkeypatch.setattr(plumbing, "canonical_fingerprint", lambda root: next(fingerprints))
@@ -339,7 +341,7 @@ def test_json_layout_follows_stream_and_inspect_json_is_equivalent(mini_repo, mo
     terminal, pipe = Terminal(), StringIO()
     assert _json_layout(terminal) == {"indent": 2}
     assert _json_layout(pipe) == {"separators": (",", ":")}
-    monkeypatch.setattr(platform_handlers, "_fresh_manifest_and_repo", lambda root: ({
+    monkeypatch.setattr(platform_handlers, "_manifest_and_repo", lambda root: ({
         "records": [{"id": "record-demo", "title": "Demo"}],
     }, None))
     args = SimpleNamespace(root=str(mini_repo), id="record-demo", more_ids=[])

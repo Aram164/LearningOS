@@ -11,8 +11,8 @@ from learning_os.app.context import OpContext
 from learning_os.app.encoders import dumps_compact
 from learning_os.app.handlers._shared import inbox_search_rows as _inbox_search_rows
 from learning_os.app.handlers._shared import window_values as _window_values
-from learning_os.app.projection import fresh_manifest as _fresh_manifest
-from learning_os.app.projection import fresh_manifest_and_repo
+from learning_os.app.projection import manifest_and_repo_as_he_sees, view_of_him
+from learning_os.app.projection import manifest_as_he_sees as _manifest
 from learning_os.app.proposal import Result
 from learning_os.app.ranking import ranked_scan
 from learning_os.app.registry import OperationEffects, register
@@ -176,7 +176,7 @@ def _compact_bootstrap(ctx: OpContext, req: dict) -> Result:
         raise
     try:
         snapshot = _snapshot(root, req.get("expected_snapshot"))
-        manifest = _fresh_manifest(root, snapshot_id=snapshot)
+        manifest = _manifest(root, snapshot_id=snapshot)
         fields = ("id", "title", "status", "module_id", "program_id", "unit_id",
                   "current_study_map", "current_stage", "needs_study_map",
                   "is_study_candidate")
@@ -244,7 +244,7 @@ def _brief_bootstrap(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
         snapshot = _snapshot(root, req.get("expected_snapshot"))
-        manifest, repo = fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        manifest, repo = manifest_and_repo_as_he_sees(root, snapshot_id=snapshot)
         units = sorted(manifest.get("units", []),
                        key=lambda row: row["id"])
         owed = sorted(row["id"] for row in units
@@ -370,7 +370,7 @@ def bootstrap(ctx: OpContext, req: dict) -> Result:
     if req.get("compact"):
         return _compact_bootstrap(ctx, req)
     root = ctx.root
-    manifest = _fresh_manifest(root, restamp=True)
+    manifest = _manifest(root, restamp=True)
     payload = {
         "capabilities": _capabilities(root),
         "snapshot": manifest.get("_generated", {}),
@@ -388,8 +388,14 @@ def bootstrap(ctx: OpContext, req: dict) -> Result:
 @register("program.list", kind="query", effects=OperationEffects.READ)
 def program_list(ctx: OpContext, req: dict) -> Result:
     """List programs as discovery rows."""
-    manifest = _fresh_manifest(ctx.root)
+    manifest = _manifest(ctx.root)
     return Result(manifest.get("programs", []))
+
+
+@register("overview.private", kind="query", effects=OperationEffects.READ)
+def overview_private(ctx: OpContext, req: dict) -> Result:
+    """What is private about him in the overview, for the app to lay over ``manifest.json``."""
+    return Result(view_of_him(ctx.root))
 
 
 def _human_status(payload: dict, view: dict | None = None) -> str:
@@ -462,7 +468,7 @@ def status(ctx: OpContext, req: dict) -> Result:
     if no_validate:
         errors = warnings = 0
     else:
-        issues = status_issues(repo, pins)
+        issues = status_issues(ctx.plan(), pins)  # the files are what is checked
         errors = sum(1 for i in issues if i.severity == "E")
         warnings = sum(1 for i in issues if i.severity == "W")
 
@@ -1207,7 +1213,7 @@ def related(ctx: OpContext, req: dict) -> Result:
         raise
     try:
         snapshot = _snapshot(root, req.get("expected_snapshot"))
-        manifest = _fresh_manifest(root, snapshot_id=snapshot)
+        manifest = _manifest(root, snapshot_id=snapshot)
         by_id = {r.get("id"): r for r in manifest["records"]}
         resolved_id = (manifest.get("project_aliases") or {}).get(req["id"], req["id"])
         if resolved_id not in by_id:
@@ -1407,7 +1413,7 @@ def _unit_list_compact(ctx: OpContext, req: dict) -> Result:
             exc.exit_code = 2
             raise
         snapshot = _snapshot(root, req.get("expected_snapshot"))
-        manifest = _fresh_manifest(root, snapshot_id=snapshot)
+        manifest = _manifest(root, snapshot_id=snapshot)
         rows = sorted(_filtered_units(manifest, req, ctx.operation),
                       key=lambda row: row["id"])
         total = len(rows)
@@ -1451,7 +1457,7 @@ def unit_list(ctx: OpContext, req: dict) -> Result:
             prefixed=True,
             exit_code=2,
         )
-    manifest = _fresh_manifest(root)
+    manifest = _manifest(root)
     return Result(_filtered_units(manifest, req, ctx.operation))
 
 
@@ -1459,7 +1465,7 @@ def unit_list(ctx: OpContext, req: dict) -> Result:
 def module_list(ctx: OpContext, req: dict) -> Result:
     """List modules with optional program/status filters."""
     root = ctx.root
-    manifest = _fresh_manifest(root)
+    manifest = _manifest(root)
     rows = manifest.get("modules", [])
     if req.get("program_id"):
         rows = [row for row in rows if row.get("area_id") == req["program_id"]]

@@ -404,6 +404,7 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
             channel=channel,
             invocation="check",
             gateway=context,
+            effects=operation.effects,
         )
         actual_snapshot = ctx.snapshot_id() if check_out is not None else None
         if actual_snapshot is not None and snapshot is not None and snapshot != actual_snapshot:

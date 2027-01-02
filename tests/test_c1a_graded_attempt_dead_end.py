@@ -25,8 +25,7 @@ Observed on base main (d6c47790): the commit refuses with
 
 from __future__ import annotations
 
-import yaml
-from gateway_helpers import approved_v2_envelope, run_v2_capability
+from gateway_helpers import approved_v2_envelope, as_he_sees, run_v2_capability
 from repo_builders import add_curriculum
 
 
@@ -38,10 +37,8 @@ def _record_attempt(root, payload: dict, key: str):
 
 
 def _attempts(root):
-    data = yaml.safe_load(
-        (root / "curriculum/modules/module-demo/module.yaml").read_text(
-            encoding="utf-8"))
-    return {row["termin"]: row for row in data.get("attempts", [])}
+    return {row["termin"]: row
+            for row in as_he_sees(root).modules["module-demo"].get("attempts", [])}
 
 
 def test_graded_attempt_result_is_correctable(mini_repo):

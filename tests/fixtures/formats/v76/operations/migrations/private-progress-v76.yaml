@@ -1,0 +1,4 @@
+id: private-progress-v76
+type: plan-kept-apart
+since: '2027-01-02'
+rule: system/adr/ADR-038-progress-apart-from-the-plan-2027-01-02.md

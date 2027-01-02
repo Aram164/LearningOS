@@ -182,7 +182,7 @@ def test_note_create_requires_explicit_publication_intent_and_rejects_private_de
     def unexpected(*_args, **_kwargs):
         pytest.fail("refusal must precede any Core call")
 
-    monkeypatch.setattr(obsidian_chat_proposals, "load_repo", unexpected)
+    monkeypatch.setattr(obsidian_chat_proposals, "load_joined", unexpected)
     monkeypatch.setattr(obsidian_chat_proposals, "run_core", unexpected)
     scope = Scope("workspace", None, None, None, None, workspace_id=trm.WS_DELEGATED)
     proposed = {"capability": "note.create", "payload_json": json.dumps(_sample_note_payload()), "rationale": "x"}

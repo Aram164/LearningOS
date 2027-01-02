@@ -15,12 +15,15 @@ import yaml
 from gateway_helpers import (
     approved_v2_cli,
     approved_v2_envelope,
+    as_he_sees,
     file_sha256,
+    kept_privately,
     request_artifact_id,
     run_v2_capability,
 )
 from repo_builders import _add_material_overview, add_curriculum, run_los, write_yaml
 
+from learning_os.app.projection import manifest_as_he_sees
 from learning_os.derive.projection import generate_all, write_outputs
 from learning_os.derive.routes import deterministic_route_id
 from learning_os.derive.validation import validate
@@ -264,10 +267,8 @@ def _read_demo_module(mini_repo):
 
 
 def _deadline_rows(mini_repo):
-    repo = load_repo(mini_repo)
-    assert [issue for issue in validate(repo) if issue.severity == "E"] == []
-    manifest = json.loads(generate_all(repo, "T1")["manifest.json"])
-    return manifest["academic_deadlines"]
+    assert [issue for issue in validate(load_repo(mini_repo)) if issue.severity == "E"] == []
+    return manifest_as_he_sees(mini_repo)["academic_deadlines"]
 
 
 def test_module_attempt_records_a_registration_visible_on_every_read(mini_repo):
@@ -288,10 +289,9 @@ def test_module_attempt_records_a_registration_visible_on_every_read(mini_repo):
     assert applied.returncode == 0, applied.stdout + applied.stderr
     result = gateway_result(applied)
     assert result["attempt"] == {"termin": 2, "date": date, "result": "registered"}
-    receipt = yaml.safe_load((mini_repo / result["receipt_path"]).read_text())
-    assert {row["path"] for row in receipt["writes"]} == {
-        "curriculum/modules/module-demo/module.yaml"}
-    stored = _read_demo_module(mini_repo)
+    assert result["private_only"] is True
+    assert _read_demo_module(mini_repo) == module, "the public record must not change"
+    stored = as_he_sees(mini_repo).modules["module-demo"]
     assert {"termin": 2, "date": date, "result": "registered"} in stored["attempts"]
 
     rows = [row for row in _deadline_rows(mini_repo) if row.get("kind") == "exam"]
@@ -328,7 +328,7 @@ def test_module_attempt_updates_the_same_termin_and_maps_sat(mini_repo):
         "--notes", "sat, awaiting grade",
         artifact_ids=["module-demo"], idempotency_key="attempt-sat-001")
     assert applied.returncode == 0, applied.stdout + applied.stderr
-    stored = _read_demo_module(mini_repo)
+    stored = as_he_sees(mini_repo).modules["module-demo"]
     assert [att for att in stored["attempts"] if att.get("termin") == 2] == [
         {"termin": 2, "date": "2026-10-09", "result": "sat",
          "notes": "sat, awaiting grade"}]
@@ -344,7 +344,7 @@ def test_module_attempt_records_passed_with_grade(mini_repo):
         "--grade", "2.3",
         artifact_ids=["module-demo"], idempotency_key="attempt-grade-001")
     assert applied.returncode == 0, applied.stdout + applied.stderr
-    stored = _read_demo_module(mini_repo)
+    stored = as_he_sees(mini_repo).modules["module-demo"]
     assert [att for att in stored["attempts"] if att.get("termin") == 2] == [
         {"termin": 2, "date": "2026-10-09", "result": "passed", "grade": 2.3}]
 
@@ -373,7 +373,7 @@ def test_elapsed_unrecorded_sitting_settles_once_recorded(mini_repo, monkeypatch
         "--termin", "2", "--date", "2026-10-09", "--result", "withdrawn",
         artifact_ids=["module-demo"], idempotency_key="attempt-settle-001")
     assert applied.returncode == 0, applied.stdout + applied.stderr
-    rows = modules_view.academic_deadlines(load_repo(mini_repo))
+    rows = modules_view.academic_deadlines(as_he_sees(mini_repo))
     assert next(row for row in rows if row.get("termin") == 2)[
         "registration_state"] == "withdrawn"
 
@@ -599,8 +599,10 @@ def test_module_sitting_sets_only_the_deadline(mini_repo):
     assert applied.returncode == 0, applied.stdout + applied.stderr
     result = gateway_result(applied)
     assert result["withdrawal_deadline"] == "2026-10-02"
-    assert result["receipt_path"]
-    module = yaml.safe_load(_demo_module_path(mini_repo).read_text())
+    entry, = kept_privately(mini_repo)
+    assert [(event["record"], event["field"]) for event in entry["events"]] == [
+        ("module:module-demo", "examination")]
+    module = as_he_sees(mini_repo).modules["module-demo"]
     sittings = {row["termin"]: row
                 for row in module["examination"]["sittings"]}
     assert sittings[2]["withdrawal_deadline"] == "2026-10-02"
@@ -609,9 +611,6 @@ def test_module_sitting_sets_only_the_deadline(mini_repo):
     assert module["attempts"][1] == {"termin": 2, "date": "2026-10-09",
                                      "result": "registered"}
     assert sittings[2]["date"] == "2026-10-09"
-    receipt = yaml.safe_load(
-        (mini_repo / result["receipt_path"]).read_text())
-    assert receipt["capability"] == "module.sitting.update"
 
 
 def test_non_academic_module_needs_no_institution_or_semester(mini_repo):
@@ -648,7 +647,7 @@ def test_stage_feedback_detour_and_progress_are_unit_scoped(mini_repo):
         idempotency_key="curriculum-feedback",
     )
     assert feedback.returncode == 0, feedback.stderr
-    repo = load_repo(mini_repo)
+    repo = as_he_sees(mini_repo)
     stage = repo.study_maps["study-map-demo-l01"].data["stages"][0]
     assert stage["source_feedback"][0]["feedback"] == "too-advanced"
     assert repo.sources["source-demo-book"]["evaluations"] == before
@@ -661,7 +660,7 @@ def test_stage_feedback_detour_and_progress_are_unit_scoped(mini_repo):
     )
     assert detour.returncode == 0, detour.stderr
     did = gateway_result(detour)["detour"]["id"]
-    assert load_repo(mini_repo).study_maps["study-map-demo-l01"].data["status"] == "paused"
+    assert as_he_sees(mini_repo).study_maps["study-map-demo-l01"].data["status"] == "paused"
     resolved = approved_v2_cli(
         mini_repo, "detour-resolve", "unit-demo-l01", did,
         "--resolution", "Reviewed the needed identity.",
@@ -675,7 +674,7 @@ def test_stage_feedback_detour_and_progress_are_unit_scoped(mini_repo):
         idempotency_key="curriculum-stage-complete",
     )
     assert completed.returncode == 0, completed.stderr
-    repo = load_repo(mini_repo)
+    repo = as_he_sees(mini_repo)
     assert repo.study_maps["study-map-demo-l01"].data["status"] == "ready-to-shelve"
     assert repo.units["unit-demo-l01"].data["status"] == "ready-to-shelve"
 
@@ -755,7 +754,7 @@ def test_stage_progress_records_structured_progress(mini_repo):
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", result["progress"]["updated"])
     assert result["progress"]["summary"] == "Worked §1; the example needs a second pass."
     assert result["progress"]["next"] == "Re-derive closed-book."
-    stage = load_repo(mini_repo).study_maps["study-map-demo-l01"].data["stages"][0]
+    stage = as_he_sees(mini_repo).study_maps["study-map-demo-l01"].data["stages"][0]
     assert stage["progress"]["summary"].startswith("Worked §1")
     assert stage["status"] == "active"
 
@@ -1399,7 +1398,7 @@ def test_unwritable_note_target_refuses_cleanly_without_debris(mini_repo):
 
 
 def test_a_failed_write_rolls_the_whole_transaction_back(mini_repo, monkeypatch):
-    """stage-progress writes the study map AND the unit.
+    """A first unit note writes the note AND the unit.
 
     When the second write failed the first stayed applied, and `validate` saw
     nothing wrong — a silent cross-file split-brain.
@@ -1412,15 +1411,15 @@ def test_a_failed_write_rolls_the_whole_transaction_back(mini_repo, monkeypatch)
 
     add_curriculum(mini_repo)
     unit_dir = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01"
-    study_map, unit = unit_dir / "study-map.yaml", unit_dir / "unit.yaml"
-    before_map = study_map.read_text(encoding="utf-8")
+    note, unit = unit_dir / "notes.md", unit_dir / "unit.yaml"
+    assert not note.exists()
     before_unit = unit.read_text(encoding="utf-8")
 
     envelope = approved_v2_envelope(
         mini_repo,
-        capability="stage.progress.update",
-        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete"},
-        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+        capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "text": "A line of his."},
+        artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-rollback-failure",
     )
     real_write = transaction_module.atomic_write_bytes
@@ -1435,20 +1434,22 @@ def test_a_failed_write_rolls_the_whole_transaction_back(mini_repo, monkeypatch)
         outcome = run_gateway(
             mini_repo,
             envelope,
-            requested="stage.progress.update",
+            requested="unit.note.append",
             definitions=command_definitions(mini_repo),
-            attempt=diag_tracer.begin_attempt({"capability": "stage.progress.update"}),
+            attempt=diag_tracer.begin_attempt({"capability": "unit.note.append"}),
             replay_only=False,
         )
     assert outcome.exit_code == 2
     assert "Traceback" not in outcome.stdout + outcome.stderr
-    assert study_map.read_text(encoding="utf-8") == before_map
+    assert not note.exists()
     assert unit.read_text(encoding="utf-8") == before_unit
-    retry = approved_v2_cli(
-        mini_repo, "stage-progress", "unit-demo-l01", "stage-demo", "complete",
-        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+    retry = run_v2_capability(mini_repo, approved_v2_envelope(
+        mini_repo,
+        capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "text": "A line of his."},
+        artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-rollback-retry",
-    )
+    ))
     assert retry.returncode == 0, retry.stderr
 
 
@@ -2559,10 +2560,8 @@ def test_source_feedback_can_name_a_resource(mini_repo):
     )
     assert plain.returncode == 0, plain.stderr
 
-    target = (mini_repo / "curriculum/modules/module-demo/units"
-              / "unit-demo-l01/study-map.yaml")
-    entries = [s for s in yaml.safe_load(target.read_text(encoding="utf-8"))
-               ["stages"] if s["id"] == stage][0]["source_feedback"]
+    plan = as_he_sees(mini_repo).study_maps["study-map-demo-l01"].data
+    entries = next(s for s in plan["stages"] if s["id"] == stage)["source_feedback"]
     by_resource = {e.get("resource_id"): e["feedback"] for e in entries}
     assert by_resource["resource-demo-book-ch01"] == "helpful"
     assert by_resource["resource-demo-book-appendix"] == "too-advanced"

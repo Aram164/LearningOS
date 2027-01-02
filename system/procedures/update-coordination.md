@@ -30,8 +30,10 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 2. never copy exam dates, workspace statuses, or workspace lists into it;
 3. apply through `coordination.section.revise` with the reviewed text inline,
    the previous file SHA-256 from `inspect coordination`
-   (`content_sha256`), snapshot and coordination revision. The
-   transaction records a receipt and reconciles the coordination projection.
+   (`content_sha256`), snapshot and coordination revision. Personal
+   coordination sections are kept in his private diary (ADR-038), so
+   `work/COORDINATION.md` and the canonical snapshot stay unchanged while
+   authenticated reads lay the revised section over the plan.
 
 ```scrut
 $ eval "$(los inspect coordination --json | $H/los-bind COORD_SHA '$.content_sha256')" && echo "$COORD_SHA"
@@ -43,7 +45,7 @@ sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655
 ```scrut {interpolated: true}
 $ los coordination-section-revise Commitments --text "Ship the demo module plan." --check
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"ok":true,"section":"Commitments","before":"(none)","after":"Ship the demo module plan.","expected_content_sha256":"sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655","expected_snapshot":"$LOS_FIXTURE_SNAPSHOT_1","expected_revisions":{"coordination":0},"write_paths":["work/COORDINATION.md"]}
+{"ok":true,"section":"Commitments","before":"(none)","after":"Ship the demo module plan.","expected_content_sha256":"sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655","expected_snapshot":"$LOS_FIXTURE_SNAPSHOT_1","expected_revisions":{"coordination":0},"write_paths":[],"private_only":true}
 ```
 
 ## Capture the pre-refusal state
@@ -86,26 +88,24 @@ $ $H/los-seal --guards-from "$TMPDIR/coord-commit-check.json" --request-id reque
 ## Submit the revision
 
 ```scrut {interpolated: true}
-$ los capability coordination.section.revise --payload-file "$TMPDIR/coord-commit.json"
+$ los capability coordination.section.revise --payload-file "$TMPDIR/coord-commit.json" > "$TMPDIR/coord-commit.reply.json" && cat "$TMPDIR/coord-commit.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-coord-commit","idempotency_key":"coord-commit","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"section":"Commitments","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"coordination":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-coord-commit","idempotency_key":"coord-commit","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"section":"Commitments","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the revision and the plan file stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability coordination.section.revise
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/coord-commit.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability coordination.section.revise
 ```
 
-## The section carries the reviewed text
-
 ```scrut
-$ $H/los-assert-file work/COORDINATION.md --sha256 5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab
+$ $H/los-assert-file work/COORDINATION.md --sha256 667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655
 ```
 
-## The receipt owns the revised section
+## Reads show the reviewed section
 
 ```scrut
-$ $LOS_REPO/.venv/bin/python -c 'import glob,os,yaml; ds=sorted(glob.glob("operations/transactions/transaction-*.yaml")); xs=[os.path.basename(x) for x in ds]; assert xs==["transaction-20200102-000000-001.yaml", "transaction-20261001-090000-001.yaml"], xs; d=yaml.safe_load(open(ds[-1])); assert d["capability"]=="coordination.section.revise", d["capability"]; w={x["path"]: x for x in d.get("writes") or []}; e=w["work/COORDINATION.md"]; assert e["sha256_after"]=="5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab", e; assert e["created"] is False, e; print("owns", d["id"])'
-owns transaction-20261001-090000-001
+$ los inspect coordination --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["sections"]["Commitments"])'
+Ship the demo module plan.
 ```

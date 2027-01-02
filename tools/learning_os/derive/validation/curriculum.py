@@ -86,9 +86,8 @@ class ChecksCurriculum:
         for mid, module in r.modules.items():
             where = self._origin_for("module", mid)
             if module.get("kind") == "academic":
-                for field in ("institution", "semester"):
-                    if not module.get(field):
-                        self.err("MODULE-ACADEMIC", f"academic module '{mid}' lacks {field}", where)
+                if not module.get("institution"):
+                    self.err("MODULE-ACADEMIC", f"academic module '{mid}' lacks institution", where)
             components = module.get("components", []) or []
             component_ids = [c.get("id") for c in components if isinstance(c, dict)]
             if len(component_ids) != len(set(component_ids)):

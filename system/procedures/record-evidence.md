@@ -35,21 +35,21 @@ direct-user-gesture ['ui']
 ```
 
 ```scrut {interpolated: true}
-$ los observe req-demo-l01-demo --workspace workspace-demo --activity exercise --result correct --condition unfamiliar-example --note "Worked the example cleanly."
+$ los observe req-demo-l01-demo --workspace workspace-demo --activity exercise --result correct --condition unfamiliar-example --note "Worked the example cleanly." > "$TMPDIR/observe.reply.json" && cat "$TMPDIR/observe.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"ok":true,"observation_id":"observation-c5e7a09bdfe01c727161dcf3aef8fbe4","workspace_id":"workspace-demo","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"workspace-demo":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false}
+{"ok":true,"observation_id":"observation-c5e7a09bdfe01c727161dcf3aef8fbe4","workspace_id":"workspace-demo","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true}
 ```
 
-### The newest receipt names the capability
+### The private diary holds the observation and the plan tree stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability learner.observation.append
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/observe.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1"
 ```
 
-### The observation landed in the workspace ledger
+### No workspace ledger file was created in the public tree
 
 ```scrut
-$ $H/los-assert-file work/active/workspace-demo/observations.jsonl --sha256 52810523494d31d7007378d649067845fedf42258d41d7fe3692dd5e3d7ae946
+$ $H/los-assert-file work/active/workspace-demo/observations.jsonl --absent
 ```
 
 ### A mistyped requirement suggests the real one
@@ -88,25 +88,25 @@ los: INVALID_REQUEST: stage results require GatewayEnvelopeV2; direct CLI applic
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability learner.stage-result.append --payload '{"workspace": "workspace-demo", "unit": "unit-demo-l01", "stage": "stage-demo-pending", "activity": "exercise", "result": "correct", "condition": ["unfamiliar-example"], "note": "No target yet; recorded without credit."}' --key stage-result-001 --request-id request-stage-result-001 --guards auto --out "$TMPDIR/stage-result.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: guards auto: workspace-demo=1
+seal_envelope: guards auto: workspace-demo=0
 ```
 
 ### Submit the envelope
 
 ```scrut {interpolated: true}
-$ los capability learner.stage-result.append --payload-file "$TMPDIR/stage-result.json"
+$ los capability learner.stage-result.append --payload-file "$TMPDIR/stage-result.json" > "$TMPDIR/stage-result.reply.json" && cat "$TMPDIR/stage-result.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-stage-result-001","idempotency_key":"stage-result-001","capability":"learner.stage-result.append","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"stage_result_id":"stage-result-5f47ee7619671e2e6dfc38582fca09a0","workspace_id":"workspace-demo","unit":"unit-demo-l01","stage":"stage-demo-pending","credit":"none","transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","artifact_revisions":{"workspace-demo":2},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-stage-result-001","idempotency_key":"stage-result-001","capability":"learner.stage-result.append","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"stage_result_id":"stage-result-5f47ee7619671e2e6dfc38582fca09a0","workspace_id":"workspace-demo","unit":"unit-demo-l01","stage":"stage-demo-pending","credit":"none","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-### The newest receipt names the capability
+### The private diary holds the stage result and the snapshot stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability learner.stage-result.append
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/stage-result.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability learner.stage-result.append
 ```
 
-### The row landed in the workspace ledger
+### No untargeted ledger file was created in the public tree
 
 ```scrut
-$ $H/los-assert-file work/active/workspace-demo/stage-results.jsonl --sha256 19ba94e9086771c86aa4e0775332de37fdb2883fae4a275591096caeb5deb450
+$ $H/los-assert-file work/active/workspace-demo/stage-results.jsonl --absent
 ```

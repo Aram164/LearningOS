@@ -22,6 +22,7 @@ from pathlib import Path
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import TransactionProposal
 from learning_os.derive.validation import validate
+from learning_os.domain.snapshot import Repo
 from learning_os.store.contracts.write_scopes import path_segment, relative_path
 from learning_os.store.fs import (
     atomic_write_bytes_exclusive,
@@ -223,6 +224,26 @@ def real_tree_errors(root: Path) -> list[str]:
     return [str(finding) for finding in _tree_findings(root)]
 
 
+def impact_of(before: Repo, after: Repo) -> dict[str, object]:
+    """What a change means for him, in the words his surfaces use."""
+    from learning_os.app.study_replies import (
+        render_lecture,
+        render_practice_lecture,
+        render_practice_topic,
+        render_topic,
+    )
+    from learning_os.derive.semantics.change_impact import analyze_change_impact
+
+    return analyze_change_impact(
+        before,
+        after,
+        topic_renderer=render_topic,
+        lecture_renderer=render_lecture,
+        practice_topic_renderer=render_practice_topic,
+        practice_lecture_renderer=render_practice_lecture,
+    ).to_dict()
+
+
 def _staged_findings(
     ctx: OpContext, proposal: TransactionProposal, *, include_impact: bool,
 ) -> tuple[list[str], list[str], dict[str, object] | None]:
@@ -242,23 +263,7 @@ def _staged_findings(
         baseline, _ = load_baseline(root)
         regressions, _repairs = delta(baseline, signatures)
         if include_impact:
-            from learning_os.app.study_replies import (
-                render_lecture,
-                render_practice_lecture,
-                render_practice_topic,
-                render_topic,
-            )
-            from learning_os.derive.semantics.change_impact import analyze_change_impact
-
-            impact_report = analyze_change_impact(
-                ctx.repo(),
-                staged_repo,
-                topic_renderer=render_topic,
-                lecture_renderer=render_lecture,
-                practice_topic_renderer=render_practice_topic,
-                practice_lecture_renderer=render_practice_lecture,
-            )
-            impact_dict = impact_report.to_dict()
+            impact_dict = impact_of(ctx.repo(), staged_repo)
     return payload_errors, regressions, impact_dict
 
 

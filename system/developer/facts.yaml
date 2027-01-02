@@ -46,8 +46,8 @@ facts:
 - fact: study-step
   says: order, state and materials of the steps of a lecture
   owner: [curriculum/modules/*/units/*/study-map.yaml, curriculum/modules/*/units/*/stages/*/attachments/*]
-  doors: [stage.progress.update, unit.map.import, unit.plan.revise]
-  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof, ai-action.delivery.apply: delivery, source.record.revise: proof, unit.material-synthesis.publish: summary, unit.source-selection.set: selection}
+  doors: [unit.map.import, unit.plan.revise]
+  also: {module.materials.compact: tidy, stage.attachment.add: attachment, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof, ai-action.delivery.apply: delivery, source.record.revise: proof, unit.material-synthesis.publish: summary, unit.source-selection.set: selection}
   follows: ["continue", status, app data]
   form: system/schema/study-map.schema.json
 - fact: note
@@ -69,11 +69,16 @@ facts:
   doors: [study.save, study.take-back]
   follows: [practice-context, replies]
   form: system/schema/study-exercise.schema.json
+- fact: private-progress
+  says: his step progress, feedback, detours, exam attempts, terms, next actions, coordination and result rows (ADR-038)
+  owner: ../reading-memory/diary/**
+  doors: [stage.progress.update, source.feedback.record, detour.create, detour.resolve, module.attempt.record, module.sitting.update, module.status.update, program.semester.update, workspace.next-action.update, coordination.section.revise, learner.observation.append, learner.stage-result.append, learner.ability-observation.append]
+  follows: [private-overview, replies, status]
 - fact: course
-  says: status, exams, attempts
+  says: plan structure of a course (status, exams and attempts live in his diary, ADR-038)
   owner: curriculum/modules/*/module.yaml
-  doors: [module.status.update, module.sitting.update, module.attempt.record]
-  also: {module.create: new course, module.plan.import: import, unit.plan.revise: import}
+  doors: [module.create, module.plan.import]
+  also: {unit.plan.revise: import}
   follows: [what counts as active, course page, home page]
   form: system/schema/module.schema.json
 - fact: source
@@ -83,29 +88,31 @@ facts:
   also: {module.plan.import: import, unit.plan.revise: import}
   follows: [app data, search]
   form: system/schema/sources.schema.json
-- {fact: programme, says: a study programme and its semesters, owner: curriculum/programs/*.yaml, doors: [program.semester.update], follows: [home page, course lists]}
-- {fact: continue, says: where he goes on, owner: curriculum/resume.yaml, doors: [stage.progress.update], follows: ["continue"]}
+- {fact: programme, says: a study programme (its semesters live in his diary, ADR-038), owner: curriculum/programs/*.yaml, doors: [], follows: [home page, course lists]}
+- {fact: continue, says: legacy resume pointer (live pointer in his diary, ADR-038), owner: curriculum/resume.yaml, doors: [], follows: ["continue"]}
 - {fact: lecture-notes, says: his own notes on a lecture or a study step, owner: [curriculum/modules/*/units/*/notes.md, curriculum/modules/*/units/*/stages/*/notes.md], doors: [unit.note.append], also: {unit.map.import: import, unit.plan.revise: import, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review}, follows: [lecture page]}
 - {fact: reading-summary, says: what the materials of a lecture say together, owner: curriculum/modules/*/units/*/material-synthesis.yaml, doors: [unit.material-synthesis.publish], also: {source.record.revise: proof, unit.plan.revise: import, module.plan.import: import, unit.map.import: import, module.create: new course, ai-action.delivery.apply: delivery}, follows: [lecture page]}
 - {fact: collection, says: a curated list of sources, owner: sources/collections/*.yaml, doors: [collection.entry.revise, collection.create], follows: [library]}
 - {fact: checked-solution, says: whether the solution of an exercise was checked, owner: knowledge/practice-index.yaml, doors: [practice.verification.record], follows: [replies, exercise reader]}
 - {fact: inbox, says: what came in and has no place yet, owner: [work/inbox/*, work/inbox/*/*], doors: [capture.create, inbox.resolve], follows: [home page]}
-- {fact: study-result, says: what he did and how it went, owner: [work/active/*/stage-results.jsonl, work/active/*/observations.jsonl, work/active/*/ability-observations.jsonl], doors: [learner.stage-result.append, learner.observation.append, learner.ability-observation.append], also: {module.plan.import: import, unit.plan.revise: import, workspace.complete: closing, workspace.next-action.update: next}, follows: [status]}
-- {fact: workspace, says: a running piece of work and its next step, owner: work/active/*/CONTEXT.md, doors: [workspace.next-action.update, workspace.complete], also: {module.plan.import: import, unit.plan.revise: import}, follows: [home page]}
-- {fact: coordination, says: what waits for what, owner: work/COORDINATION.md, doors: [coordination.section.revise], follows: [home page]}
+- {fact: study-result, says: legacy result ledgers (live rows in his diary, ADR-038), owner: [work/active/*/stage-results.jsonl, work/active/*/observations.jsonl, work/active/*/ability-observations.jsonl], doors: [], also: {module.plan.import: import, unit.plan.revise: import, workspace.complete: closing}, follows: [status]}
+- {fact: workspace, says: a running piece of work (next action lives in his diary, ADR-038), owner: work/active/*/CONTEXT.md, doors: [workspace.complete], also: {module.plan.import: import, unit.plan.revise: import}, follows: [home page]}
+- {fact: coordination, says: coordination frame (personal sections live in his diary, ADR-038), owner: work/COORDINATION.md, doors: [], follows: [home page]}
 - {fact: file-list, says: which material files exist and their fingerprints, owner: records/materials-manifest.yaml, doors: [materials.manifest.sync], follows: [page names, warnings about changed files]}
 - {fact: idea-seed, says: loose thoughts, owner: knowledge/garden/*, doors: [garden.seed.create], also: {review.apply: review}, follows: [library]}
 - {fact: ability, says: proposed abilities, owner: knowledge/ability-candidates.jsonl, doors: [ability.candidate.append], follows: [review page]}
 - {fact: masters-planning, says: plans for a master's degree, owner: [curriculum/quarantine/masters-planning/catalog.yaml, curriculum/quarantine/masters-planning/comparisons/*, curriculum/quarantine/masters-planning/promotions/*], doors: [masters-planning.catalog.update, masters-planning.comparison.publish], also: {module.plan.import: import}, follows: [planning page]}
 wide:
-  detour.create: study-map.yaml
-  detour.resolve: study-map.yaml
   review.apply: notes, study-map.yaml
   review.prepare: study-map.yaml
-  source.feedback.record: study-map.yaml
   stage.attachment.add: study-map.yaml and the attached file
-  stage.progress.update: study-map.yaml, resume.yaml
   unit.note.append: notes.md
+former_writes:  # pre-ADR-038 historical receipts only; never grants live write permission
+  coordination.section.revise: [work/COORDINATION.md]
+  module.attempt.record: [curriculum/modules/*/module.yaml]
+  module.sitting.update: [curriculum/modules/*/module.yaml]
+  module.status.update: [curriculum/modules/*/module.yaml]
+  workspace.next-action.update: [work/active/**]
 borrows:  # writes with the permission of another operation, on purpose
   ai-action.delivery.apply: unit.material-synthesis.publish
 drags:  # changing the program: when one of these files changes, the others usually change too. Counted in 606 commits since 15 Sep 2026

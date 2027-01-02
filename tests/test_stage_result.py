@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import approved_v2_call
+from gateway_helpers import approved_v2_call, as_he_sees
 from repo_builders import add_curriculum, run_los, write_yaml
 
 from learning_os.derive.learning_runtime import (
@@ -59,7 +59,7 @@ def _stage_result(mini_repo: Path, key: str, **overrides):
     )
 
 
-def test_stage_result_appends_with_receipt_and_no_credit(mini_repo: Path):
+def test_stage_result_appends_privately_and_gives_no_credit(mini_repo: Path):
     add_curriculum(mini_repo)
     proc = _stage_result(mini_repo, "stage-result-001",
                          assistance="a hint", note="solved L05 counting, partially")
@@ -68,10 +68,10 @@ def test_stage_result_appends_with_receipt_and_no_credit(mini_repo: Path):
     assert response["ok"] is True
     assert response["result"]["credit"] == "none"
     assert response["result"]["stage_result_id"].startswith("stage-result-")
-    assert (mini_repo / response["receipt_path"]).is_file()
-    ledger = mini_repo / "work/active/workspace-demo/stage-results.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    assert response["receipt_path"] is None
+    ledger = "work/active/workspace-demo/stage-results.jsonl"
+    assert not (mini_repo / ledger).exists()
+    rows = as_he_sees(mini_repo).private_rows[ledger]
     assert len(rows) == 1
     assert rows[0]["unit"] == UNIT and rows[0]["stage"] == STAGE
     assert rows[0]["activity"] == "exercise" and rows[0]["result"] == "partial"
@@ -105,7 +105,7 @@ def test_stage_result_supersedes_correction(mini_repo: Path):
     second = _stage_result(mini_repo, "stage-result-004",
                            result="correct", supersedes=first_id)
     assert second.returncode == 0, second.stderr
-    repo = load_repo(mini_repo)
+    repo = as_he_sees(mini_repo)
     live = stage_results_for(read_stage_results(repo), UNIT, STAGE)
     assert len(live) == 1
     assert live[0]["result"] == "correct"
@@ -169,7 +169,7 @@ def test_stage_results_stay_context_only_after_a_target_is_authored(mini_repo: P
     stage["concepts"] = ["concept-expected-value"]
     stage["runtime_target"] = copy.deepcopy(TARGET)
     write_yaml(mini_repo / MAP, data)
-    repo = load_repo(mini_repo)
+    repo = as_he_sees(mini_repo)
     requirements = collect_requirements(repo)
     assert [req["id"] for req in requirements] == ["req-demo-l01-demo"]
     # The untargeted row grants the new requirement no observation.

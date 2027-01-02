@@ -33,7 +33,13 @@ EVENT_KINDS: frozenset[str] = frozenset({
     "record",
     "undo",
     "pause",
+    # His part of a plan record: one field of it, or one more row of a ledger (ADR-038).
+    "field",
+    "row",
 })
+
+#: Kinds only a command about the plan may write, never a free note.
+PLAN_KINDS: frozenset[str] = frozenset({"field", "row"})
 
 BASIS_VALUES: frozenset[str] = frozenset({
     "said",
@@ -161,6 +167,8 @@ def slot_key_for_event(event: Mapping[str, object]) -> str | None:
         return f"record:{course}:{field}"
     if kind == "pause":
         return "control:pause"
+    if kind == "field":
+        return f"field:{event.get('record')}:{event.get('field')}"
     return None
 
 
@@ -204,6 +212,12 @@ def validate_diary_event(event: Mapping[str, object]) -> None:
     elif kind == "pause":
         if not isinstance(event.get("paused"), bool):
             raise LearnerStateError("pause event requires boolean paused")
+    elif kind in PLAN_KINDS:
+        for name in ("record", "field"):
+            if not isinstance(event.get(name), str) or not str(event[name]).strip():
+                raise LearnerStateError(f"{kind} event requires {name}")
+        if "value" not in event or (kind == "row" and not isinstance(event["value"], Mapping)):
+            raise LearnerStateError(f"{kind} event requires a value")
 
 
 def validate_diary_batch(batch: Mapping[str, object], *, require_seq: bool = False) -> None:

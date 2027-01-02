@@ -95,10 +95,11 @@ planner below, its apply path is retired by
 `learning_os.store.contracts.migration_lifecycle` because the current stored-record
 contract is newer than the last generation it understands.
 
-| Migration | Status at data-contract v14 | Current relationship |
+| Migration | Status | Current relationship |
 |---|---|---|
 | `curriculum_v2.py` | retired after v0 | Historical module-first migration and fixture evidence. |
 | `route_identity_v13.py` | apply retired after v13; compatibility planner retained | The public compatibility command still imports its deterministic planner and fails closed on current apply. |
+| `private_progress_v76.py` | active through v76 | One-time operator move of personal progress, exams, terms, coordination sections, next actions, resume pointer and result rows from plan files into his private diary (ADR-038); dry-run count by default, applies only with the approved digest. |
 
 When the current contract needs a data rewrite, add a new migration with a new
 identifier and supported-through declaration.  Do not revive or broaden a

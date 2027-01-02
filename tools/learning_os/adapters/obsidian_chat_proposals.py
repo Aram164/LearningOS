@@ -113,13 +113,14 @@ from learning_os.store import observations
 from learning_os.store.chat_questions import first_page_mention
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
-from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
+from learning_os.store.loader import LoaderError, parse_frontmatter
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.research_store import (
     ResearchStore,
     ResearchStoreError,
     read_research_delegation,
 )
+from learning_os.store.personal import load_joined
 from learning_os.store.private_journal import canonical_json_bytes
 from learning_os.store.strict_json import loads_strict
 
@@ -402,7 +403,7 @@ def _validate_research_capture_proposal(
         preflight = prepare_capture_items(
             root,
             {"items": raw_items},
-            repo=load_repo(root),
+            repo=load_joined(root),
             channel="operator",
             allowed_workspace_filter=ws_filter,
         )
@@ -487,7 +488,7 @@ def _validate_academic_proposal(
 ) -> ValidatedProposal:
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
-    repo = load_repo(root)
+    repo = load_joined(root)
     if capability in {"module.attempt.record", "module.status.update", "module.sitting.update"}:
         module_id = str(payload["module_id"])
         explicit = named_ids(raw_input)
@@ -583,7 +584,7 @@ def _validate_unit_plan_revise_proposal(
 ) -> ValidatedProposal:
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
-    repo = load_repo(root)
+    repo = load_joined(root)
     unit_id = str(payload["unit_id"])
     if repo.units.get(unit_id) is None:
         raise ChatRefusal(f"Unknown unit: {unit_id}.")
@@ -682,7 +683,7 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
             or (hint.stage is not None and hint.stage not in stage_ids)
         ):
             raise ChatRefusal("The proposal does not match your marker.")
-        repo = load_repo(root)
+        repo = load_joined(root)
         unit = repo.units.get(unit_id)
         current = repo.study_maps.get(unit.data.get("current_study_map") or "") if unit else None
         if unit is None or current is None or current.unit_id != unit_id or current.module_id != unit.module_id:
@@ -707,7 +708,7 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
                  or (hint.stage is not None and hint.stage != stage_id)):
         raise ChatRefusal("The proposal does not match your marker.")
 
-    repo = load_repo(root)
+    repo = load_joined(root)
     unit = repo.units.get(unit_id)
     current = repo.study_maps.get(unit.data.get("current_study_map") or "") if unit else None
     if (unit is None or current is None or current.unit_id != unit_id
@@ -884,14 +885,7 @@ def _render_note_create_preview(
     lines.append(f"Note body ({len(body_lines)} lines):")
     lines.extend(body_lines)
 
-    writes = record.get("writes")
-    warnings = record.get("warnings_delta")
-    paths = [str(path) for path in writes] if isinstance(writes, list) else []
-    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
-    lines.append(
-        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
-        f"new warnings: {warning_count or 'none'} · uncommitted (not pushed to GitHub)"
-    )
+    lines.append(f"{_preview_core_line(record)} · uncommitted (not pushed to GitHub)")
     return "\n".join(lines)
 
 
@@ -1022,7 +1016,7 @@ def _render_academic_preview(
 ) -> str:
     """Render before → after record facts and derived Core consequences without writes."""
     capability = proposal.capability
-    before_repo = load_repo(root)
+    before_repo = load_joined(root)
     lines: list[str] = []
 
     if capability in {"module.attempt.record", "module.status.update", "module.sitting.update"}:
@@ -1148,14 +1142,7 @@ def _render_academic_preview(
             "  Program credit totals:  unaffected (workspace CONTEXT.md only)",
         ])
 
-    writes = record.get("writes")
-    warnings = record.get("warnings_delta")
-    paths = [str(path) for path in writes] if isinstance(writes, list) else []
-    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
-    lines.append(
-        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
-        f"new warnings: {warning_count or 'none'}"
-    )
+    lines.append(_preview_core_line(record))
     return "\n".join(lines)
 
 
@@ -1181,7 +1168,11 @@ def _preview_core_line(record: Mapping[str, object]) -> str:
     warnings = record.get("warnings_delta")
     paths = [str(path) for path in writes] if isinstance(writes, list) else []
     warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
-    if not paths:
+    private = record.get("private")
+    if isinstance(private, list) and private:
+        count = len(private)
+        writes_text = f"keeps {count} private {'entry' if count == 1 else 'entries'}, no library file"
+    elif not paths:
         writes_text = "writes 0 files"
     elif len(paths) == 1:
         writes_text = f"writes 1 file: {paths[0]}"
@@ -1291,7 +1282,7 @@ def _render_study_preview(
     result_payload: Mapping[str, object],
     record: Mapping[str, object],
 ) -> str:
-    repo = load_repo(root)
+    repo = load_joined(root)
     capability = proposal.capability
     if capability == "study.save":
         notes_raw = result_payload.get("notes")
@@ -1376,7 +1367,7 @@ def _render_unit_plan_preview(
     proposal: Proposal,
     record: Mapping[str, object],
 ) -> str:
-    repo = load_repo(root)
+    repo = load_joined(root)
     unit_id = str(proposal.payload.get("unit_id") or "")
     unit = repo.units.get(unit_id)
     unit_title = str(unit.data.get("title") or unit_id) if unit is not None else unit_id
@@ -1435,7 +1426,7 @@ def render_preview(
     if capability in _ACADEMIC_RECORD_CAPABILITIES:
         return _render_academic_preview(root, proposal, validated, result_writes, record)
     assert validated.unit_id is not None
-    repo = load_repo(root)
+    repo = load_joined(root)
     unit = repo.units[validated.unit_id]
     study_map = repo.study_maps[unit.data["current_study_map"]]
     unit_title = f"Unit: {unit.data.get('title', unit.id)} ({unit.id})"
@@ -1483,12 +1474,7 @@ def render_preview(
             lines = [f"Append to unit note {label}", *old.splitlines()[-3:]]
             lines.extend("+ " + line for line in new[len(old):].splitlines())
     body = "\n".join(lines).splitlines()
-    writes = record.get("writes")
-    warnings = record.get("warnings_delta")
-    paths = [str(path) for path in writes] if isinstance(writes, list) else []
-    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
-    body.append(f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
-                f"new warnings: {warning_count or 'none'}")
+    body.append(_preview_core_line(record))
     return "\n".join(body)
 
 
@@ -1571,7 +1557,7 @@ def _check_and_seal_research_capture(
     preflight = prepare_capture_items(
         root,
         {"items": final_items},
-        repo=load_repo(root),
+        repo=load_joined(root),
         channel="operator",
         allowed_workspace_filter=ws_filter,
     )
@@ -1612,7 +1598,7 @@ def _pin_note_create_material_hashes(
     claims_obj = note_spec.get("claims")
     if not isinstance(claims_obj, list) or not claims_obj:
         return
-    repo = load_repo(root)
+    repo = load_joined(root)
     resolved_claims = resolve_claim_drafts(root, repo, None, claims_obj)
     pinned_claims: list[object] = []
     for c_idx, raw_claim in enumerate(claims_obj):
@@ -2224,7 +2210,7 @@ def _study_failure_line(
         return render_line(lang, "not-taken-back", reason=reason)
     match = re.search(r"exists already as ([a-z0-9][a-z0-9-]*)", reason)
     if match is not None:
-        repo = load_repo(root)
+        repo = load_joined(root)
         note = repo.notes.get(match.group(1))
         if note is not None:
             title = str(note.meta.get("title") or note.id)
@@ -2286,7 +2272,7 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
     domain = domain_raw if isinstance(domain_raw, Mapping) else None
     if receipt is None and domain is None:
         return []
-    repo = load_repo(root)
+    repo = load_joined(root)
     meta_raw = receipt.get("metadata") if receipt is not None else {}
     meta = cast("Mapping[str, object]", meta_raw) if isinstance(meta_raw, Mapping) else {}
     run_raw = meta.get("run")
@@ -2386,7 +2372,7 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
 
 
 def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
-    repo = load_repo(root)
+    repo = load_joined(root)
     if proposal.capability == "study.save":
         titles: list[str] = []
         for item in _study_items(proposal.payload):
@@ -2846,7 +2832,6 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     private_result = result.get("result")
     if (
         code == 0
-        and proposal.capability in _STUDY_CAPABILITIES
         and result.get("ok") is True
         and result.get("request_id") == proposal.request_id
         and result.get("idempotency_key") == proposal.key
@@ -2854,12 +2839,13 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         and result.get("transaction_id") is None
         and result.get("receipt_path") is None
         and isinstance(private_result, dict)
-        and private_result.get("ok") is True
+        and private_result.get("ok", True) is True
         and private_result.get("private_only") is True
     ):
         proposal.receipt = {
             "private_only": True,
             "domain_result": private_result,
+            "replayed": result.get("replayed") is True or private_result.get("replayed") is True,
         }
         proposal.error = None
         proposal.save(state_dir, "committed")
@@ -2919,8 +2905,8 @@ def receipt_label(proposal: Proposal) -> str:
     receipt = proposal.receipt or {}
     if "transaction_id" in receipt:
         return f"receipt {receipt['transaction_id']}"
-    if receipt.get("private_only") and proposal.capability in _STUDY_CAPABILITIES:
-        return "private study folder"
+    if receipt.get("private_only"):
+        return "private study folder" if proposal.capability in _STUDY_CAPABILITIES else "private notes"
     if proposal.capability == "research.capture":
         results = receipt.get("results")
         if isinstance(results, list) and results:

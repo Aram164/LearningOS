@@ -352,14 +352,15 @@ def test_unit_map_import_seven_scenarios_on_disk(repo_root: Path, live_writes_ru
     # 3. Draft change after check/preview refuses with zero mutation.
     assert _new_receipts(repos["stalePreview"], base_ids) == []
 
-    # 4. Concurrent stage-progress preserves newer status and keeps original stages.
+    # 4. A note written meanwhile survives and keeps the original stages.
     new_conc = _new_receipts(repos["concurrent"], base_ids)
-    assert len(new_conc) == 1 and new_conc[0]["capability"] == "stage.progress.update"
+    assert len(new_conc) == 1 and new_conc[0]["capability"] == "unit.note.append"
     smap_conc = yaml.safe_load(
         (repos["concurrent"] / "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml")
         .read_text(encoding="utf-8")
     )
-    assert smap_conc["stages"][0]["status"] == "complete"
+    notes = repos["concurrent"] / "curriculum/modules/module-demo/units/unit-demo-l01/notes.md"
+    assert "A line he wrote meanwhile." in notes.read_text(encoding="utf-8")
     assert [st["id"] for st in smap_conc["stages"]] == ["stage-demo", "stage-demo-pending", "stage-retired"]
 
     # 5. Rapid double-click + exact envelope replay creates exactly 1 new receipt and 1 new idempotency entry.

@@ -174,6 +174,8 @@ def test_frozen_reading_memory_still_validates(version, repo_root, tmp_path):
         records += 1
     for path in sorted(store.rglob("*.jsonl")):
         rel = path.relative_to(store).as_posix()
+        if rel.startswith("diary/"):
+            continue
         if rel.startswith("research/"):
             schema = LIFECYCLE_SCHEMA if rel.startswith("research/lifecycle/") else RUNTIME_SCHEMA
         else:
@@ -198,6 +200,13 @@ def test_frozen_reading_memory_still_validates(version, repo_root, tmp_path):
         study = StudyStore(root)
         assert study.marks()
         assert study.exercises()
+    if (store / "diary").is_dir():
+        from learning_os.store.diary import DiaryStore
+        from learning_os.store.personal import load_joined
+
+        batches = DiaryStore(root).read_batches()
+        assert batches
+        assert load_joined(root).modules
 
 
 def test_frozen_ui_and_keeper_receipts_accept_historical_and_current_evidence(repo_root):

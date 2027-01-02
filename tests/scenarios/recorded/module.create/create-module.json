@@ -1,6 +1,6 @@
 {
   "canonical_changed": {
-    "curriculum/modules/module-scenario-create-1/module.yaml": "5425c7f528db15fb4a7e362002a60e8443c9f5e22d1959c48acd2e418e056a4a",
+    "curriculum/modules/module-scenario-create-1/module.yaml": "344abdb5866ebbf0fdec991684aa96ee99142eabcbf9aba34fcbed95be6badc9",
     "curriculum/modules/module-scenario-create-1/source-map.yaml": "f1bfd0684c6922d6e78dcdd599299dba69411a806bc1c2cff9c528ec9f2e00d7"
   },
   "exit": 0,
@@ -54,7 +54,7 @@
       },
       "id": "TX1",
       "metadata": {
-        "data_roots_sha256": "sha256:52c3533b8f2a4b535c8866eaed6c49c2fa2999d1741aa19a4e50dfe39d3e4507",
+        "data_roots_sha256": "sha256:8636d561298d7ccb1b747a4c61c8547de84450e2b60a63a1ca0cc2e8f359ea2e",
         "fingerprint_definition": 2
       },
       "request": {
@@ -76,7 +76,7 @@
         {
           "created": true,
           "path": "curriculum/modules/module-scenario-create-1/module.yaml",
-          "sha256_after": "5425c7f528db15fb4a7e362002a60e8443c9f5e22d1959c48acd2e418e056a4a",
+          "sha256_after": "344abdb5866ebbf0fdec991684aa96ee99142eabcbf9aba34fcbed95be6badc9",
           "sha256_before": null
         },
         {
@@ -112,7 +112,7 @@
         "curriculum/modules/module-scenario-create-1/module.yaml": {
           "channel": "operator",
           "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "5425c7f528db15fb4a7e362002a60e8443c9f5e22d1959c48acd2e418e056a4a",
+          "sha256": "344abdb5866ebbf0fdec991684aa96ee99142eabcbf9aba34fcbed95be6badc9",
           "state": "file"
         },
         "curriculum/modules/module-scenario-create-1/source-map.yaml": {
@@ -149,7 +149,7 @@
     "before": null
   },
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.create\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"module_id\":\"module-scenario-create-1\",\"files_written\":2,\"module_listing\":{\"listed\":true,\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"kind\":\"academic\",\"status\":\"enrolled\",\"semester\":\"wise-2026\",\"program_id\":\"program-bachelors\",\"current_semester\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\"},\"semester_matches_current\":false,\"note\":\"the module's semester ('wise-2026') differs from the current semester ('semester-sose-2026'); the module list is not gated by the semester, so the module is still listed\"},\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"module-scenario-create-1\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.create\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"module_id\":\"module-scenario-create-1\",\"files_written\":2,\"module_listing\":{\"listed\":true,\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"kind\":\"academic\",\"status\":\"enrolled\",\"semester\":\"wise-2026\",\"program_id\":\"program-bachelors\",\"current_semester\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\"},\"semester_matches_current\":false,\"note\":\"the module's semester ('wise-2026') differs from the current semester ('semester-sose-2026'); the module list is not gated by the semester, so the module is still listed\"},\"kept_privately\":[\"semester\",\"status\"],\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"module-scenario-create-1\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
   "stdout_json": {
     "capability": "module.create",
     "error": null,
@@ -163,6 +163,10 @@
         "module-scenario-create-1": 1
       },
       "files_written": 2,
+      "kept_privately": [
+        "semester",
+        "status"
+      ],
       "mode": "apply",
       "module_id": "module-scenario-create-1",
       "module_listing": {

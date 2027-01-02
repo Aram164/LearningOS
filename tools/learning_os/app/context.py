@@ -16,6 +16,7 @@ from learning_os.store.contracts.gateway import (
 )
 from learning_os.store.fingerprint import canonical_fingerprint
 from learning_os.store.loader import load_repo
+from learning_os.store.personal import joined
 
 #: The typed refusal a failed handler step recorded for the gateway.
 #:
@@ -53,9 +54,33 @@ class OpContext:
     channel: str                       # "cli" | "ui" | "operator" | "codex" | "system-task"
     invocation: str                    # "query" | "command" | "check" | "replay" | "porcelain"
     gateway: GatewayRequestContext | None
+    effects: str | None = None
 
     def repo(self) -> Repo:
-        """The loaded repository, loaded once and cached on the context."""
+        """What this operation works on: the library as he sees it, but never where it is rewritten.
+
+        A command that writes the plan or its overview sees the files alone, so his part cannot
+        get back into them (ADR-038). Where it must not lose his work it asks ``joined()``.
+        """
+        if self.effects in (None, "private-memory-write"):
+            return self.joined()
+        if self.effects in ("read", "derived-write"):
+            return self.joined(whole=False)
+        return self.plan()
+
+    def joined(self, *, whole: bool = True) -> Repo:
+        """The library with his part laid over it, read once per request.
+
+        A reader gets what its session may see of him; what changes him needs the ``whole``.
+        """
+        try:
+            return self._joined
+        except AttributeError:
+            self._joined = joined(self.plan(), whole=whole)
+            return self._joined
+
+    def plan(self) -> Repo:
+        """The loaded repository as its files say it, loaded once and cached on the context."""
         from learning_os.app.read_session import current_session
 
         session = current_session(self.root)

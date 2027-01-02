@@ -199,6 +199,9 @@ _RECORDED_CANONICAL_EXCEPTIONS: dict[str, tuple[str, frozenset[str], str]] = {
     "tools/library_reconciliation.py": (
         "tooling",
         frozenset({
+            "archive/workspaces/**/outputs/dispositions.yaml",
+            "archive/workspaces/**/outputs/reconciliation-report.md",
+            "archive/workspaces/**/outputs/applied-check.json",
             "work/active/*/outputs/dispositions.yaml",
             "work/active/*/outputs/reconciliation-report.md",
             "work/active/*/outputs/applied-check.json",
@@ -427,12 +430,14 @@ _ADMISSION_NAME_SITES = {
         "tools/learning_os/app/handlers/learner_observations.py",  # observation gesture
         "tools/learning_os/store/diagnostics/resolver.py",         # verifies recorded rows
         "tools/learning_os/store/evidence.py",                     # verifies recorded rows
+        "tools/migrations/private_progress_v76.py",                # one operator tool, one approved digest, one receipt
         "tools/seal_envelope.py",                                  # the sealing CLI's check
     }),
     "gateway_request_context": frozenset({
         "tools/learning_os/store/contracts/gateway.py",            # defines it
         "tools/learning_os/app/handlers/learner_observations.py",
         "tools/learning_os/app/pipeline.py",
+        "tools/migrations/private_progress_v76.py",                # one operator tool, one approved digest, one receipt
         "tools/seal_envelope.py",
     }),
 }

@@ -27,6 +27,7 @@ from learning_os.app.lock import has_armed_inflight
 from learning_os.store import chat_questions
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.diagnostics.resolver import matching_receipt as _resolver_matching_receipt
+from learning_os.store.diary import DiaryError, DiaryStore
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.fs import sync_directory
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
@@ -785,10 +786,22 @@ def find_committed_receipt(
     return _resolver_matching_receipt(receipts, request_id, key)
 
 
+def _kept_privately(root: Path, key: str) -> dict[str, object] | None:
+    """The answer of a save about him that ended in his diary under this key, if there is one."""
+    try:
+        for entry in DiaryStore(root).read_batches():
+            if entry["op_id"] == key:
+                reply = entry.get("reply")
+                return dict(reply) if isinstance(reply, dict) else {}
+    except DiaryError:
+        pass  # a diary that cannot be read proves nothing; the next submission says what is wrong
+    return None
+
+
 def core_settlement_state(
     root: Path, request_id: str, key: str,
 ) -> tuple[str, dict[str, object] | None]:
-    """Consult authoritative Core receipts and crash journals before retry validation.
+    """Consult authoritative Core receipts, his diary and crash journals before retry validation.
 
     Returns ``("committed", receipt_summary)`` when the transaction already committed,
     ``("uncertain", None)`` when armed in-flight journals or malformed receipts prevent
@@ -807,6 +820,9 @@ def core_settlement_state(
                     "replayed": True,
                 }
         return "uncertain", None
+    kept = _kept_privately(root, key)
+    if kept is not None:
+        return "committed", {"private_only": True, "domain_result": kept, "replayed": True}
     if malformed or has_armed_inflight(root):
         return "uncertain", None
     return "not-committed", None

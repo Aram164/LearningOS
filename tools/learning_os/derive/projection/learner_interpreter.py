@@ -6,6 +6,7 @@ from learning_os.derive.learning_runtime import (
     requirement_fingerprint,
     timestamp_sort_key,
 )
+from learning_os.derive.projection.common import NOT_ABOUT_HIM
 from learning_os.domain.snapshot import Repo
 
 NEGATIVE_RESULTS = frozenset({"incorrect", "partial"})
@@ -241,7 +242,7 @@ def build_learner_interpretations_json(repo: Repo, generated_at: str) -> str:
 
 def build_learner_interpretations_md(repo: Repo) -> str:
     interpretations = collect_and_interpret(repo)
-    lines = ["# Learner Interpretations (Runtime Projection)\n", "> **WARNING:** This file is GENERATED. Do not edit directly.\n"]
+    lines = ["# Learner Interpretations (Runtime Projection)\n", "> **WARNING:** This file is GENERATED. Do not edit directly.\n", f"{NOT_ABOUT_HIM}\n"]
     if not interpretations:
         lines.append("No interpretations available.")
 

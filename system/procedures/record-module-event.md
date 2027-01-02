@@ -66,28 +66,26 @@ seal_envelope: guards auto: module-demo=0
 ## Submit the attempt
 
 ```scrut {interpolated: true}
-$ los capability module.attempt.record --payload-file "$TMPDIR/module-attempt-sat.json"
+$ los capability module.attempt.record --payload-file "$TMPDIR/module-attempt-sat.json" > "$TMPDIR/module-attempt-sat.reply.json" && cat "$TMPDIR/module-attempt-sat.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-module-attempt-sat","idempotency_key":"module-attempt-sat","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"module_id":"module-demo","attempt":{"termin":2,"date":"2026-10-09","result":"sat"},"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"module-demo":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-module-attempt-sat","idempotency_key":"module-attempt-sat","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"module_id":"module-demo","attempt":{"termin":2,"date":"2026-10-09","result":"sat"},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the attempt and the plan file stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability module.attempt.record
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/module-attempt-sat.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability module.attempt.record
 ```
 
-## The owning module carries the attempt
-
 ```scrut
-$ $H/los-assert-file curriculum/modules/module-demo/module.yaml --sha256 280b1e75761a6f4808d916dbd8973bc94038b4d851a40e7ff56c8895efa6af6b
+$ $H/los-assert-file curriculum/modules/module-demo/module.yaml --sha256 4ae2ad31254f0d470993f4566c83a4f4056b20fc19c4317bd57c52b0ea809e19
 ```
 
-## The receipt owns the attempt
+## Reads show the sat attempt
 
 ```scrut
-$ $LOS_REPO/.venv/bin/python -c 'import glob,os,yaml; ds=sorted(glob.glob("operations/transactions/transaction-*.yaml")); xs=[os.path.basename(x) for x in ds]; assert xs==["transaction-20200102-000000-001.yaml", "transaction-20261001-090000-001.yaml"], xs; d=yaml.safe_load(open(ds[-1])); assert d["capability"]=="module.attempt.record", d["capability"]; w={x["path"]: x for x in d.get("writes") or []}; e=w["curriculum/modules/module-demo/module.yaml"]; assert e["sha256_after"]=="280b1e75761a6f4808d916dbd8973bc94038b4d851a40e7ff56c8895efa6af6b", e; assert e["created"] is False, e; print("owns", d["id"])'
-owns transaction-20261001-090000-001
+$ los inspect module-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([(a["termin"], a["result"]) for a in json.load(sys.stdin)["attempts"]])'
+[(1, 'withdrawn'), (2, 'sat')]
 ```
 
 ## Seal the sitting deadline with derived guards
@@ -95,34 +93,32 @@ owns transaction-20261001-090000-001
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability module.sitting.update --payload '{"module_id": "module-demo", "termin": 2, "withdrawal_deadline": "2026-09-30"}' --key module-sitting-deadline --request-id request-module-sitting-deadline --guards auto --out "$TMPDIR/module-sitting-deadline.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: guards auto: module-demo=1
+seal_envelope: guards auto: module-demo=0
 ```
 
 ## Submit the sitting deadline
 
 ```scrut {interpolated: true}
-$ los capability module.sitting.update --payload-file "$TMPDIR/module-sitting-deadline.json"
+$ los capability module.sitting.update --payload-file "$TMPDIR/module-sitting-deadline.json" > "$TMPDIR/module-sitting-deadline.reply.json" && cat "$TMPDIR/module-sitting-deadline.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-module-sitting-deadline","idempotency_key":"module-sitting-deadline","capability":"module.sitting.update","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"module_id":"module-demo","termin":2,"withdrawal_deadline":"2026-09-30","transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","artifact_revisions":{"module-demo":2},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-module-sitting-deadline","idempotency_key":"module-sitting-deadline","capability":"module.sitting.update","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"module_id":"module-demo","termin":2,"withdrawal_deadline":"2026-09-30","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the deadline and the plan file stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability module.sitting.update
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/module-sitting-deadline.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability module.sitting.update
 ```
 
-## The owning module carries the deadline
-
 ```scrut
-$ $H/los-assert-file curriculum/modules/module-demo/module.yaml --sha256 184e3220ef394972361bbb38b0935f9d8d8ac0f6e3ee111cdaf41f1e7fe5cbc4
+$ $H/los-assert-file curriculum/modules/module-demo/module.yaml --sha256 4ae2ad31254f0d470993f4566c83a4f4056b20fc19c4317bd57c52b0ea809e19
 ```
 
-## The receipt owns the deadline
+## Reads show the sitting deadline
 
 ```scrut
-$ $LOS_REPO/.venv/bin/python -c 'import glob,os,yaml; ds=sorted(glob.glob("operations/transactions/transaction-*.yaml")); xs=[os.path.basename(x) for x in ds]; assert xs==["transaction-20200102-000000-001.yaml", "transaction-20261001-090000-001.yaml", "transaction-20261001-090000-002.yaml"], xs; d=yaml.safe_load(open(ds[-1])); assert d["capability"]=="module.sitting.update", d["capability"]; w={x["path"]: x for x in d.get("writes") or []}; e=w["curriculum/modules/module-demo/module.yaml"]; assert e["sha256_after"]=="184e3220ef394972361bbb38b0935f9d8d8ac0f6e3ee111cdaf41f1e7fe5cbc4", e; assert e["created"] is False, e; print("owns", d["id"])'
-owns transaction-20261001-090000-002
+$ los inspect module-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([(s["termin"], s.get("withdrawal_deadline")) for s in json.load(sys.stdin)["examination"]["sittings"]])'
+[(3, None), (2, '2026-09-30')]
 ```
 
 ## The status stays enrolled while the grade is pending
@@ -147,9 +143,15 @@ $ $H/los-assert-file generated/module-view.md --exists
 $ $H/los-assert-file generated/coordination-view.md --exists
 ```
 
-## The rebuilt module view carries the sat attempt
+## Generated views stay plan-alone while reads carry the sat attempt
 
 ```scrut
 $ grep -c "sat" generated/module-view.md
-1
+0
+[1]
+```
+
+```scrut
+$ los module-list | $LOS_REPO/.venv/bin/python -c 'import json,sys; print([(a["termin"], a["result"]) for m in json.load(sys.stdin) for a in m["attempts"]])'
+[(1, 'withdrawn'), (2, 'sat')]
 ```

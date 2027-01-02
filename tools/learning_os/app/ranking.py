@@ -24,7 +24,7 @@ from learning_os.derive.semantics.scan import (
     observe_goal_ledger,
 )
 from learning_os.store import observations
-from learning_os.store.loader import load_repo
+from learning_os.store.personal import joined, load_joined
 
 
 def _route_modules(repo) -> dict[str, str]:
@@ -134,7 +134,7 @@ def ranked_scan(root, *, days: int = 30,
     root = Path(root)
     ledger = goal_ledger if goal_ledger is not None else observe_goal_ledger(root)
     session = current_session(root)
-    repo = session.repository() if session is not None else load_repo(root)
+    repo = joined(session.repository()) if session is not None else load_joined(root)
     goals = intelligence_scan(root, days=days, feed=feed, goal_ledger=ledger, repo=repo)
     clusters = cluster_goals(goals)
     deadlines = _academic_deadlines(repo)

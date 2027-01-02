@@ -40,6 +40,7 @@ from learning_os.domain.failures import (
 )
 from learning_os.store.contracts.gateway import GatewayRequestContext
 from learning_os.store.diagnostics import conventions
+from learning_os.store.diary import DiaryError, DiaryStore
 from learning_os.store.evidence import verify_committed_evidence
 from learning_os.store.fingerprint import FINGERPRINT_DEFINITION_VERSION, data_roots_fingerprint
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
@@ -70,6 +71,10 @@ CODE_TO_STAGE = {
 }
 
 
+#: Receipts, the idempotency ledger, unreadable files, and the keys the private diary holds.
+type AuthorityFiles = tuple[list[dict], dict, list[str], frozenset[str]]
+
+
 @dataclass
 class AuthorityEvidence:
     """Everything that can prove (not merely suggest) an outcome."""
@@ -80,6 +85,7 @@ class AuthorityEvidence:
     receipts: list[dict] = field(default_factory=list)
     ledger: dict = field(default_factory=dict)
     verified_receipt: dict | None = None
+    kept_private: bool = False
     verification_error: str | None = None
     response_code: str | None = None
     response_codes: list = field(default_factory=list)
@@ -235,8 +241,8 @@ def fingerprint_definition_transition_receipt(
     return newest
 
 
-def load_authority_files(root: Path) -> tuple[list[dict], dict, list[str]]:
-    """Read every receipt plus the idempotency ledger, once.
+def load_authority_files(root: Path) -> AuthorityFiles:
+    """Read every receipt, the idempotency ledger and the private diary's keys, once.
 
     Pure reads, no inference. A file that is missing, unreadable,
     unparseable (including any ``yaml.YAMLError``, which is not a
@@ -278,7 +284,13 @@ def load_authority_files(root: Path) -> tuple[list[dict], dict, list[str]]:
             ledger = entries
         else:
             unreadable.append(ledger_path.relative_to(root).as_posix())
-    return receipts, ledger, unreadable
+    diary = DiaryStore(root)
+    try:
+        kept = frozenset(str(batch["op_id"]) for batch in diary.read_batches())
+    except DiaryError:
+        unreadable.append("reading-memory/diary/log.jsonl")
+        kept = frozenset()
+    return receipts, ledger, unreadable, kept
 
 
 def collect_authority(root: Path, *, request_id: str, idempotency_key: str,
@@ -287,8 +299,7 @@ def collect_authority(root: Path, *, request_id: str, idempotency_key: str,
                       observed_snapshot: str | None = None,
                       manifest_snapshot: str | None = None,
                       response_codes: list | None = None,
-                      authority_files: tuple[list[dict], dict, list[str]]
-                      | None = None,
+                      authority_files: AuthorityFiles | None = None,
                       drift_cache: dict | None = None) -> AuthorityEvidence:
     """Read receipts and the idempotency ledger; pure reads, no inference.
 
@@ -297,9 +308,8 @@ def collect_authority(root: Path, *, request_id: str, idempotency_key: str,
     never re-parsed. Without it, the files are loaded fresh here.
     """
     if authority_files is None:
-        receipts, ledger, unreadable = load_authority_files(root)
-    else:
-        receipts, ledger, unreadable = authority_files
+        authority_files = load_authority_files(root)
+    receipts, ledger, unreadable, kept = authority_files
     # Strict verification through the same checklist the Gateway replay
     # uses: the trace supplies this operation's identity, the ledger row
     # supplies the trusted channel/intent, and the approval subject is
@@ -368,6 +378,7 @@ def collect_authority(root: Path, *, request_id: str, idempotency_key: str,
         receipts=receipts,
         ledger=ledger,
         verified_receipt=verified_receipt,
+        kept_private=idempotency_key in kept,
         verification_error=verification_error,
         response_code=error.get("code"),
         response_codes=codes,
@@ -525,6 +536,8 @@ def resolve(records: list[dict], authority: AuthorityEvidence) -> CausalDiagnosi
         suspect = _matching_receipt(authority)
         if suspect is not None:
             evidence.append(f"receipt:{suspect['_path']}")
+    if authority.kept_private:
+        evidence.append(f"diary:{authority.idempotency_key}")
     ledger_entry = authority.ledger.get(authority.idempotency_key)
     if ledger_entry is not None:
         evidence.append(f"ledger:{authority.idempotency_key}")
@@ -544,6 +557,9 @@ def resolve(records: list[dict], authority: AuthorityEvidence) -> CausalDiagnosi
         canonical = "COMMITTED"
         reasons.append("a committed receipt verified against its ledger entry, "
                        "the live revision floor, and the capability catalog")
+    elif authority.kept_private:
+        canonical = "COMMITTED"
+        reasons.append("the private diary holds this request; no public file belongs to it")
     elif _conflict_proves_no_commit(records, authority):
         canonical = "NOT_COMMITTED"
         reasons.append("every counted attempt ended in IDEMPOTENCY_CONFLICT: "
@@ -635,7 +651,7 @@ def resolve(records: list[dict], authority: AuthorityEvidence) -> CausalDiagnosi
     elif stage == "core.projection" \
             or conventions.EVENT_PROJECTION_STARTED in names:
         projection = "failed"
-    elif execution == "refused":
+    elif execution == "refused" or authority.kept_private:
         projection = "skipped"
     else:
         projection = "unknown"
@@ -644,6 +660,8 @@ def resolve(records: list[dict], authority: AuthorityEvidence) -> CausalDiagnosi
     if canonical == "NOT_COMMITTED":
         recovery = "none"
         reasons.append("definitive refusal: nothing to reconcile")
+    elif authority.kept_private:
+        recovery = "none"
     elif canonical == "COMMITTED":
         if authority.observed_snapshot is not None \
                 and authority.response_snapshot_after is not None \

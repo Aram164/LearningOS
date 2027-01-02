@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 from dataclasses import dataclass, replace
@@ -14,7 +15,7 @@ from learning_os.app._plan_gate import plan_apply_gate as _plan_apply_gate
 from learning_os.app.check import check_proposal
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
-from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
+from learning_os.app.proposal import FreshStart, ResponsePayload, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.learning_runtime import bind_runtime_reviews as _bind_runtime_reviews
 from learning_os.derive.validation.plan_rigor import bind_angle_reviews as _bind_angle_reviews
@@ -38,6 +39,7 @@ from learning_os.store.contracts import (
     require_current_template,
 )
 from learning_os.store.contracts.json_schema import validate_contract
+from learning_os.store.personal import seen_by_him
 from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
 
@@ -443,6 +445,9 @@ def _prepare_unit_map_import(
     current_map_id = unit.data.get("current_study_map")
     current_map = repo.study_maps.get(current_map_id) if current_map_id else None
     current_data = copy.deepcopy(current_map.data) if current_map is not None else None
+    # What may be lost is judged on the plan as he sees it; what is written stays the plan alone.
+    [seen] = seen_by_him(root, repo)
+    seen_data = seen.study_maps[current_map.id].data if current_map is not None else None
     reorder_reason = req.get("intentional_reorder")
     reset_reason = req.get("intentional_state_reset")
     retire_ids = list(req.get("retire_stage") or [])
@@ -507,13 +512,11 @@ def _prepare_unit_map_import(
             _validate_study_map_contract(
                 root, repo, unit, data, ctx.operation,
             )
-        merged_data, replacement_diff, replacement_problems, required_decisions = _plan_map_replacement(
-            root, current_data, data,
-            reorder_reason=reorder_reason,
-            reset_reason=reset_reason,
-            retire_stage_ids=retire_ids,
-            retire_reason=retire_reason,
-        )
+        decided = functools.partial(
+            _plan_map_replacement, root, incoming=data, reorder_reason=reorder_reason,
+            reset_reason=reset_reason, retire_stage_ids=retire_ids, retire_reason=retire_reason)
+        merged_data = decided(current_data)[0]
+        _, replacement_diff, replacement_problems, required_decisions = decided(seen_data)
         diff.update(replacement_diff)
         if not allow_preflight_problems and replacement_problems:
             return _PreparedUnitMapImport(
@@ -536,7 +539,8 @@ def _prepare_unit_map_import(
     # silently walk an active unit backwards to that state.
     if current_data is None or (reset_reason or "").strip():
         unit_data["status"] = "ready"
-    diff["unit_status"] = unit_data["status"]
+    fresh_start = current_data is None or bool((reset_reason or "").strip())
+    diff["unit_status"] = unit_data["status"] if fresh_start else seen.units[unit.id].data["status"]
     if structural:
         diff["structural_reason"] = edit["reason"]
     diff.setdefault("stages_after", _stage_id_list(data))
@@ -595,6 +599,7 @@ def _prepare_unit_map_import(
         writes=writes,
         artifact_ids=[req["unit_id"], str(data.get("id") or f"study-map:{req['unit_id']}")],
         validate_extra=validate_extra,
+        completion=FreshStart(unit.id) if current_data is not None and fresh_start else None,
     )
     return _PreparedUnitMapImport(
         data=data,

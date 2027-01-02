@@ -16,7 +16,7 @@ Preflight reviewed plan packages and bind proposed learning changes to their evi
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `derived-store`, `domain`, `learner-derivations`, `loading`, `masters-planning`, `materials`, `operation-pipeline`, `semantics`, `transactions`, `validation`.
+Depends on: `contracts`, `derived-store`, `domain`, `learner-derivations`, `loading`, `masters-planning`, `materials`, `operation-pipeline`, `private-memory`, `semantics`, `transactions`, `validation`.
 
 Used by: `operation-handlers`, `operation-pipeline`.
 <!-- system-map:end -->

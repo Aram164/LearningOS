@@ -1,0 +1,30 @@
+{
+  "anchor_ids": [
+    "anchor-5511fcbc579181c98505a1a0"
+  ],
+  "caller_metadata": {
+    "agent_label": "v72-fixture"
+  },
+  "concept_ids": [
+    "concept-expected-value"
+  ],
+  "conditions": {
+    "dataset": "fixture-dataset"
+  },
+  "created_at": "2026-12-11T06:00:00Z",
+  "limitations": "Synthetic v72 format fixture record.",
+  "observation_id": "obs-efac8b742e8094c9a5336aa7",
+  "record_sha256": "d8b9bba27b4fc5a0f5fab77e9489239079c74c7d84c2e52e6ea8a5e7a36f0b76",
+  "runtime_provenance": {
+    "broker_profile": null,
+    "channel": "operator",
+    "delegation_sha256": "050d6df325f7c17f0fbc7b1c4e00f1aba2366f1cb94c293dd5a897df1368a30a",
+    "ingress": "cli",
+    "recorded_at": "2026-12-11T06:00:00Z",
+    "session_id": "operator-cli"
+  },
+  "schema_version": 1,
+  "statement": "Baseline observation captured in v72 frozen research fixture.",
+  "supersedes": null,
+  "workspace_id": "workspace-thesis-mle-medical"
+}

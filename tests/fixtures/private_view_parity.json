@@ -1,0 +1,633 @@
+{
+  "expected": {
+    "_generated": {
+      "generated_at": "2027-01-02T12:00:00Z",
+      "snapshot_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "academic_deadlines": [
+      {
+        "date": "2027-02-01",
+        "kind": "exam",
+        "module_id": "module-demo"
+      }
+    ],
+    "atlas_boards": [
+      {
+        "id": "board-all",
+        "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "template_path": "generated/atlas/all.canvas"
+      },
+      {
+        "canvas": "{\"nodes\":[],\"edges\":[]}\n",
+        "id": "board-term-2",
+        "sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "template_path": "generated/atlas/term-2.canvas"
+      }
+    ],
+    "contract_version": 26,
+    "counts": {
+      "modules": 1,
+      "source_feedback_records": 1,
+      "stages_complete": 1,
+      "units_needing_map": 0
+    },
+    "modules": [
+      {
+        "attempts": [
+          {
+            "date": "2027-02-01",
+            "result": "registered",
+            "termin": 1
+          }
+        ],
+        "grade": null,
+        "id": "module-demo",
+        "is_retired": false,
+        "is_settled": false,
+        "semester": "semester-2",
+        "status": "enrolled",
+        "title": "Demo Module",
+        "type": "module"
+      }
+    ],
+    "programs": [
+      {
+        "id": "program-bachelors",
+        "semesters": [
+          {
+            "id": "semester-1",
+            "order": 1,
+            "title": "Term 1"
+          },
+          {
+            "id": "semester-2",
+            "order": 2,
+            "title": "Term 2"
+          }
+        ],
+        "title": "Bachelors",
+        "type": "program"
+      }
+    ],
+    "progress": {
+      "modules": {
+        "module-demo": {
+          "complete": 1,
+          "total": 2
+        }
+      }
+    },
+    "records": [
+      {
+        "attempts": [
+          {
+            "date": "2027-02-01",
+            "result": "registered",
+            "termin": 1
+          }
+        ],
+        "grade": null,
+        "id": "module-demo",
+        "is_retired": false,
+        "is_settled": false,
+        "semester": "semester-2",
+        "status": "enrolled",
+        "title": "Demo Module",
+        "type": "module"
+      },
+      {
+        "id": "unit-demo-l01",
+        "module_id": "module-demo",
+        "needs_study_map": false,
+        "status": "active",
+        "title": "Lecture 1",
+        "type": "unit"
+      },
+      {
+        "current_stage": "stage-b",
+        "detours": [
+          {
+            "id": "detour-1",
+            "status": "open",
+            "title": "Quick recap"
+          }
+        ],
+        "id": "study-map-demo-l01",
+        "is_study_candidate": true,
+        "module_id": "module-demo",
+        "stages": [
+          {
+            "completed": "2027-01-02",
+            "id": "stage-a",
+            "is_open": false,
+            "source_feedback": [
+              {
+                "rating": "helpful",
+                "source_id": "source-islp"
+              }
+            ],
+            "status": "complete",
+            "title": "Step A"
+          },
+          {
+            "completed": null,
+            "id": "stage-b",
+            "is_open": true,
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step B"
+          }
+        ],
+        "status": "active",
+        "type": "study-map",
+        "unit_id": "unit-demo-l01"
+      },
+      {
+        "id": "program-bachelors",
+        "semesters": [
+          {
+            "id": "semester-1",
+            "order": 1,
+            "title": "Term 1"
+          },
+          {
+            "id": "semester-2",
+            "order": 2,
+            "title": "Term 2"
+          }
+        ],
+        "title": "Bachelors",
+        "type": "program"
+      },
+      {
+        "id": "workspace-demo",
+        "next_action": "Review Step B derivations.",
+        "title": "Workspace",
+        "type": "workspace"
+      },
+      {
+        "id": "coordination",
+        "sections": {
+          "Priorities": "Focus on Demo Module",
+          "Standing rules": "Keep standing rules"
+        },
+        "title": "Coordination",
+        "type": "coordination"
+      }
+    ],
+    "resume_pointer": {
+      "module_id": "module-demo",
+      "stage_id": "stage-b",
+      "unit_id": "unit-demo-l01"
+    },
+    "review_items": [
+      {
+        "category": "inbox",
+        "id": "inbox-1"
+      }
+    ],
+    "semesters": [
+      {
+        "id": "semester-1",
+        "order": 1,
+        "program_id": "program-bachelors",
+        "title": "Term 1"
+      },
+      {
+        "id": "semester-2",
+        "order": 2,
+        "program_id": "program-bachelors",
+        "title": "Term 2"
+      }
+    ],
+    "sources": [
+      {
+        "id": "source-islp",
+        "title": "ISLP"
+      }
+    ],
+    "stages": [
+      {
+        "completed": "2027-01-02",
+        "id": "stage-a",
+        "is_open": false,
+        "source_feedback": [
+          {
+            "rating": "helpful",
+            "source_id": "source-islp"
+          }
+        ],
+        "status": "complete",
+        "study_map_id": "study-map-demo-l01",
+        "title": "Step A"
+      },
+      {
+        "completed": null,
+        "id": "stage-b",
+        "is_open": true,
+        "source_feedback": [],
+        "status": "pending",
+        "study_map_id": "study-map-demo-l01",
+        "title": "Step B"
+      }
+    ],
+    "study_maps": [
+      {
+        "current_stage": "stage-b",
+        "detours": [
+          {
+            "id": "detour-1",
+            "status": "open",
+            "title": "Quick recap"
+          }
+        ],
+        "id": "study-map-demo-l01",
+        "is_study_candidate": true,
+        "module_id": "module-demo",
+        "stages": [
+          {
+            "completed": "2027-01-02",
+            "id": "stage-a",
+            "is_open": false,
+            "source_feedback": [
+              {
+                "rating": "helpful",
+                "source_id": "source-islp"
+              }
+            ],
+            "status": "complete",
+            "title": "Step A"
+          },
+          {
+            "completed": null,
+            "id": "stage-b",
+            "is_open": true,
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step B"
+          }
+        ],
+        "status": "active",
+        "type": "study-map",
+        "unit_id": "unit-demo-l01"
+      }
+    ],
+    "units": [
+      {
+        "id": "unit-demo-l01",
+        "module_id": "module-demo",
+        "needs_study_map": false,
+        "status": "active",
+        "title": "Lecture 1",
+        "type": "unit"
+      }
+    ]
+  },
+  "overview": {
+    "_generated": {
+      "generated_at": "2027-01-02T12:00:00Z",
+      "snapshot_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "academic_deadlines": [],
+    "atlas_boards": [
+      {
+        "id": "board-all",
+        "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "template_path": "generated/atlas/all.canvas"
+      }
+    ],
+    "contract_version": 26,
+    "counts": {
+      "modules": 1,
+      "source_feedback_records": 0,
+      "stages_complete": 0,
+      "units_needing_map": 0
+    },
+    "modules": [
+      {
+        "attempts": [],
+        "grade": null,
+        "id": "module-demo",
+        "is_retired": false,
+        "is_settled": false,
+        "semester": null,
+        "status": "planned",
+        "title": "Demo Module",
+        "type": "module"
+      }
+    ],
+    "programs": [
+      {
+        "id": "program-bachelors",
+        "semesters": [
+          {
+            "id": "semester-1",
+            "order": 1,
+            "title": "Term 1"
+          }
+        ],
+        "title": "Bachelors",
+        "type": "program"
+      }
+    ],
+    "progress": {
+      "modules": {
+        "module-demo": {
+          "complete": 0,
+          "total": 2
+        }
+      }
+    },
+    "records": [
+      {
+        "attempts": [],
+        "grade": null,
+        "id": "module-demo",
+        "is_retired": false,
+        "is_settled": false,
+        "semester": null,
+        "status": "planned",
+        "title": "Demo Module",
+        "type": "module"
+      },
+      {
+        "id": "unit-demo-l01",
+        "legacy_plan_flag": "drop-me",
+        "module_id": "module-demo",
+        "needs_study_map": false,
+        "status": "planned",
+        "title": "Lecture 1",
+        "type": "unit"
+      },
+      {
+        "current_stage": "stage-a",
+        "detours": [],
+        "id": "study-map-demo-l01",
+        "is_study_candidate": false,
+        "module_id": "module-demo",
+        "stages": [
+          {
+            "completed": null,
+            "id": "stage-a",
+            "is_open": true,
+            "plan_only_marker": "remove",
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step A"
+          },
+          {
+            "completed": null,
+            "id": "stage-b",
+            "is_open": true,
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step B"
+          }
+        ],
+        "status": "planned",
+        "type": "study-map",
+        "unit_id": "unit-demo-l01"
+      },
+      {
+        "id": "program-bachelors",
+        "semesters": [
+          {
+            "id": "semester-1",
+            "order": 1,
+            "title": "Term 1"
+          }
+        ],
+        "title": "Bachelors",
+        "type": "program"
+      },
+      {
+        "id": "workspace-demo",
+        "next_action": "Plan default next action.",
+        "title": "Workspace",
+        "type": "workspace"
+      },
+      {
+        "id": "coordination",
+        "sections": {
+          "Priorities": "Plan priorities",
+          "Standing rules": "Keep standing rules"
+        },
+        "title": "Coordination",
+        "type": "coordination"
+      }
+    ],
+    "resume_pointer": {},
+    "review_items": [
+      {
+        "category": "inbox",
+        "id": "inbox-1"
+      }
+    ],
+    "semesters": [
+      {
+        "id": "semester-1",
+        "order": 1,
+        "program_id": "program-bachelors",
+        "title": "Term 1"
+      }
+    ],
+    "sources": [
+      {
+        "id": "source-islp",
+        "title": "ISLP"
+      }
+    ],
+    "stages": [
+      {
+        "completed": null,
+        "id": "stage-a",
+        "is_open": true,
+        "plan_only_marker": "remove",
+        "source_feedback": [],
+        "status": "pending",
+        "study_map_id": "study-map-demo-l01",
+        "title": "Step A"
+      },
+      {
+        "completed": null,
+        "id": "stage-b",
+        "is_open": true,
+        "source_feedback": [],
+        "status": "pending",
+        "study_map_id": "study-map-demo-l01",
+        "title": "Step B"
+      }
+    ],
+    "study_maps": [
+      {
+        "current_stage": "stage-a",
+        "detours": [],
+        "id": "study-map-demo-l01",
+        "is_study_candidate": false,
+        "module_id": "module-demo",
+        "stages": [
+          {
+            "completed": null,
+            "id": "stage-a",
+            "is_open": true,
+            "plan_only_marker": "remove",
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step A"
+          },
+          {
+            "completed": null,
+            "id": "stage-b",
+            "is_open": true,
+            "source_feedback": [],
+            "status": "pending",
+            "title": "Step B"
+          }
+        ],
+        "status": "planned",
+        "type": "study-map",
+        "unit_id": "unit-demo-l01"
+      }
+    ],
+    "units": [
+      {
+        "id": "unit-demo-l01",
+        "legacy_plan_flag": "drop-me",
+        "module_id": "module-demo",
+        "needs_study_map": false,
+        "status": "planned",
+        "title": "Lecture 1",
+        "type": "unit"
+      }
+    ]
+  },
+  "view": {
+    "gone": {
+      "study-map-demo-l01/stage-a": [
+        "plan_only_marker"
+      ],
+      "unit-demo-l01": [
+        "legacy_plan_flag"
+      ]
+    },
+    "rows": {
+      "coordination": {
+        "sections": {
+          "Priorities": "Focus on Demo Module",
+          "Standing rules": "Keep standing rules"
+        }
+      },
+      "module-demo": {
+        "attempts": [
+          {
+            "date": "2027-02-01",
+            "result": "registered",
+            "termin": 1
+          }
+        ],
+        "grade": null,
+        "semester": "semester-2",
+        "status": "enrolled"
+      },
+      "program-bachelors": {
+        "semesters": [
+          {
+            "id": "semester-1",
+            "order": 1,
+            "title": "Term 1"
+          },
+          {
+            "id": "semester-2",
+            "order": 2,
+            "title": "Term 2"
+          }
+        ]
+      },
+      "study-map-demo-l01": {
+        "current_stage": "stage-b",
+        "detours": [
+          {
+            "id": "detour-1",
+            "status": "open",
+            "title": "Quick recap"
+          }
+        ],
+        "is_study_candidate": true,
+        "status": "active"
+      },
+      "study-map-demo-l01/stage-a": {
+        "completed": "2027-01-02",
+        "is_open": false,
+        "source_feedback": [
+          {
+            "rating": "helpful",
+            "source_id": "source-islp"
+          }
+        ],
+        "status": "complete"
+      },
+      "unit-demo-l01": {
+        "needs_study_map": false,
+        "status": "active"
+      },
+      "workspace-demo": {
+        "next_action": "Review Step B derivations."
+      }
+    },
+    "sections": {
+      "academic_deadlines": [
+        {
+          "date": "2027-02-01",
+          "kind": "exam",
+          "module_id": "module-demo"
+        }
+      ],
+      "atlas_boards": [
+        {
+          "id": "board-all",
+          "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "template_path": "generated/atlas/all.canvas"
+        },
+        {
+          "canvas": "{\"nodes\":[],\"edges\":[]}\n",
+          "id": "board-term-2",
+          "sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "template_path": "generated/atlas/term-2.canvas"
+        }
+      ],
+      "counts": {
+        "modules": 1,
+        "source_feedback_records": 1,
+        "stages_complete": 1,
+        "units_needing_map": 0
+      },
+      "progress": {
+        "modules": {
+          "module-demo": {
+            "complete": 1,
+            "total": 2
+          }
+        }
+      },
+      "resume_pointer": {
+        "module_id": "module-demo",
+        "stage_id": "stage-b",
+        "unit_id": "unit-demo-l01"
+      },
+      "semesters": [
+        {
+          "id": "semester-1",
+          "order": 1,
+          "program_id": "program-bachelors",
+          "title": "Term 1"
+        },
+        {
+          "id": "semester-2",
+          "order": 2,
+          "program_id": "program-bachelors",
+          "title": "Term 2"
+        }
+      ]
+    }
+  }
+}

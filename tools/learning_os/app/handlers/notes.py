@@ -37,7 +37,7 @@ from learning_os.app.note_claim_admission import (
     resolve_claim_drafts,
     resolve_claim_refs,
 )
-from learning_os.app.projection import fresh_manifest as _fresh_manifest
+from learning_os.app.projection import manifest_as_he_sees as _manifest
 from learning_os.app.proposal import Presentation, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.app.study_replies import note_text, record_search_text, text_reply_payload
@@ -1093,7 +1093,7 @@ def _metadata_matches(root: Path, req, snapshot: str) -> tuple[list[dict], list[
     here: discovery must not silently omit drops. The caller's snapshot is
     shared with the manifest read so one search hashes once, not twice.
     """
-    manifest = _fresh_manifest(root, snapshot_id=snapshot)
+    manifest = _manifest(root, snapshot_id=snapshot)
     words = [w for w in req["query"].lower().split() if w]
     rows = list(manifest["records"])
     if not req["type"] or req["type"] == "garden-note":

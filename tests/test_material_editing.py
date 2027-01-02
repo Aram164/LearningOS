@@ -12,6 +12,7 @@ from gateway_helpers import (
     approved_v2_call,
     approved_v2_cli,
     approved_v2_envelope,
+    as_he_sees,
     file_sha256,
     run_v2_capability,
 )
@@ -245,7 +246,7 @@ def test_compact_map_import_and_feedback_preserve_storage(mini_repo, tmp_path):
         idempotency_key="feedback-compact",
     )
     assert feedback.returncode == 0, feedback.stdout + feedback.stderr
-    saved = load_repo(mini_repo).study_maps[smid]
+    saved = as_he_sees(mini_repo).study_maps[smid]
     assert saved.data["stages"][0]["source_feedback"][0]["feedback"] == "helpful"
     assert "material_ref" in saved.authored_data["stages"][0]["resources"][0]
     assert saved.data["stages"][0]["resources"] == sm.data["stages"][0]["resources"]

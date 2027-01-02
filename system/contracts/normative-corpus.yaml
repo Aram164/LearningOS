@@ -416,6 +416,16 @@ documents:
     summary: >-
       Developer architecture documentation for masters-planning.
 
+  - path: system/developer/components/personal-progress.md
+    audience: developer
+    applies_to: []
+    class: reference
+    status: current
+    authority: binding
+    owner: system-map
+    summary: >-
+      Developer architecture documentation for what he did, kept apart from the plan.
+
   - path: system/developer/components/private-memory.md
     audience: developer
     applies_to: []
@@ -1653,6 +1663,19 @@ documents:
     amends:
       - system/adr/ADR-018-operations-boundary-and-enforced-architecture-2026-10-03.md
       - system/adr/ADR-031-study-agent-saving-and-taking-back-2026-12-24.md
+  - path: system/adr/ADR-038-progress-apart-from-the-plan-2027-01-02.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      What he did lives in his private diary, apart from the public plan. One reader
+      lays both together; nothing public or generated holds his part.
+    amends:
+      - system/adr/ADR-021-private-reading-memory-2026-11-12.md
+      - system/adr/ADR-036-private-learner-memory-2027-01-02.md
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

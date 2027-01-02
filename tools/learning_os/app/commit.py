@@ -19,6 +19,7 @@ from learning_os.app.build_ahead import BuildAhead, Overview
 from learning_os.app.context import OpContext
 from learning_os.app.outcomes import record_gateway_refusal as _record_gateway_refusal
 from learning_os.app.outcomes import refusal_from_failure as _refusal_from_failure
+from learning_os.app.personal import keep_beside
 from learning_os.app.projection import prepare_repo
 from learning_os.app.projection import publish as _publish
 from learning_os.app.proposal import (
@@ -228,9 +229,11 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         issues = validate(validated_repo, online=False)
         validation_summary.clear()
         validation_summary.update(_validation_summary(root, issues))
-        if proposal.validate_extra is not None:
-            return proposal.validate_extra(validated_repo, issues)
-        return [issue for issue in issues if issue.severity == "E"]
+        problems = ([issue for issue in issues if issue.severity == "E"] if proposal.validate_extra is None
+                    else proposal.validate_extra(validated_repo, issues))
+        if proposal.about_him and not problems:
+            keep_beside(root, proposal.about_him, "about-him")
+        return problems
 
     def publish_validated_state(snapshot_after_id: str | None = None) -> StagedPublication:
         nonlocal validated_repo, observed_before, canonical_before

@@ -20,11 +20,14 @@ from learning_os.adapters.obsidian_chat_core import (
     Scope,
     private_directory,
     utc_now,
+    write_private,
 )
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
+from learning_os.store.diary import DiaryError
 from learning_os.store.materials.research_store import read_research_delegation
 from learning_os.store.materials.research_view import ResearchView, materialize_view
+from learning_os.store.personal import TURN_PART, part_for_turn
 
 WORKSPACE_PATH_RE = re.compile(r"^work/active/(workspace-[a-z0-9-]+)(?:/|$)")
 WORKSPACE_MSG_RE = re.compile(r"\b(workspace-[a-z0-9]+(?:-[a-z0-9]+)*)\b")
@@ -249,15 +252,23 @@ def scope_conflict_reason(scope: Scope) -> str | None:
     return None
 
 
+#: A question about exams, grades or terms: only then does a turn see those records (M2-R07).
+ABOUT_EXAMS = re.compile(
+    r"\b(?:exams?|examinations?|klausur\w*|prüfung\w*|grades?|gpa|notenschnitt|bestanden|semesters?"
+    r"|(?:this|next|last|current|which)\s+term|enrol\w*|registration|an(?:ge)?meld\w*|ab(?:ge)?meld\w*"
+    r"|sittings?|termin\w*|deadlines?|frist(?:en)?|ects|credits|credit\s+points)\b", re.IGNORECASE)
+
+
 def prepare_turn_research_view(
     root: Path,
     state_dir: Path,
     chat_key: str,
     *,
     scope: Scope,
+    message: str = "",
     now: dt.datetime | None = None,
 ) -> tuple[Path, int, ResearchView]:
-    """Allocate a locked turn leaf under ``state_dir`` and materialize its scoped view."""
+    """Allocate a locked turn leaf under ``state_dir``: the scoped research view and his part."""
     leaf, owner_fd = create_research_view_leaf(state_dir, chat_key)
     try:
         view = materialize_view(
@@ -268,6 +279,9 @@ def prepare_turn_research_view(
             scope_conflict=scope_conflict_reason(scope),
             now=now,
         )
+        with contextlib.suppress(DiaryError):  # unreadable: the model's reads say so themselves
+            write_private(leaf / TURN_PART, part_for_turn(
+                root, scope.module_id, exams=ABOUT_EXAMS.search(message) is not None))
     except BaseException:
         cleanup_research_view_leaf(leaf, owner_fd)
         raise

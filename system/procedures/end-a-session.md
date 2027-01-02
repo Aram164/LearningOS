@@ -34,7 +34,9 @@ is the default path, WORKFLOWS §25c — then submit it:
 ```
 
 Read the exact capability definition before sealing the stage write below.
-The later submission checks its receipt and the changed canonical study map.
+Stage progress is kept in his private diary (ADR-038), so it leaves plan files
+and the canonical snapshot untouched; a public session note then shows a
+canonical write, stale-snapshot refusal, and `los session-end` commit.
 
 ```scrut
 $ los capabilities stage.progress.update --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(next(iter(d["commands"])), ",".join(d["payload_schema"]["properties"]["status"]["enum"]))'
@@ -49,16 +51,18 @@ $ eval "$(los bootstrap --brief | $H/los-bind SNAP '$.snapshot_id')"
 
 ## Seal the note envelope against that snapshot
 
-```scrut
-$ $H/los-seal --capability unit.note.append --payload '{"unit_id": "unit-demo-l01", "title": "Stale attempt", "text": "Sealed before the stage write."}' --key end-a-session-stale-001 --request-id request-end-a-session-stale-001 --snapshot "$SNAP" --out "$TMPDIR/unit-note.json"
+```scrut {output_stream: stderr}
+$ $H/los-seal --capability unit.note.append --payload '{"unit_id": "unit-demo-l01", "title": "Stale attempt", "text": "Sealed before the session note."}' --key end-a-session-stale-001 --request-id request-end-a-session-stale-001 --snapshot "$SNAP" --guards auto --out "$TMPDIR/unit-note.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+seal_envelope: guards auto: unit-demo-l01=3
 ```
 
 ## Step 1: seal the stage-progress envelope
 
-1. save pending stage work;
+1. save pending stage work (private diary, no plan file or Git change) and any
+   public session note;
 2. run `los session-end` without a commit message; it validates, regenerates,
-   and shows session-owned files separately from unrelated changes;
+   and shows session-owned public files separately from unrelated changes;
 3. review that exact list;
 4. optionally rerun with `--commit-message` to commit exactly the files
    recorded in this session's ledger, and every `*.canvas` file is
@@ -81,21 +85,45 @@ $ $H/los-assert-file "$TMPDIR/stage-progress.json" --sha256 "$LOS_FIXTURE_FILE_2
 ## Step 1: submit the stage-progress envelope
 
 ```scrut {interpolated: true}
-$ los capability stage.progress.update --payload-file "$TMPDIR/stage-progress.json"
+$ los capability stage.progress.update --payload-file "$TMPDIR/stage-progress.json" > "$TMPDIR/stage-progress.reply.json" && cat "$TMPDIR/stage-progress.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-end-a-session-stage-001","idempotency_key":"end-a-session-stage-001","capability":"stage.progress.update","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","status":"complete","map_status":"active","current_stage":"stage-demo-pending","observe_requirement":"req-demo-l01-demo","observe_next":"los observe req-demo-l01-demo --activity <what-you-did> --result <correct|incorrect|partial|abandoned> --condition unfamiliar-example","observe_conditions":["unfamiliar-example"],"observe_note":"keep only the conditions that actually held; an omitted one is read as unknown, never as met","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"study-map-demo-l01":1,"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-end-a-session-stage-001","idempotency_key":"end-a-session-stage-001","capability":"stage.progress.update","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","status":"complete","map_status":"active","current_stage":"stage-demo-pending","observe_requirement":"req-demo-l01-demo","observe_next":"los observe req-demo-l01-demo --activity <what-you-did> --result <correct|incorrect|partial|abandoned> --condition unfamiliar-example","observe_conditions":["unfamiliar-example"],"observe_note":"keep only the conditions that actually held; an omitted one is read as unknown, never as met","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the progress and the plan file stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability stage.progress.update
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/stage-progress.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability stage.progress.update
 ```
 
-## The canonical study map changed
+```scrut
+$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml --sha256 506b0fdd350e11960069e09ffd099e7ac616076a8b3425557614e9167bbfe141
+```
+
+## Step 1b: seal and submit a public session note
+
+```scrut {output_stream: stderr}
+$ $H/los-seal --capability unit.note.append --payload '{"unit_id": "unit-demo-l01", "title": "Session note", "text": "Recorded during the demo session."}' --key end-a-session-note-001 --request-id request-end-a-session-note-001 --guards auto --out "$TMPDIR/session-note.json"
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+seal_envelope: guards auto: unit-demo-l01=3
+```
+
+```scrut {interpolated: true}
+$ los capability unit.note.append --payload-file "$TMPDIR/session-note.json"
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+{"schema_version":2,"request_id":"request-end-a-session-note-001","idempotency_key":"end-a-session-note-001","capability":"unit.note.append","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","working_note":"curriculum/modules/module-demo/units/unit-demo-l01/notes.md","recorded_at":"2026-10-01T09:00:00+02:00","stage_ids":[],"attachments":[],"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+```
+
+## The newest receipt names the public session write
 
 ```scrut
-$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml --sha256 b0309b06ab7979bc0b18042ea5e92af36f0269ba45ccf0e92f03d477c625281e
+$ $H/los-assert-receipt --last --capability unit.note.append
+```
+
+## The unit working note changed
+
+```scrut
+$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/notes.md --exists
 ```
 
 ## Step 2: the note sealed earlier now refuses as stale
@@ -124,7 +152,7 @@ study mode (`study_launch.py` closes the reading-memory session on exit).
 
 ```scrut
 $ los session-end
-{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","curriculum/resume.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M curriculum/resume.yaml"," M operations/transactions/revisions.yaml","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
+{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/notes.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
 ```
 
 ## Step 3 rerun: the review shows the same list
@@ -134,14 +162,14 @@ same list.
 
 ```scrut
 $ los session-end
-{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","curriculum/resume.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M curriculum/resume.yaml"," M operations/transactions/revisions.yaml","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
+{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/notes.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
 ```
 
 ## Step 4: commit the session
 
 ```scrut
 $ los session-end --commit-message "end-a-session transcript commit"
-{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","curriculum/resume.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M curriculum/resume.yaml"," M operations/transactions/revisions.yaml","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":true,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":true}
+{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/notes.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":true,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":true}
 ```
 
 ## Step 5: the commit exists

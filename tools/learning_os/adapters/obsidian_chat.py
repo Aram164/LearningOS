@@ -209,10 +209,11 @@ from learning_os.domain.topic_names import language
 from learning_os.store.chat_questions import first_page_mention
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
-from learning_os.store.loader import LoaderError, load_repo
+from learning_os.store.loader import LoaderError
 from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV, ResearchView
 from learning_os.store.materials.semantic_index import open_semantic_index
 from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
+from learning_os.store.personal import load_joined
 from learning_os.store.strict_json import loads_strict
 
 # Backends this controller can launch; selecting one requires VERIFIED_PROVIDERS
@@ -452,7 +453,7 @@ def _resolve_study_scope(
     if not named and not ov_unit and inherited is None:
         return Scope("note", source="path") if active_file_path else Scope()
     try:
-        repo = load_repo(root)
+        repo = load_joined(root)
     except (OSError, ValueError):
         notice = ("The current study map could not be read.",)
         if named or (inherited is None and ov_unit is None):
@@ -841,7 +842,7 @@ def look_up(
     inherited = _UNIT_PATH.match(note_path or "")
     note_unit = inherited.group(2) if inherited is not None else None
 
-    repo = load_repo(root)
+    repo = load_joined(root)
     surroundings = build_surroundings(repo)
     open_unit = (
         ov["unit"]
@@ -898,7 +899,7 @@ def look_up(
         )
 
         with operator_lock(root, shared=True):
-            current = load_repo(root)
+            current = load_joined(root)
             card_rows: list[str] = []
             with suppress(GenerationError), closing(open_index(root)) as reader:
                 observed = memory_documents(
@@ -2375,6 +2376,7 @@ def handle_chat(
             prune_turn_logs(state_dir)
             leaf, owner_fd, research_view = prepare_turn_research_view(
                 root, state_dir, request.key, scope=scope,
+                message=request.user_message,
             )
             turn_scratch: Path | None = None
             mre_dir: tempfile.TemporaryDirectory[str] | None = None

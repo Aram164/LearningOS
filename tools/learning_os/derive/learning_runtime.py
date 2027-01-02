@@ -22,6 +22,7 @@ from jsonschema import Draft202012Validator
 from learning_os.domain.snapshot import Repo
 from learning_os.store.contracts.json_schema import core_format_checker
 from learning_os.store.layout import PathBoundaryError
+from learning_os.store.personal import ledger_text
 
 _MIN_UTC = datetime.min.replace(tzinfo=UTC)
 _TIMESTAMP_VALIDATED_RECORDS = frozenset({
@@ -314,10 +315,7 @@ def read_observations(repo: Repo, requirements: list[dict]) -> list[dict]:
     try:
         for workspace in sorted(repo.workspaces.values(), key=lambda item: item.id):
             path = runtime_path(repo.root, workspace.path.parent / "observations.jsonl")
-            try:
-                content = path.read_text(encoding="utf-8")
-            except FileNotFoundError:
-                continue
+            content = ledger_text(repo, path)
             relative = path.relative_to(repo.root).as_posix()
             for line_number, line in enumerate(content.splitlines(), 1):
                 if not line.strip():
@@ -377,10 +375,7 @@ def read_stage_results(repo: Repo) -> list[dict]:
     try:
         for workspace in sorted(repo.workspaces.values(), key=lambda item: item.id):
             path = runtime_path(repo.root, workspace.path.parent / "stage-results.jsonl")
-            try:
-                content = path.read_text(encoding="utf-8")
-            except FileNotFoundError:
-                continue
+            content = ledger_text(repo, path)
             relative = path.relative_to(repo.root).as_posix()
             for line_number, line in enumerate(content.splitlines(), 1):
                 if not line.strip():

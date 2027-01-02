@@ -70,7 +70,7 @@ from learning_os.derive.semantics.predicates import (
 from learning_os.derive.semantics.session_counts import feed_scan_kwargs
 from learning_os.domain.snapshot import Repo
 from learning_os.store import observations
-from learning_os.store.loader import load_repo
+from learning_os.store.personal import load_joined
 
 #: Revision ledger: the current-revisions source for staleness.
 REVISIONS_RELATIVE = "operations/transactions/revisions.yaml"
@@ -258,7 +258,7 @@ def collect_observations(root: Path | str, *,
     never a recency window, so the scan needs no Git history at all.
     """
     root = Path(root)
-    repo = repo if repo is not None else load_repo(root)
+    repo = repo if repo is not None else load_joined(root)
     ledger = goal_ledger if goal_ledger is not None else observe_goal_ledger(root)
     audits = dict(ledger.audits)
     status_map = observe_claims(root, repo=repo, audits=audits)

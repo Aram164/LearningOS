@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import approved_v2_call
+from gateway_helpers import approved_v2_call, as_he_sees
 from repo_builders import add_curriculum, run_los
 
 from learning_os.derive.abilities import (
@@ -84,7 +84,7 @@ def _append(root: Path, row: dict) -> None:
 
 
 def _state(root: Path, aid: str) -> dict:
-    return ability_context(load_repo(root), focus=aid)["ability"]
+    return ability_context(as_he_sees(root), focus=aid)["ability"]
 
 
 def test_no_stage_completion_or_shared_tag_grants_ability(ability_root: Path):
@@ -421,7 +421,7 @@ def test_governed_append_requires_exact_claim_and_preserves_ledger(ability_root:
                                payload=payload, artifact_ids=["workspace-demo"],
                                idempotency_key="ability-test-1")
     assert written.returncode == 0, written.stderr
-    rows = read_ability_observations(load_repo(ability_root))
+    rows = read_ability_observations(as_he_sees(ability_root))
     assert len(rows) == 1
     assert rows[0]["confirmation_ref"] == payload["confirmation_ref"]
     assert _state(ability_root, "ability-sad-ols")["state"] == "supported"

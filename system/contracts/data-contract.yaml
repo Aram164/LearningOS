@@ -19,12 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-# The first release after v74 includes both the study changes below and the
-# additive material-reading-card-v2 schema (optional enhanced fields and pinned
-# inline claims). Existing v1 records remain valid. After saving v2 cards,
-# rollback requires a reader for both versions. No migration runs on release.
-contract_version: 75
-schema_fingerprint: sha256:f16305e14cbd26347a90e8be699542020c8b605a0c2ca3a57a27d459db736950
+contract_version: 76
+schema_fingerprint: sha256:bd552f3c1dbe8413ece15231b5d99c2cb36c14204a2e0191fe07ec4d358f484f
 record_schemas: 46
 history:
 - version: 1
@@ -547,3 +543,11 @@ history:
     status changes); additive, existing records remain valid'
   migration: null
   fixture: tests/fixtures/formats/v75/
+- version: 76
+  adopted: '2027-01-02'
+  note: 'What a record says about him is kept in his private diary (ADR-038): a module
+    no longer has to name the semester he takes it in; the other fields about him
+    stay readable in records from before the move; additive, existing records remain
+    valid'
+  migration: tools/migrations/private_progress_v76.py
+  fixture: tests/fixtures/formats/v76/

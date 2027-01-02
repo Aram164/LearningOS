@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import approved_v2_cli
+from gateway_helpers import approved_v2_cli, approved_v2_envelope, as_he_sees, kept_privately
 from repo_builders import (
     _add_material_overview,
     add_curriculum,
@@ -28,8 +28,11 @@ from repo_builders import (
     write_yaml,
 )
 
+from learning_os.app.pipeline import run_gateway
 from learning_os.derive.projection.manifest import build_manifest
 from learning_os.derive.validation import validate
+from learning_os.store.contracts.capability_catalog import command_definitions
+from learning_os.store.diagnostics import tracer as diag_tracer
 from learning_os.store.loader import load_repo
 
 POINTER = "curriculum/resume.yaml"
@@ -37,10 +40,8 @@ UNIT_DIR = "curriculum/modules/module-demo/units/unit-demo-l01"
 
 
 def _pointer(root: Path) -> dict:
-    path = root / POINTER
-    if not path.is_file():
-        return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    """Where the next start leads him; the public file is no part of it (ADR-038)."""
+    return as_he_sees(root).resume_pointer or {}
 
 
 def _progress(root: Path, status: str, key: str, *,
@@ -97,39 +98,27 @@ def test_activating_a_stage_sets_the_destination(repo: Path):
     assert pointer["updated"] != "2020-01-01"
 
 
-def test_the_pointer_commits_inside_the_same_transaction(repo: Path):
-    """Not an untracked side write: the receipt covers it, or it did not happen."""
-    proc = _progress(repo, "active", "resume-receipt")
+def test_the_pointer_commits_inside_the_same_entry(repo: Path):
+    """Not a side write: one diary entry holds it together with the step, or it did not happen."""
+    proc = _progress(repo, "paused", "resume-receipt")
     assert proc.returncode == 0, proc.stderr
-    receipt_path = json.loads(proc.stdout)["result"]["receipt_path"]
-    receipt = yaml.safe_load((repo / receipt_path).read_text(encoding="utf-8"))
-    written = json.dumps(receipt)
-    assert POINTER in written, (
-        "the resume pointer must appear in its transaction's receipt"
-    )
+    entry, = kept_privately(repo)
+    assert {event["record"] for event in entry["events"]} >= {
+        "resume:", "stage:unit-demo-l01/stage-demo"}
 
 
-def test_a_failed_pointer_write_rolls_the_whole_change_back(
+def test_a_failed_entry_leaves_neither_the_step_nor_the_destination(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ):
     """The coupling holds in both directions.
 
-    A destination that moved while the records did not would send him to a
-    stage nothing activated; records that moved while the destination did not
-    is the F05 defect itself. Failing the pointer's atomic write mid-commit
-    must therefore take the study map and the unit down with it.
+    A destination that moved while the step did not would send him to a stage nothing
+    activated; a step that moved while the destination did not is the F05 defect itself.
+    Both lie in one diary entry, so a write that fails leaves both as they were.
     """
-    from gateway_helpers import approved_v2_envelope
+    before = as_he_sees(repo)
+    from learning_os.store import diary
 
-    import learning_os.store.transactions as transaction_module
-    from learning_os.app.pipeline import run_gateway
-    from learning_os.domain.failures import TransactionFailure
-    from learning_os.store.contracts.capability_catalog import command_definitions
-    from learning_os.store.diagnostics import tracer as diag_tracer
-
-    before_map = (repo / UNIT_DIR / "study-map.yaml").read_text(encoding="utf-8")
-    before_unit = (repo / UNIT_DIR / "unit.yaml").read_text(encoding="utf-8")
-    before_pointer = (repo / POINTER).read_text(encoding="utf-8")
     envelope = approved_v2_envelope(
         repo,
         capability="stage.progress.update",
@@ -137,16 +126,12 @@ def test_a_failed_pointer_write_rolls_the_whole_change_back(
         artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
         idempotency_key="resume-rollback",
     )
-    pointer_target = (repo / POINTER).resolve()
-    real_write = transaction_module.atomic_write_bytes
 
-    def fail_pointer_write(path: Path, content: bytes) -> None:
-        if Path(path).resolve() == pointer_target:
-            raise TransactionFailure("injected resume pointer write failure")
-        real_write(path, content)
+    def fail(fd: int, data: bytes) -> None:
+        raise OSError("injected diary write failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr(transaction_module, "atomic_write_bytes", fail_pointer_write)
+        patch.setattr(diary, "_write_all", fail)
         outcome = run_gateway(
             repo,
             envelope,
@@ -157,9 +142,10 @@ def test_a_failed_pointer_write_rolls_the_whole_change_back(
         )
     assert outcome.exit_code == 2
     assert "Traceback" not in outcome.stdout + outcome.stderr
-    assert (repo / POINTER).read_text(encoding="utf-8") == before_pointer
-    assert (repo / UNIT_DIR / "study-map.yaml").read_text(encoding="utf-8") == before_map
-    assert (repo / UNIT_DIR / "unit.yaml").read_text(encoding="utf-8") == before_unit
+    after = as_he_sees(repo)
+    assert after.resume_pointer == before.resume_pointer
+    assert {name: row.data for name, row in after.study_maps.items()} == {
+        name: row.data for name, row in before.study_maps.items()}
     assert _progress(repo, "active", "resume-rollback-retry").returncode == 0
     assert _pointer(repo)["stage_id"] == "stage-demo"
 
@@ -315,7 +301,6 @@ def test_recovery_is_labeled_and_never_silent(repo: Path):
     selectable choices, recovery asks: the menu carries the labeled trail
     as clearly secondary context, and nothing claims a destination."""
     _runtime_target(repo)
-    assert _progress(repo, "active", "resume-recovery").returncode == 0
     observed = run_los(repo, "observe", "req-demo-l01-demo", "--activity",
                        "exercise", "--result", "partial",
                        "--condition", "unfamiliar-example")

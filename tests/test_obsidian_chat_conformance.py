@@ -26,6 +26,7 @@ import codex_obsidian
 import pytest
 import test_research_memory as trm
 import yaml
+from gateway_helpers import saves
 from repo_builders import add_curriculum
 
 from learning_os.adapters import (
@@ -35,7 +36,7 @@ from learning_os.adapters import (
     obsidian_chat_provider_claude,
     obsidian_chat_provider_gemini,
 )
-from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat, receipt_index
+from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
 from learning_os.adapters.obsidian_chat_core import (
     ChatContext,
     chat_lock,
@@ -834,40 +835,36 @@ def test_governance_proposals_attempted_mutation_and_recovery(
     # 2. Proposal governance: present -> plain yes refused -> decline -> re-propose -> approve -> stale reply no dup.
     cid_prop = str(uuid4())
     proposal_payload = {
-        "capability": "stage.progress.update",
-        "payload_json": json.dumps({
-            "unit_id": "unit-demo-l01",
-            "stage_id": "stage-demo",
-            "status": "complete",
-        }),
+        "capability": "unit.note.append",
+        "payload_json": json.dumps({"unit_id": "unit-demo-l01", "text": "A line of his."}),
         "rationale": f"Conformance proposal for {provider_name}.",
     }
     world.set_scenarios(
         {"session_id": UUID_2, "answer_markdown": "Draft 1", "proposal": proposal_payload},
         {"session_id": UUID_2, "answer_markdown": "Draft 2", "proposal": proposal_payload},
     )
-    receipts_before, _ = receipt_index(world.root)
-    assert handle_chat(world.root, world.request("Mark stage-demo complete", chat_id=cid_prop)) == 0
+    receipts_before = saves(world.root)
+    assert handle_chat(world.root, world.request("Add to the note of unit-demo-l01: A line of his.", chat_id=cid_prop)) == 0
     out_p1 = capsys.readouterr().out
     m1 = re.search(r"Reply `yes ([A-Z2-9]{4})` to apply", out_p1)
     assert m1, out_p1
     code1 = m1.group(1)
-    assert receipt_index(world.root)[0] == receipts_before
+    assert saves(world.root) == receipts_before
 
     # Plain "yes" without code must refuse with zero receipts.
     assert handle_chat(world.root, world.request("yes", chat_id=cid_prop, resume=True)) == 0
     assert "needs its code" in capsys.readouterr().out
-    assert receipt_index(world.root)[0] == receipts_before
+    assert saves(world.root) == receipts_before
 
     # Decline with "no"; then stale affirmative reply with old code must refuse.
     assert handle_chat(world.root, world.request("no", chat_id=cid_prop, resume=True)) == 0
     assert "Dropped the checked change." in capsys.readouterr().out
     assert handle_chat(world.root, world.request(f"yes {code1}", chat_id=cid_prop, resume=True)) == 0
     assert "no checked change" in capsys.readouterr().out.lower()
-    assert receipt_index(world.root)[0] == receipts_before
+    assert saves(world.root) == receipts_before
 
     # Second proposal -> approve -> exactly one receipt with channel="codex" and provider prefix.
-    assert handle_chat(world.root, world.request("Propose stage-demo complete again", chat_id=cid_prop, resume=True)) == 0
+    assert handle_chat(world.root, world.request("Add to the note of unit-demo-l01 again: A line of his.", chat_id=cid_prop, resume=True)) == 0
     out_p2 = capsys.readouterr().out
     m2 = re.search(r"Reply `yes ([A-Z2-9]{4})` to apply", out_p2)
     assert m2, out_p2
@@ -877,7 +874,7 @@ def test_governance_proposals_attempted_mutation_and_recovery(
     assert handle_chat(world.root, world.request(f"yes {code2}", chat_id=cid_prop, resume=True)) == 0
     assert "Applied the checked change" in capsys.readouterr().out
     assert len(world.launches()) == launches_before_approve
-    receipts_after, _ = receipt_index(world.root)
+    receipts_after = saves(world.root)
     new_receipts = receipts_after - receipts_before
     assert len(new_receipts) == 1
     tx_id = next(iter(new_receipts))
@@ -892,7 +889,7 @@ def test_governance_proposals_attempted_mutation_and_recovery(
     # Stale repeat of committed code produces zero additional receipts.
     assert handle_chat(world.root, world.request(f"yes {code2}", chat_id=cid_prop, resume=True)) == 0
     assert "already applied" in capsys.readouterr().out
-    assert receipt_index(world.root)[0] == receipts_after
+    assert saves(world.root) == receipts_after
 
     # 3. Recovery of pending log: an already-committed inbox receipt reconciles without duplicating writes.
     cid_log = str(uuid4())
@@ -902,7 +899,7 @@ def test_governance_proposals_attempted_mutation_and_recovery(
     assert handle_chat(world.root, req_log) == 0
     log_out = capsys.readouterr().out
     assert "Logged to your inbox:" in log_out
-    receipts_after_log, _ = receipt_index(world.root)
+    receipts_after_log = saves(world.root)
     log_tx = next(iter(receipts_after_log - receipts_after))
     all_receipts_log, _ = load_receipts(world.root)
     log_rec = next(item for item in all_receipts_log if item.get("id") == log_tx)
@@ -927,7 +924,7 @@ def test_governance_proposals_attempted_mutation_and_recovery(
     assert handle_chat(world.root, req_log) == 0
     rec_out = capsys.readouterr().out
     assert "Logged to your inbox:" in rec_out and log_tx in rec_out
-    assert receipt_index(world.root)[0] == receipts_after_log
+    assert saves(world.root) == receipts_after_log
 
 
 @pytest.mark.parametrize("provider_name", PROVIDERS)

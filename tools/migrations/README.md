@@ -7,8 +7,8 @@ Name a new migration `<purpose>_v<generation>.py`, where `<generation>` matches
 the `supported_through=` the migration declares to the lifecycle guard — the
 last `data-contract.yaml` generation it understands. The filename suffix is the
 readable form of that declaration, so keep the two equal
-(`route_identity_v13.py` is the readable form done right). Keep the two
-equal when you name a new migration.
+(`route_identity_v13.py` and `private_progress_v76.py` follow this rule). Keep
+the two equal when you name a new migration.
 
 A migration is a bridge from one declared stored-record generation to the next.
 It is not a permanent alternative writer for the live repository.

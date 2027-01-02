@@ -70,6 +70,7 @@ _SUBCOMMAND_ORDER = (
     "projection-observe",
     "related",
     "program-list",
+    "private-overview",
     "plan-template",
     "module-list",
     "unit-list",

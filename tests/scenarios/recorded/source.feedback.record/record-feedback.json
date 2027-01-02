@@ -1,176 +1,36 @@
 {
-  "canonical_changed": {
-    "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml": "6dce26ba9452e71696b6222e8b41369d5e54ea33fca8faeaf74d78264750d331"
-  },
+  "canonical_changed": {},
   "exit": 0,
-  "idempotency_changed": {
-    "after": {
-      "entries": {
-        "KEY2": {
-          "capability": "source.feedback.record",
-          "channel": "operator",
-          "intent_sha256": "INTENT1",
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "request_id": "KEY1",
-          "revisions": {
-            "study-map-demo-l01": 1,
-            "unit-demo-l01": 4
-          },
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "transaction_id": "TX1"
-        }
-      },
-      "schema_version": 1,
-      "type": "transaction-idempotency-ledger"
-    },
-    "before": null
-  },
+  "idempotency_changed": {},
   "outcome": "ok",
-  "receipts": [
-    {
-      "artifact_revisions": {
-        "study-map-demo-l01": {
-          "after": 1,
-          "before": 0
-        },
-        "unit-demo-l01": {
-          "after": 4,
-          "before": 3
-        }
-      },
-      "authority": {
-        "capability_contract_version": 2,
-        "enforced": true,
-        "grants": [
-          {
-            "capability": "source.feedback.record",
-            "declared_writes": [
-              "curriculum/modules/**/units/**"
-            ]
-          }
-        ]
-      },
-      "capability": "source.feedback.record",
-      "committed_at": "2026-10-01T09:00:00+02:00",
-      "expected_revisions": {
-        "study-map-demo-l01": 0,
-        "unit-demo-l01": 3
-      },
-      "id": "TX1",
-      "metadata": {
-        "data_roots_sha256": "sha256:9aa6885dc2c117ae253e3fbc3e450c1ea11ba3e2c0f26b23705320fac73c39ca",
-        "fingerprint_definition": 2
-      },
-      "request": {
-        "approval": {
-          "kind": "operator-approval",
-          "subject_sha256": "INTENT1"
-        },
-        "channel": "operator",
-        "idempotency_key": "KEY2",
-        "intent_sha256": "INTENT1",
-        "request_id": "KEY1"
-      },
-      "schema_version": 2,
-      "snapshot_after": "SNAP1",
-      "snapshot_before": "<FIXTURE_SNAPSHOT>",
-      "status": "committed",
-      "type": "transaction-receipt",
-      "writes": [
-        {
-          "created": false,
-          "path": "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml",
-          "sha256_after": "6dce26ba9452e71696b6222e8b41369d5e54ea33fca8faeaf74d78264750d331",
-          "sha256_before": "506b0fdd350e11960069e09ffd099e7ac616076a8b3425557614e9167bbfe141"
-        }
-      ]
-    }
-  ],
-  "revisions_changed": {
-    "after": {
-      "revisions": {
-        "study-map-demo-l01": 1,
-        "unit-demo-l01": 4
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    },
-    "before": {
-      "revisions": {
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    }
-  },
-  "session_ledger_changed": {
-    "after": {
-      "commit_sha": null,
-      "paths": {
-        "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "6dce26ba9452e71696b6222e8b41369d5e54ea33fca8faeaf74d78264750d331",
-          "state": "file"
-        },
-        "operations/transactions/TX1.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER1",
-          "state": "file"
-        },
-        "operations/transactions/idempotency.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER2",
-          "state": "file"
-        },
-        "operations/transactions/revisions.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER3",
-          "state": "file"
-        }
-      },
-      "review": null,
-      "schema_version": 3,
-      "session_id": "channel:operator",
-      "state": "recording",
-      "version": 1
-    },
-    "before": null
-  },
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"source.feedback.record\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"unit_id\":\"unit-demo-l01\",\"stage_id\":\"stage-demo\",\"feedback\":{\"source_id\":\"source-demo-book\",\"feedback\":\"helpful\",\"recorded\":\"2026-10-01\"},\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"study-map-demo-l01\":1,\"unit-demo-l01\":4},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"source.feedback.record\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"unit_id\":\"unit-demo-l01\",\"stage_id\":\"stage-demo\",\"feedback\":{\"source_id\":\"source-demo-book\",\"feedback\":\"helpful\",\"recorded\":\"2026-10-01\"},\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "source.feedback.record",
     "error": null,
     "idempotency_key": "KEY2",
     "ok": true,
-    "receipt_path": "operations/transactions/TX1.yaml",
+    "receipt_path": null,
     "replayed": false,
     "request_id": "KEY1",
     "result": {
-      "artifact_revisions": {
-        "study-map-demo-l01": 1,
-        "unit-demo-l01": 4
-      },
       "feedback": {
         "feedback": "helpful",
         "recorded": "2026-10-01",
         "source_id": "source-demo-book"
       },
       "ok": true,
-      "receipt_path": "operations/transactions/TX1.yaml",
+      "private_only": true,
       "replayed": false,
-      "snapshot_after": "SNAP1",
+      "snapshot_after": "<FIXTURE_SNAPSHOT>",
       "stage_id": "stage-demo",
-      "transaction_id": "TX1",
       "unit_id": "unit-demo-l01"
     },
     "schema_version": 2,
-    "snapshot_after": "SNAP1",
-    "transaction_id": "TX1"
+    "snapshot_after": "<FIXTURE_SNAPSHOT>",
+    "transaction_id": null
   }
 }

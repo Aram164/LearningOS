@@ -1,0 +1,8 @@
+id: program-bachelors
+type: program
+title: Bachelor’s
+kind: academic
+status: active
+default: true
+semester_bound: true
+semesters: []

@@ -144,6 +144,14 @@ Skills and projects use modules and units without false academic metadata.
 ## Hard boundaries
 
 1. Never edit `generated/`; change authored input, validate, and regenerate.
+   `generated/` holds the plan alone (ADR-038); personal progress, exam
+   attempts and sittings, module status, current semester, source feedback,
+   detours, evidence ledgers, workspace next actions, and personal coordination
+   sections are kept in his private diary under `../reading-memory/diary/`
+   rather than in Git-tracked plan files. Private saves keep the same
+   GatewayEnvelopeV2 approval and guards and return `transaction_id: null`,
+   `receipt_path: null`, `result.private_only: true`, and the unchanged
+   `snapshot_after`.
 2. Preserve user wording. Semantic rewriting, note identity changes, deletion,
    inferred concept relations, and pedagogical judgments require visible review.
    The one exception is the Atlas keeper (ADR-024 amendment): while Aram's

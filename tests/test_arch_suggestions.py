@@ -669,8 +669,10 @@ def _lookup_domain(ctx, operation: str, row: dict,
         return ordered, set(ordered)
     if kind == "detour":
         # detour.resolve passes the unit's current study-map detour
-        # ids (SPEC (bv) item 1).
-        repo = load_repo(ctx.root)
+        # ids, including private detours laid over the plan (ADR-038).
+        from learning_os.store.personal import load_joined
+
+        repo = load_joined(ctx.root)
         unit = repo.units[request["unit_id"]]
         study_map = repo.study_maps[unit.data["current_study_map"]]
         ordered = [row.get("id")

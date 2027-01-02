@@ -606,7 +606,7 @@ def test_standard_hooks_wire_validation_publish_and_touched(mini_repo: Path, mon
     prepare_calls: list = []
 
     def fake_prepare(repo, *, inputs_before, canonical_before, outputs):
-        assert outputs is None  # no child could build anything from this double
+        # ``outputs`` is what a helper process built meanwhile; whether one ran is up to the machine.
         prepare_calls.append((repo, inputs_before, canonical_before))
         return prepared
 

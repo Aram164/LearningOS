@@ -57,20 +57,10 @@ def _inbox_title(path: Path) -> str:
     return path.name
 
 
-def build_review_items(
-    repo: Repo,
-    units: list[dict],
-    study_maps: list[dict],
-) -> list[dict]:
-    """Return Core-owned decisions in deterministic display order."""
+def shelving_items(units: list[dict], study_maps: list[dict]) -> list[dict]:
+    """Shelving is an explicit proposed durable-state transition."""
     rows: list[dict] = []
-    unit_by_id = {
-        row.get("id"): row
-        for row in units
-        if row.get("id")
-    }
-
-    # Shelving is an explicit proposed durable-state transition.
+    unit_by_id = {row.get("id"): row for row in units if row.get("id")}
     for study_map in sorted(
         study_maps,
         key=lambda row: str(row.get("id", "")),
@@ -123,8 +113,13 @@ def build_review_items(
             }
         )
 
-    # Inbox means captured but deliberately not yet routed.
-    inbox = repo.root / "work" / "inbox"
+    return rows
+
+
+def _inbox_items(root: Path) -> list[dict]:
+    """Inbox means captured but deliberately not yet routed."""
+    rows: list[dict] = []
+    inbox = root / "work" / "inbox"
 
     if inbox.is_dir():
         for path in (
@@ -136,7 +131,7 @@ def build_review_items(
             )
         ):
             relative = path.relative_to(
-                repo.root
+                root
             ).as_posix()
 
             rows.append(
@@ -160,7 +155,12 @@ def build_review_items(
                 }
             )
 
-    # Planning is concrete only when the unit says it needs a study map.
+    return rows
+
+
+def planning_items(units: list[dict]) -> list[dict]:
+    """Planning is concrete only when the unit says it needs a study map."""
+    rows: list[dict] = []
     for unit in sorted(
         units,
         key=lambda row: str(row.get("id", "")),
@@ -192,9 +192,18 @@ def build_review_items(
             }
         )
 
+    return rows
+
+
+def build_review_items(
+    repo: Repo,
+    units: list[dict],
+    study_maps: list[dict],
+) -> list[dict]:
+    """Return Core-owned decisions in deterministic display order."""
     # Garden is intentionally absent here by default. Age, Git timestamps,
     # and mere existence are pressure/order signals, not evidence that an idea
     # is mature. A future explicit Core review-eligibility action may add
     # category='garden' records without teaching the UI a heuristic.
 
-    return rows
+    return shelving_items(units, study_maps) + _inbox_items(repo.root) + planning_items(units)

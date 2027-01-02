@@ -1086,8 +1086,10 @@ def test_phase6_dynamic_research_context_matrix(
     monkeypatch.setattr(obsidian_chat.importlib.util, "find_spec", lambda _name: object())
     real_prep = obsidian_chat.prepare_turn_research_view
 
-    def avail_view(root: Path, state_dir: Path, key: str, *, scope: object) -> tuple[Path, int, ResearchView]:
-        leaf, fd, view = real_prep(root, state_dir, key, scope=scope)  # type: ignore[arg-type]
+    def avail_view(
+        root: Path, state_dir: Path, key: str, *, scope: object, message: str = "",
+    ) -> tuple[Path, int, ResearchView]:
+        leaf, fd, view = real_prep(root, state_dir, key, scope=scope, message=message)  # type: ignore[arg-type]
         return leaf, fd, replace(
             view, state="available", allowed_workspaces=("workspace-thesis-mle-medical",), observations=3,
         )
@@ -1131,9 +1133,9 @@ def test_phase6_dynamic_research_context_matrix(
         ("delegation-inactive", "not delegated for this chat's scope"),
     ):
         def broken_view(
-            root: Path, state_dir: Path, key: str, *, scope: object, _st: str = state_name,
+            root: Path, state_dir: Path, key: str, *, scope: object, message: str = "", _st: str = state_name,
         ) -> tuple[Path, int, ResearchView]:
-            leaf, fd, view = real_prep(root, state_dir, key, scope=scope)  # type: ignore[arg-type]
+            leaf, fd, view = real_prep(root, state_dir, key, scope=scope, message=message)  # type: ignore[arg-type]
             return leaf, fd, replace(view, state=_st, allowed_workspaces=(), observations=0)
 
         monkeypatch.setattr(obsidian_chat, "prepare_turn_research_view", broken_view)

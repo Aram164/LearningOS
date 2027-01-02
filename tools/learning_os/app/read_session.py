@@ -23,6 +23,7 @@ from learning_os.store.fingerprint import canonical_fingerprint
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.loader import load_repo
 from learning_os.store.manifest_identity import materials_digest, operations_digest
+from learning_os.store.personal import diary_digest
 
 _CURRENT: contextvars.ContextVar[ReadSession | None] = contextvars.ContextVar("read_session", default=None)
 
@@ -32,7 +33,7 @@ def _dependency_state(root: Path) -> tuple[str, str]:
     snapshot = "sha256:" + canonical_fingerprint(root)
     inputs = [str(root.resolve()), snapshot, digest_code_identity(root),
               runtime_digest(), declared_schema_sha256(root), materials_digest(root),
-              operations_digest(root), observations.today().isoformat()]
+              operations_digest(root), observations.today().isoformat(), diary_digest(root)]
     # Task descriptions can come from the executing authority when a data-only
     # fixture has no operator prose. Pin both actual readers' roots.
     authorities = {root.resolve(), Path(__file__).resolve().parents[3]}

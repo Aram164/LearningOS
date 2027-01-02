@@ -49,7 +49,7 @@
 # Historical adoption log. `mirrored_in_ui` records the lock name paired with each
 # version at adoption; only the active lock (`contracts/manifest-v20.lock.json`) is
 # retained on disk in LearningOS/obsidian-ui.
-contract_version: 25
+contract_version: 26
 top_level_keys:
 - _generated
 - academic_deadlines
@@ -104,9 +104,9 @@ index_keys:
 - unit_to_study_map
 - workspace_to_modules
 - workspace_to_units
-schema_path: system/contracts/manifest-v25.schema.json
-schema_sha256: sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420
-closure_sha256: sha256:98f93311843d400263fc2efdb3206be4c15c332e0c17b0f9537414cc640baa07
+schema_path: system/contracts/manifest-v26.schema.json
+schema_sha256: sha256:b9b716256f6060cab035ea3342c22cd69049562c63af87ee41dae31728d97771
+closure_sha256: sha256:e01a3c7e000ce3442a1aeea50019717e60087ad1712ba48079f08fe7dc90ad4e
 forbidden_top_level_keys:
 - exam_spine
 history:
@@ -257,3 +257,10 @@ history:
     topics array (omitted when unassigned); additive optional field, consumers fail
     closed on version'
   mirrored_in_ui: contracts/manifest-v25.lock.json
+- version: 26
+  adopted: '2027-01-02'
+  note: 'Plan records carry the plan''s own words only (ADR-038): a module''s semester
+    is no longer required, and whoever shows his progress lays the answer of private-overview
+    over the overview; a client of an earlier version would show untouched steps and
+    must refuse'
+  mirrored_in_ui: contracts/manifest-v26.lock.json

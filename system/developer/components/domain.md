@@ -23,7 +23,7 @@ mathematical notation validation and conservative conversion in
 <!-- system-map:begin name=edges -->
 Depends on: none.
 
-Used by: `ai-action-store`, `ai-delivery`, `cli-adapter`, `contracts`, `derived-store`, `diagnostics`, `evidence`, `learner-derivations`, `loading`, `masters-planning`, `materials`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `practice`, `private-memory`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
+Used by: `ai-action-store`, `ai-delivery`, `cli-adapter`, `contracts`, `derived-store`, `diagnostics`, `evidence`, `learner-derivations`, `loading`, `masters-planning`, `materials`, `operation-handlers`, `operation-pipeline`, `personal-progress`, `plan-gate`, `practice`, `private-memory`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

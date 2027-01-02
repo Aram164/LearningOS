@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import approved_v2_call, file_sha256
+from gateway_helpers import approved_v2_call, as_he_sees, file_sha256, kept_privately
 
 from learning_os.store.revisions import artifact_revision
 
@@ -75,17 +75,14 @@ def _result(proc) -> dict:
 
 
 def _semesters(root: Path) -> list[dict]:
-    program = yaml.safe_load(
-        (root / "curriculum/programs/program-bachelors.yaml")
-        .read_text(encoding="utf-8"))
-    return program["semesters"]
+    return as_he_sees(root).programs["program-bachelors"].data["semesters"]
 
 
 # --------------------------------------------------------------------------
 # the write
 # --------------------------------------------------------------------------
 
-def test_the_update_writes_only_the_program_record(repo: Path):
+def test_the_update_keeps_the_term_private_and_leaves_the_program_record(repo: Path):
     package = _write(repo, "semester.yaml", _package())
     proc = approved_v2_call(
         repo, capability="program.semester.update",
@@ -94,15 +91,11 @@ def test_the_update_writes_only_the_program_record(repo: Path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     result = _result(proc)
     assert result["ok"] is True
-    receipt = yaml.safe_load(
-        (repo / result["receipt_path"]).read_text(encoding="utf-8"))
-    assert [row["path"] for row in receipt["writes"]] == [
-        "curriculum/programs/program-bachelors.yaml",
-    ]
-    assert receipt["capability"] == "program.semester.update"
-    assert receipt["artifact_revisions"]["program-bachelors"] == {
-        "before": 0, "after": 1}
-    assert artifact_revision(repo, "program-bachelors") == 1
+    assert result["result"]["private_only"] is True and result["receipt_path"] is None
+    entry, = kept_privately(repo)
+    assert [(event["record"], event["field"]) for event in entry["events"]] == [
+        ("program:program-bachelors", "semesters")]
+    assert artifact_revision(repo, "program-bachelors") == 0
 
 
 def test_the_previous_semester_becomes_previous_and_history_is_kept(repo: Path):
@@ -220,9 +213,9 @@ def test_an_identical_retry_replays_the_original_success(repo: Path):
     assert first.returncode == 0, first.stdout + first.stderr
     second = run_v2_capability(repo, envelope)
     assert second.returncode == 0, second.stdout + second.stderr
-    assert _result(second)["transaction_id"] == _result(first)["transaction_id"]
-    assert _result(second).get("replayed") is True
-    assert artifact_revision(repo, "program-bachelors") == 1
+    assert _result(second)["replayed"] is True
+    assert _result(second)["result"].items() <= _result(first)["result"].items()
+    assert len(kept_privately(repo)) == 1
 
 
 # --------------------------------------------------------------------------
@@ -241,8 +234,7 @@ def test_the_check_reports_the_term_change_and_the_listing(repo: Path):
     assert payload["check"] is True
     assert payload["current_semester_before"]["id"] == "semester-sose-2026"
     assert payload["current_semester_after"]["id"] == "semester-wise-2026"
-    assert payload["expected_write_paths"] == [
-        "curriculum/programs/program-bachelors.yaml"]
+    assert payload["expected_write_paths"] == []
     # Nothing was written.
     assert _semesters(repo)[0]["status"] == "current"
 

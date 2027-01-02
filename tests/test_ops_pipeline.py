@@ -2311,7 +2311,13 @@ def test_registry_has_no_unknown_effects_and_matches_catalogue_writes():
             if not isinstance(spec, dict) or not spec.get("writes"):
                 continue
             assert cap_name in REGISTRY, f"catalogue writer {cap_name} missing from REGISTRY"
-            assert REGISTRY[cap_name].effects == OperationEffects.CANONICAL_WRITE, (
+            writes = spec["writes"]
+            expected_effect = (
+                OperationEffects.PRIVATE_MEMORY_WRITE
+                if all(isinstance(w, str) and w.startswith("../reading-memory/") for w in writes)
+                else OperationEffects.CANONICAL_WRITE
+            )
+            assert REGISTRY[cap_name].effects == expected_effect, (
                 f"{cap_name} declares writes in capabilities.yaml "
                 f"but has effects={REGISTRY[cap_name].effects!r}"
             )

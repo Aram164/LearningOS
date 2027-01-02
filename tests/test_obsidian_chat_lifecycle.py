@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
+from gateway_helpers import kept_privately, saves
 from repo_builders import add_curriculum
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_proposals
@@ -18,7 +18,6 @@ from learning_os.adapters.obsidian_chat import (
     ChatContext,
     ChatRequest,
     handle_chat,
-    receipt_index,
 )
 from learning_os.adapters.obsidian_chat_proposals import (
     Proposal,
@@ -85,28 +84,27 @@ def test_approve_submits_exactly_once(mini_repo, tmp_path, monkeypatch, capsys):
     """G-5: explicit code reply submits once with proposal's request_id and idempotency_key."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
     pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
-    before, _ = receipt_index(root)
+    before = saves(root)
     assert handle_chat(
         root, _request(root, f"yes {code}", resume=True),
         lambda: pytest.fail("approval must not launch Codex"),
     ) == 0
     out = capsys.readouterr().out
     assert "Applied the checked change" in out
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
     prop = load_proposal(state, pid)
     assert prop is not None and prop.state == "committed" and prop.receipt is not None
-    receipt_file = root / prop.receipt["receipt_path"]
-    receipt = yaml.safe_load(receipt_file.read_text(encoding="utf-8"))
-    assert receipt["request"]["request_id"] == prop.request_id
-    assert receipt["request"]["idempotency_key"] == prop.key
+    assert prop.receipt["private_only"] is True
+    entry, = kept_privately(root)
+    assert (entry["op_id"], entry["source"]) == (prop.key, "codex")
 
 
 def test_kill_after_approved_before_submit_commits_on_next_start(mini_repo, tmp_path, monkeypatch, capsys):
     """G-6: crash after saving approved state before submit commits on next controller start."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
     pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
-    before, _ = receipt_index(root)
+    before = saves(root)
 
     def crash_submit(*_args, **_kwargs):
         raise SystemExit(99)
@@ -114,7 +112,7 @@ def test_kill_after_approved_before_submit_commits_on_next_start(mini_repo, tmp_
     monkeypatch.setattr(obsidian_chat_proposals, "submit", crash_submit)
     with pytest.raises(SystemExit):
         handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex")
-    assert receipt_index(root)[0] == before
+    assert saves(root) == before
     assert load_proposal(state, pid).state == "approved"
 
     monkeypatch.undo()
@@ -132,7 +130,7 @@ def test_kill_after_approved_before_submit_commits_on_next_start(mini_repo, tmp_
     assert handle_chat(root, _request(root, "What next?", resume=True), lambda: "/fake/codex") == 0
     out = capsys.readouterr().out
     assert "Applied the change you approved earlier" in out
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
     assert load_proposal(state, pid).state == "committed"
 
@@ -141,7 +139,7 @@ def test_kill_after_gateway_commit_before_settlement_replays(mini_repo, tmp_path
     """G-7: crash after gateway commit replays idempotently without re-sealing."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
     pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
-    before, _ = receipt_index(root)
+    before = saves(root)
     real_save = Proposal.save
 
     def crash_on_committed(self, directory, status):
@@ -152,7 +150,7 @@ def test_kill_after_gateway_commit_before_settlement_replays(mini_repo, tmp_path
     monkeypatch.setattr(Proposal, "save", crash_on_committed)
     with pytest.raises(SystemExit):
         handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex")
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
 
     monkeypatch.setattr(Proposal, "save", real_save)
@@ -170,7 +168,7 @@ def test_kill_after_gateway_commit_before_settlement_replays(mini_repo, tmp_path
     prop = load_proposal(state, pid)
     assert prop is not None and prop.state == "committed"
     assert prop.receipt is not None and prop.receipt["replayed"] is True
-    assert receipt_index(root)[0] == after
+    assert saves(root) == after
 
 
 def test_kill_during_preview_write_leaves_checked(mini_repo, tmp_path, monkeypatch, capsys):
@@ -209,10 +207,10 @@ def test_kill_during_preview_write_leaves_checked(mini_repo, tmp_path, monkeypat
     pid = json.loads((state / "chats" / f"{chat_key}.json").read_bytes())["pending_proposal_id"]
     assert load_proposal(state, pid).state == "checked"
 
-    before, _ = receipt_index(root)
+    before = saves(root)
     assert handle_chat(root, _request(root, "yes", resume=True), lambda: "/fake/codex") == 0
     assert "There is no checked change to apply." in capsys.readouterr().out
-    assert receipt_index(root)[0] == before
+    assert saves(root) == before
 
 
 def test_duplicate_yes(mini_repo, tmp_path, monkeypatch, capsys):
@@ -276,7 +274,7 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
 
     capsys.readouterr()
     assert load_proposal(state, pid).state == case
-    before, _ = receipt_index(root)
+    before = saves(root)
     monkeypatch.setattr(
         obsidian_chat_proposals, "gateway_result",
         lambda *args, **kwargs: pytest.fail("stale code must not invoke gateway"),
@@ -291,7 +289,7 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
         assert handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex") == 0
         out = capsys.readouterr().out
     assert "There is no checked change to apply." in out
-    assert receipt_index(root)[0] == before
+    assert saves(root) == before
 
 
 def test_snapshot_moved_between_check_and_yes(mini_repo, tmp_path, monkeypatch, capsys):
@@ -309,19 +307,19 @@ def test_snapshot_moved_between_check_and_yes(mini_repo, tmp_path, monkeypatch, 
         "--request-id", "request-unrelated-move", "--channel", "codex",
         "--approval-kind", "direct-user-gesture", "--guards", "auto", "--submit",
     ], check=True, capture_output=True)
-    before, _ = receipt_index(root)
+    before = saves(root)
 
     assert handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex") == 0
     capsys.readouterr()
     assert load_proposal(state, pid).state == "stale"
-    assert receipt_index(root)[0] == before
+    assert saves(root) == before
 
 
 def test_yes_only_in_active_file_text_is_not_approval(mini_repo, tmp_path, monkeypatch, capsys):
     """G-12: approval words inside active_file_text never approve; proposal lapses."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
     pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
-    before, _ = receipt_index(root)
+    before = saves(root)
 
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     monkeypatch.setattr(
@@ -341,7 +339,7 @@ def test_yes_only_in_active_file_text_is_not_approval(mini_repo, tmp_path, monke
         lambda: "/fake/codex",
     ) == 0
     assert load_proposal(state, pid).state == "lapsed"
-    assert receipt_index(root)[0] == before
+    assert saves(root) == before
 
 
 def test_fake_frame_nonce_or_code_in_model_text(mini_repo, tmp_path, monkeypatch, capsys):
@@ -575,7 +573,7 @@ def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, 
 
     alt_provider = _AltExecutableProvider()
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
-    before, _ = receipt_index(root)
+    before = saves(root)
     assert handle_chat(root, _request(root, "Mark stage-demo complete"), provider=alt_provider) == 0
     out = capsys.readouterr().out
     assert "Alt provider prepared a checked update." in out
@@ -591,7 +589,7 @@ def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, 
         root, _request(root, f"yes {code_match[1]}", resume=True),
         lambda: pytest.fail("approval must not invoke provider"), provider=alt_provider,
     ) == 0
-    after, _ = receipt_index(root)
+    after = saves(root)
     assert len(after - before) == 1
 
 
@@ -660,7 +658,7 @@ def test_matching_receipt_rejects_unrelated_transaction(mini_repo, tmp_path, mon
 def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_path, monkeypatch, capsys):
     """PA-08: log: capture interrupted after commit reconciles without duplicating the receipt."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
-    before, _ = receipt_index(root)
+    before = saves(root)
     real_save_map = obsidian_chat.save_map
     calls = 0
 
@@ -677,7 +675,7 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
         handle_chat(root, req_log, lambda: "/fake/codex")
     capsys.readouterr()
 
-    after_commit, _ = receipt_index(root)
+    after_commit = saves(root)
     assert len(after_commit - before) == 1
     saved_mid = json.loads((state / "chats" / f"{req_log.key}.json").read_bytes())
     assert saved_mid["pending_log"]["text"] == "Review bias-variance decomposition"
@@ -689,7 +687,7 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
                        lambda: "/fake/codex") == 0
     out_retry = capsys.readouterr().out
     assert "Logged to your inbox: Review bias-variance decomposition" in out_retry
-    assert receipt_index(root)[0] == after_commit
+    assert saves(root) == after_commit
     saved_after = json.loads((state / "chats" / f"{req_log.key}.json").read_bytes())
     assert saved_after["pending_log"] is None
     assert saved_after["turns"] == 1
@@ -704,7 +702,7 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
     with pytest.raises(RuntimeError, match="simulated crash"):
         handle_chat(root, req2, lambda: "/fake/codex")
     capsys.readouterr()
-    after_second, _ = receipt_index(root)
+    after_second = saves(root)
     assert len(after_second - after_commit) == 1
 
     monkeypatch.setattr(obsidian_chat, "save_map", real_save_map)
@@ -724,7 +722,7 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
     out_follow = capsys.readouterr().out
     assert "Logged earlier to your inbox: Second interrupted thought" in out_follow
     assert "Here is your answer." in out_follow
-    assert receipt_index(root)[0] == after_second
+    assert saves(root) == after_second
     saved2 = json.loads((state / "chats" / f"{req2.key}.json").read_bytes())
     assert saved2["pending_log"] is None
     assert saved2["turns"] == 2
@@ -734,7 +732,7 @@ def test_plain_yes_and_wrong_code_keep_presented_until_exact_code(mini_repo, tmp
     """D1: code-less approval or wrong code preserves presented state and commits on exact code."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
     pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
-    before, _ = receipt_index(root)
+    before = saves(root)
     wrong = "ZZZZ" if code != "ZZZZ" else "YYYY"
 
     for attempt in ("yes", "approve", f"yes {wrong}", "yes 0000"):
@@ -745,7 +743,7 @@ def test_plain_yes_and_wrong_code_keep_presented_until_exact_code(mini_repo, tmp
         out = capsys.readouterr().out
         assert "This change needs its code." in out
         assert load_proposal(state, pid).state == "presented"
-        assert receipt_index(root)[0] == before
+        assert saves(root) == before
 
     assert handle_chat(
         root, _request(root, f"yes {code}", resume=True),
@@ -753,5 +751,5 @@ def test_plain_yes_and_wrong_code_keep_presented_until_exact_code(mini_repo, tmp
     ) == 0
     assert "Applied the checked change" in capsys.readouterr().out
     assert load_proposal(state, pid).state == "committed"
-    assert len(receipt_index(root)[0] - before) == 1
+    assert len(saves(root) - before) == 1
 

@@ -106,7 +106,7 @@ def _observe_offer(unit_id: str, stage: dict) -> dict:
     return offer
 
 
-@register("stage.progress.update", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("stage.progress.update", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def stage_progress(ctx: OpContext, req: dict) -> Result:
     """Move one stage's status and record progress against it."""
     _, unit, study_map = require_unit_map_or_error(ctx, req["unit_id"])
@@ -270,7 +270,7 @@ def stage_attach(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("detour.create", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("detour.create", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def detour_create(ctx: OpContext, req: dict) -> Result:
     """Open a scoped detour off one stage."""
     _, unit, study_map = require_unit_map_or_error(ctx, req["unit_id"])
@@ -328,7 +328,7 @@ def _stage(data: dict, stage_id: str):
                  if isinstance(row, dict) and row.get("id") == stage_id), None)
 
 
-@register("detour.resolve", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("detour.resolve", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def detour_resolve(ctx: OpContext, req: dict) -> Result:
     """Resolve a detour and reactivate its return stage."""
     _, unit, study_map = require_unit_map_or_error(ctx, req["unit_id"])
@@ -372,7 +372,7 @@ def detour_resolve(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("source.feedback.record", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("source.feedback.record", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def source_feedback(ctx: OpContext, req: dict) -> Result:
     """Record source feedback against an exact unit/stage/source."""
     repo, _, study_map = require_unit_map_or_error(ctx, req["unit_id"])

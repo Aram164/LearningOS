@@ -33,7 +33,11 @@ question, so open the page.
 ## Remember for next time
 
 `resume` shows what was noted before. Note what will matter next time, in one
-call and without an envelope. It stays private on this Mac.
+call and without an envelope. It stays private on this Mac. Step progress,
+source ratings, observations, exams, terms, and personal coordination notes live
+in the same private diary (ADR-038) while plan files and `generated/` hold the
+plan alone; plan fields are changed back through their own commands, never with
+`remember --withdraw`.
 
 - A try: `remember --kind went --unit UNIT --label 3a --source "Sheet 5" --how helped --outcome correct --basis seen --text "needed a hint for the threshold"`.
   `--how alone` only if he had no help, `--basis seen` only if you saw it.

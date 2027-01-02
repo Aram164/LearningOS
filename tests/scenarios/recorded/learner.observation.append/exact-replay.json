@@ -1,172 +1,39 @@
 {
   "steps": [
     {
-      "canonical_changed": {
-        "work/active/workspace-demo/observations.jsonl": "a2e2d47aa467ab62e956ab6aacc97d55bbc6d66c4ea90470f46f9efa5d3f38bb"
-      },
+      "canonical_changed": {},
       "exit": 0,
-      "idempotency_changed": {
-        "after": {
-          "entries": {
-            "KEY2": {
-              "capability": "learner.observation.append",
-              "channel": "operator",
-              "intent_sha256": "INTENT1",
-              "receipt_path": "operations/transactions/TX1.yaml",
-              "request_id": "KEY1",
-              "revisions": {
-                "workspace-demo": 1
-              },
-              "snapshot_after": "SNAP1",
-              "snapshot_before": "<FIXTURE_SNAPSHOT>",
-              "transaction_id": "TX1"
-            }
-          },
-          "schema_version": 1,
-          "type": "transaction-idempotency-ledger"
-        },
-        "before": null
-      },
+      "idempotency_changed": {},
       "operation": "learner.observation.append",
       "outcome": "ok",
-      "receipts": [
-        {
-          "artifact_revisions": {
-            "workspace-demo": {
-              "after": 1,
-              "before": 0
-            }
-          },
-          "authority": {
-            "capability_contract_version": 2,
-            "enforced": true,
-            "grants": [
-              {
-                "capability": "learner.observation.append",
-                "declared_writes": [
-                  "work/active/*/observations.jsonl"
-                ]
-              }
-            ]
-          },
-          "capability": "learner.observation.append",
-          "committed_at": "2026-10-01T09:00:00+02:00",
-          "expected_revisions": {
-            "workspace-demo": 0
-          },
-          "id": "TX1",
-          "metadata": {
-            "data_roots_sha256": "sha256:ade90de60e724f873034ce1d91e9e5b7bd68fc3ac4bc5a4c46df3efbcc4fdc35",
-            "fingerprint_definition": 2
-          },
-          "request": {
-            "approval": {
-              "kind": "operator-approval",
-              "subject_sha256": "INTENT1"
-            },
-            "channel": "operator",
-            "idempotency_key": "KEY2",
-            "intent_sha256": "INTENT1",
-            "request_id": "KEY1"
-          },
-          "schema_version": 2,
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "status": "committed",
-          "type": "transaction-receipt",
-          "writes": [
-            {
-              "created": true,
-              "path": "work/active/workspace-demo/observations.jsonl",
-              "sha256_after": "a2e2d47aa467ab62e956ab6aacc97d55bbc6d66c4ea90470f46f9efa5d3f38bb",
-              "sha256_before": null
-            }
-          ]
-        }
-      ],
-      "revisions_changed": {
-        "after": {
-          "revisions": {
-            "unit-demo-l01": 3,
-            "workspace-demo": 1
-          },
-          "schema_version": 1,
-          "type": "artifact-revision-ledger"
-        },
-        "before": {
-          "revisions": {
-            "unit-demo-l01": 3
-          },
-          "schema_version": 1,
-          "type": "artifact-revision-ledger"
-        }
-      },
-      "session_ledger_changed": {
-        "after": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/active/workspace-demo/observations.jsonl": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "a2e2d47aa467ab62e956ab6aacc97d55bbc6d66c4ea90470f46f9efa5d3f38bb",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        },
-        "before": null
-      },
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.observation.append\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"observation_id\":\"observation-87ef06d6030e3b006debc69dd4af6c7e\",\"workspace_id\":\"workspace-demo\",\"unstated_conditions\":[\"unfamiliar-example\"],\"interpretation_notice\":\"this result does not say whether the target's conditions held (unfamiliar-example), so it is held as unresolved: it is not read as a failure of this target, and the successes recorded before it stop counting toward a current conclusion until this is settled. Settle it by superseding this record — los observe req-demo-l01-demo --activity exercise --result partial --supersedes observation-87ef06d6030e3b006debc69dd4af6c7e — adding --condition unfamiliar-example for the conditions that held, or --condition-not-met unfamiliar-example for the ones that did not. Two distinct qualified activities recorded after this also establish a new basis, without claiming the missing facts were ever known.\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"workspace-demo\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.observation.append\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"observation_id\":\"observation-87ef06d6030e3b006debc69dd4af6c7e\",\"workspace_id\":\"workspace-demo\",\"unstated_conditions\":[\"unfamiliar-example\"],\"interpretation_notice\":\"this result does not say whether the target's conditions held (unfamiliar-example), so it is held as unresolved: it is not read as a failure of this target, and the successes recorded before it stop counting toward a current conclusion until this is settled. Settle it by superseding this record — los observe req-demo-l01-demo --activity exercise --result partial --supersedes observation-87ef06d6030e3b006debc69dd4af6c7e — adding --condition unfamiliar-example for the conditions that held, or --condition-not-met unfamiliar-example for the ones that did not. Two distinct qualified activities recorded after this also establish a new basis, without claiming the missing facts were ever known.\",\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
       "stdout_json": {
         "capability": "learner.observation.append",
         "error": null,
         "idempotency_key": "KEY2",
         "ok": true,
-        "receipt_path": "operations/transactions/TX1.yaml",
+        "receipt_path": null,
         "replayed": false,
         "request_id": "KEY1",
         "result": {
-          "artifact_revisions": {
-            "workspace-demo": 1
-          },
           "interpretation_notice": "this result does not say whether the target's conditions held (unfamiliar-example), so it is held as unresolved: it is not read as a failure of this target, and the successes recorded before it stop counting toward a current conclusion until this is settled. Settle it by superseding this record — los observe req-demo-l01-demo --activity exercise --result partial --supersedes observation-87ef06d6030e3b006debc69dd4af6c7e — adding --condition unfamiliar-example for the conditions that held, or --condition-not-met unfamiliar-example for the ones that did not. Two distinct qualified activities recorded after this also establish a new basis, without claiming the missing facts were ever known.",
           "observation_id": "observation-87ef06d6030e3b006debc69dd4af6c7e",
           "ok": true,
-          "receipt_path": "operations/transactions/TX1.yaml",
+          "private_only": true,
           "replayed": false,
-          "snapshot_after": "SNAP1",
-          "transaction_id": "TX1",
+          "snapshot_after": "<FIXTURE_SNAPSHOT>",
           "unstated_conditions": [
             "unfamiliar-example"
           ],
           "workspace_id": "workspace-demo"
         },
         "schema_version": 2,
-        "snapshot_after": "SNAP1",
-        "transaction_id": "TX1"
+        "snapshot_after": "<FIXTURE_SNAPSHOT>",
+        "transaction_id": null
       },
       "step": 0,
       "transport": "gateway"
@@ -179,98 +46,30 @@
       "outcome": "ok",
       "receipts": [],
       "revisions_changed": {},
-      "session_ledger_changed": {
-        "after": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/active/workspace-demo/observations.jsonl": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "a2e2d47aa467ab62e956ab6aacc97d55bbc6d66c4ea90470f46f9efa5d3f38bb",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        },
-        "before": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/active/workspace-demo/observations.jsonl": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "a2e2d47aa467ab62e956ab6aacc97d55bbc6d66c4ea90470f46f9efa5d3f38bb",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        }
-      },
+      "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.observation.append\",\"ok\":true,\"replayed\":true,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"workspace-demo\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":true},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"learner.observation.append\",\"ok\":true,\"replayed\":true,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"interpretation_notice\":\"this result does not say whether the target's conditions held (unfamiliar-example), so it is held as unresolved: it is not read as a failure of this target, and the successes recorded before it stop counting toward a current conclusion until this is settled. Settle it by superseding this record — los observe req-demo-l01-demo --activity exercise --result partial --supersedes observation-87ef06d6030e3b006debc69dd4af6c7e — adding --condition unfamiliar-example for the conditions that held, or --condition-not-met unfamiliar-example for the ones that did not. Two distinct qualified activities recorded after this also establish a new basis, without claiming the missing facts were ever known.\",\"observation_id\":\"observation-87ef06d6030e3b006debc69dd4af6c7e\",\"ok\":true,\"private_only\":true,\"unstated_conditions\":[\"unfamiliar-example\"],\"workspace_id\":\"workspace-demo\"},\"error\":null}\n",
       "stdout_json": {
         "capability": "learner.observation.append",
         "error": null,
         "idempotency_key": "KEY2",
         "ok": true,
-        "receipt_path": "operations/transactions/TX1.yaml",
+        "receipt_path": null,
         "replayed": true,
         "request_id": "KEY1",
         "result": {
-          "artifact_revisions": {
-            "workspace-demo": 1
-          },
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "replayed": true,
-          "snapshot_after": "SNAP1",
-          "transaction_id": "TX1"
+          "interpretation_notice": "this result does not say whether the target's conditions held (unfamiliar-example), so it is held as unresolved: it is not read as a failure of this target, and the successes recorded before it stop counting toward a current conclusion until this is settled. Settle it by superseding this record — los observe req-demo-l01-demo --activity exercise --result partial --supersedes observation-87ef06d6030e3b006debc69dd4af6c7e — adding --condition unfamiliar-example for the conditions that held, or --condition-not-met unfamiliar-example for the ones that did not. Two distinct qualified activities recorded after this also establish a new basis, without claiming the missing facts were ever known.",
+          "observation_id": "observation-87ef06d6030e3b006debc69dd4af6c7e",
+          "ok": true,
+          "private_only": true,
+          "unstated_conditions": [
+            "unfamiliar-example"
+          ],
+          "workspace_id": "workspace-demo"
         },
         "schema_version": 2,
-        "snapshot_after": "SNAP1",
-        "transaction_id": "TX1"
+        "snapshot_after": "<FIXTURE_SNAPSHOT>",
+        "transaction_id": null
       },
       "step": 1,
       "transport": "gateway"

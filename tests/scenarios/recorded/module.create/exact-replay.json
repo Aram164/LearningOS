@@ -2,7 +2,7 @@
   "steps": [
     {
       "canonical_changed": {
-        "curriculum/modules/module-scenario-replay/module.yaml": "93687498b56df1a643e6fc84edf7b3bf3991ac0193c0498d2117a882d0bad94e",
+        "curriculum/modules/module-scenario-replay/module.yaml": "e4db5b11e11930a4909d21729e9d1c6647ed6098faa11ce2bf5d887dd7517b0d",
         "curriculum/modules/module-scenario-replay/source-map.yaml": "6714c36e4c46de3c5843e69ab6fd052b5dfab1fb9f967cd6d027dfe29239c4d7"
       },
       "exit": 0,
@@ -57,7 +57,7 @@
           },
           "id": "TX1",
           "metadata": {
-            "data_roots_sha256": "sha256:d968492cf3b4266a959292f893da27a9a8ca2e0502c29765583542c44a7d284d",
+            "data_roots_sha256": "sha256:27def2025d7872570ee1145afeebb0c75235650a7f50749d37bfb6d1930a0f8f",
             "fingerprint_definition": 2
           },
           "request": {
@@ -79,7 +79,7 @@
             {
               "created": true,
               "path": "curriculum/modules/module-scenario-replay/module.yaml",
-              "sha256_after": "93687498b56df1a643e6fc84edf7b3bf3991ac0193c0498d2117a882d0bad94e",
+              "sha256_after": "e4db5b11e11930a4909d21729e9d1c6647ed6098faa11ce2bf5d887dd7517b0d",
               "sha256_before": null
             },
             {
@@ -115,7 +115,7 @@
             "curriculum/modules/module-scenario-replay/module.yaml": {
               "channel": "operator",
               "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "93687498b56df1a643e6fc84edf7b3bf3991ac0193c0498d2117a882d0bad94e",
+              "sha256": "e4db5b11e11930a4909d21729e9d1c6647ed6098faa11ce2bf5d887dd7517b0d",
               "state": "file"
             },
             "curriculum/modules/module-scenario-replay/source-map.yaml": {
@@ -152,7 +152,7 @@
         "before": null
       },
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.create\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"module_id\":\"module-scenario-replay\",\"files_written\":2,\"module_listing\":{\"listed\":true,\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"kind\":\"academic\",\"status\":\"enrolled\",\"semester\":\"wise-2026\",\"program_id\":\"program-bachelors\",\"current_semester\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\"},\"semester_matches_current\":false,\"note\":\"the module's semester ('wise-2026') differs from the current semester ('semester-sose-2026'); the module list is not gated by the semester, so the module is still listed\"},\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"module-scenario-replay\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.create\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"module_id\":\"module-scenario-replay\",\"files_written\":2,\"module_listing\":{\"listed\":true,\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"kind\":\"academic\",\"status\":\"enrolled\",\"semester\":\"wise-2026\",\"program_id\":\"program-bachelors\",\"current_semester\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\"},\"semester_matches_current\":false,\"note\":\"the module's semester ('wise-2026') differs from the current semester ('semester-sose-2026'); the module list is not gated by the semester, so the module is still listed\"},\"kept_privately\":[\"semester\",\"status\"],\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"module-scenario-replay\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
       "stdout_json": {
         "capability": "module.create",
         "error": null,
@@ -166,6 +166,10 @@
             "module-scenario-replay": 1
           },
           "files_written": 2,
+          "kept_privately": [
+            "semester",
+            "status"
+          ],
           "mode": "apply",
           "module_id": "module-scenario-replay",
           "module_listing": {
@@ -210,7 +214,7 @@
             "curriculum/modules/module-scenario-replay/module.yaml": {
               "channel": "operator",
               "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "93687498b56df1a643e6fc84edf7b3bf3991ac0193c0498d2117a882d0bad94e",
+              "sha256": "e4db5b11e11930a4909d21729e9d1c6647ed6098faa11ce2bf5d887dd7517b0d",
               "state": "file"
             },
             "curriculum/modules/module-scenario-replay/source-map.yaml": {
@@ -250,7 +254,7 @@
             "curriculum/modules/module-scenario-replay/module.yaml": {
               "channel": "operator",
               "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "93687498b56df1a643e6fc84edf7b3bf3991ac0193c0498d2117a882d0bad94e",
+              "sha256": "e4db5b11e11930a4909d21729e9d1c6647ed6098faa11ce2bf5d887dd7517b0d",
               "state": "file"
             },
             "curriculum/modules/module-scenario-replay/source-map.yaml": {

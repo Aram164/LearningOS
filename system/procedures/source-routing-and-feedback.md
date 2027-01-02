@@ -107,15 +107,15 @@ seal_envelope: guards auto: study-map-demo-l01=1, unit-demo-l01=4
 ```
 
 ```scrut {interpolated: true}
-$ los capability source.feedback.record --payload-file "$TMPDIR/s26-fb.json"
+$ los capability source.feedback.record --payload-file "$TMPDIR/s26-fb.json" > "$TMPDIR/s26-fb.reply.json" && cat "$TMPDIR/s26-fb.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s26-fb","idempotency_key":"s26-fb","capability":"source.feedback.record","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","feedback":{"source_id":"source-demo-book","feedback":"helpful","recorded":"2026-10-01"},"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","artifact_revisions":{"study-map-demo-l01":2,"unit-demo-l01":5},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s26-fb","idempotency_key":"s26-fb","capability":"source.feedback.record","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","feedback":{"source_id":"source-demo-book","feedback":"helpful","recorded":"2026-10-01"},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the feedback and the snapshot stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability source.feedback.record
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s26-fb.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_2" --capability source.feedback.record
 ```
 
 ## Record evidence against one resource with a note
@@ -123,34 +123,32 @@ $ $H/los-assert-receipt --last --capability source.feedback.record
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability source.feedback.record --payload '{"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "source_id": "source-demo-book", "feedback": "useful-for-derivation", "resource_id": "resource-demo-book-ch01", "note": "Clear derivation."}' --key s26-fb2 --request-id request-s26-fb2 --guards auto --out "$TMPDIR/s26-fb2.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: guards auto: study-map-demo-l01=2, unit-demo-l01=5
+seal_envelope: guards auto: study-map-demo-l01=1, unit-demo-l01=4
 ```
 
 ```scrut {interpolated: true}
-$ los capability source.feedback.record --payload-file "$TMPDIR/s26-fb2.json"
+$ los capability source.feedback.record --payload-file "$TMPDIR/s26-fb2.json" > "$TMPDIR/s26-fb2.reply.json" && cat "$TMPDIR/s26-fb2.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s26-fb2","idempotency_key":"s26-fb2","capability":"source.feedback.record","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-003","receipt_path":"operations/transactions/transaction-20261001-090000-003.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","feedback":{"source_id":"source-demo-book","feedback":"useful-for-derivation","recorded":"2026-10-01","resource_id":"resource-demo-book-ch01","note":"Clear derivation."},"transaction_id":"transaction-20261001-090000-003","receipt_path":"operations/transactions/transaction-20261001-090000-003.yaml","artifact_revisions":{"study-map-demo-l01":3,"unit-demo-l01":6},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s26-fb2","idempotency_key":"s26-fb2","capability":"source.feedback.record","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","feedback":{"source_id":"source-demo-book","feedback":"useful-for-derivation","recorded":"2026-10-01","resource_id":"resource-demo-book-ch01","note":"Clear derivation."},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the second feedback entry
 
-```scrut
-$ $H/los-assert-receipt --last --capability source.feedback.record
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s26-fb2.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_2" --capability source.feedback.record
 ```
 
-## Feedback remains on that stage
+## Feedback remains on that stage in reads while the plan file stays clean
 
 ```scrut
-$ grep -n "source_feedback:" -A 6 curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml | head -n 14
-42:  source_feedback:
-43-  - source_id: source-demo-book
-44-    feedback: helpful
-45-    recorded: '2026-10-01'
-46-  - source_id: source-demo-book
-47-    feedback: useful-for-derivation
-48-    recorded: '2026-10-01'
---
-76:  source_feedback: []
+$ los inspect study-map-demo-l01 --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; st = next(s for s in json.load(sys.stdin)["stages"] if s["id"] == "stage-demo"); print([(f["source_id"], f["feedback"]) for f in st["source_feedback"]])'
+[('source-demo-book', 'helpful'), ('source-demo-book', 'useful-for-derivation')]
+```
+
+```scrut
+$ grep -n "source_feedback:" curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml
+42:  source_feedback: []
+68:  source_feedback: []
 ```
 
 ## An unregistered source is refused

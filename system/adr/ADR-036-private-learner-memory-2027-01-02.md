@@ -51,3 +51,5 @@ five and ten years. "Forget" closes an item for LearningOS. It cannot reach an
 earlier conversation at a provider or an old backup. A backup that brings back the
 whole library brings back an equally old mark: after such a restore, delete
 `<git-dir>/learningos/diary-mark.json`, and the diary waits for his decision.
+
+Amended by [ADR-038](ADR-038-progress-apart-from-the-plan-2027-01-02.md): steps, terms, exam records and results are entries of the same diary.

@@ -89,7 +89,7 @@
     "cli_command": "coordination-section-revise",
     "handler": "coordination_section_revise",
     "writes": [
-     "work/COORDINATION.md"
+     "../reading-memory/diary/**"
     ]
    },
    "detour.create": {
@@ -97,7 +97,7 @@
     "cli_command": "detour-create",
     "handler": "detour_create",
     "writes": [
-     "curriculum/modules/**/units/**"
+     "../reading-memory/diary/**"
     ]
    },
    "detour.resolve": {
@@ -105,7 +105,7 @@
     "cli_command": "detour-resolve",
     "handler": "detour_resolve",
     "writes": [
-     "curriculum/modules/**/units/**"
+     "../reading-memory/diary/**"
     ]
    },
    "garden.seed.create": {
@@ -130,7 +130,7 @@
     "cli_command": "ability-observation-append",
     "handler": "ability_observation_append",
     "writes": [
-     "work/active/*/ability-observations.jsonl"
+     "../reading-memory/diary/**"
     ]
    },
    "learner.observation.append": {
@@ -138,7 +138,7 @@
     "cli_command": "observation-append",
     "handler": "observation_append",
     "writes": [
-     "work/active/*/observations.jsonl"
+     "../reading-memory/diary/**"
     ]
    },
    "learner.stage-result.append": {
@@ -146,7 +146,7 @@
     "cli_command": "stage-result",
     "handler": "stage_result",
     "writes": [
-     "work/active/*/stage-results.jsonl"
+     "../reading-memory/diary/**"
     ]
    },
    "legacy.archive.lock.publish": {
@@ -194,7 +194,7 @@
     "cli_command": "module-attempt",
     "handler": "module_attempt",
     "writes": [
-     "curriculum/modules/*/module.yaml"
+     "../reading-memory/diary/**"
     ]
    },
    "module.create": {
@@ -233,7 +233,7 @@
     "cli_command": "module-sitting",
     "handler": "module_sitting",
     "writes": [
-     "curriculum/modules/*/module.yaml"
+     "../reading-memory/diary/**"
     ]
    },
    "module.status.update": {
@@ -241,7 +241,7 @@
     "cli_command": "module-status-update",
     "handler": "module_status_update",
     "writes": [
-     "curriculum/modules/*/module.yaml"
+     "../reading-memory/diary/**"
     ]
    },
    "note.analysis.save_batch": {
@@ -289,7 +289,7 @@
     "cli_command": "program-semester-update",
     "handler": "program_semester_update",
     "writes": [
-     "curriculum/programs/**"
+     "../reading-memory/diary/**"
     ]
    },
    "review.apply": {
@@ -326,7 +326,7 @@
     "cli_command": "source-feedback",
     "handler": "source_feedback",
     "writes": [
-     "curriculum/modules/**/units/**"
+     "../reading-memory/diary/**"
     ]
    },
    "source.intake.record": {
@@ -371,8 +371,7 @@
     "cli_command": "stage-progress",
     "handler": "stage_progress",
     "writes": [
-     "curriculum/modules/**/units/**",
-     "curriculum/resume.yaml"
+     "../reading-memory/diary/**"
     ]
    },
    "study.save": {
@@ -455,13 +454,14 @@
     "cli_command": "workspace-next-action",
     "handler": "workspace_next_action",
     "writes": [
-     "work/active/**"
+     "../reading-memory/diary/**"
     ]
    }
   },
   "domain_capabilities": [
    "garden.add-transcription",
    "garden.update",
+   "migration.private-progress-v76",
    "relationship.create",
    "unit.material-synthesis.publish"
   ],
@@ -582,6 +582,10 @@
    "operator.bootstrap": {
     "cli_command": null,
     "handler": "bootstrap"
+   },
+   "overview.private": {
+    "cli_command": "private-overview",
+    "handler": "overview_private"
    },
    "plan.edit-context": {
     "cli_command": null,
@@ -8069,6 +8073,35 @@
     "type": "json_object"
    }
   ],
+  "private-overview": [
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "program-list": [
    {
     "action": "help",
@@ -12695,9 +12728,12 @@
  },
  "opcontext": {
   "channel": "field: str",
+  "effects": "field: str | None",
   "gateway": "field: GatewayRequestContext | None",
   "invocation": "field: str",
+  "joined": "method: (self, *, whole: 'bool' = True) -> 'Repo'",
   "operation": "field: str",
+  "plan": "method: (self) -> 'Repo'",
   "repo": "method: (self) -> 'Repo'",
   "require_snapshot": "method: (self, expected: 'str | None') -> 'None'",
   "root": "field: Path",
@@ -12777,6 +12813,7 @@
   "note.search.schema.json": "26e81fef3d02fd5f35dd5be348d053ac2cae1a40fabc6a984221db59474c20d0",
   "operations.read.schema.json": "33264db3a519e839b700caf6564a9803cf7e028063523945dc215c89c57ee7d6",
   "operator.bootstrap.schema.json": "b8cddfd62d6f8073054b41e0c3b8868e9363704fa1bebb1454d2e089c3c8aaa7",
+  "overview.private.schema.json": "b9b8ca2f4560ac62f2b3e5ddbbcfac371cf002f06f1b34bf06220e1c8a7f263f",
   "plan.edit-context.schema.json": "d99d1d9c43433d2e8c536b8d38184871f2d62387181a559d887f5ea3152c4526",
   "plan.template.schema.json": "f93c416b66e87a8910156aac542e524a131e08e9f74920fea87e72109b048934",
   "practice.context.schema.json": "253b13bda32c5fefd9b1642fd25448dfc12362e30df3704640cb1950c3cb75b7",

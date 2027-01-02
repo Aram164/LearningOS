@@ -119,7 +119,7 @@ def _string_list(value, *, label: str, required: bool = False) -> tuple[str, ...
 
 
 def _validate_private_write_scopes(
-    writes: tuple[str, ...], *, label: str, allowed_roots: tuple[str, ...] = ("research", "study"),
+    writes: tuple[str, ...], *, label: str, allowed_roots: tuple[str, ...] = ("research", "study", "diary"),
 ) -> None:
     """Validate private-memory write scopes under ``../reading-memory/``."""
     allowed_prefixes = tuple(f"../reading-memory/{root}" for root in allowed_roots)
@@ -146,10 +146,10 @@ def _validate_private_write_scopes(
 
 
 def _validate_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
-    """Every declared scope uses the repository-relative grammar or a private study scope."""
+    """Every declared scope uses the repository-relative grammar or a private study/diary scope."""
     for value in writes:
         if value.startswith("../reading-memory/"):
-            _validate_private_write_scopes((value,), label=label, allowed_roots=("study",))
+            _validate_private_write_scopes((value,), label=label, allowed_roots=("study", "diary"))
             continue
         try:
             normalize_scope_pattern(value)

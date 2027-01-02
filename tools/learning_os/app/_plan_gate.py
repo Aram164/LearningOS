@@ -52,6 +52,7 @@ from learning_os.store.loader import load_repo
 from learning_os.store.loading.yamlio import safe_load
 from learning_os.store.material_analysis import observe_local_material
 from learning_os.store.materials.resolution import evidential_route_projection, sha256_file
+from learning_os.store.personal import seen_by_him
 from learning_os.store.revisions import load_revisions
 from learning_os.store.warning_baseline import delta, load_baseline, signatures_from_issues
 
@@ -379,6 +380,7 @@ def semantic_ack_problems(module_id: str, live_repo, staged_repo,
     shapes (a demotion, a promotion, a reorder of meaning) that review must
     name. Each needs ``acknowledgments[]`` ``{kind, target, reason}``.
     """
+    live_repo, staged_repo = seen_by_him(live_repo.root, live_repo, staged_repo)
     live_map = (live_repo.module_source_maps or {}).get(module_id) or {}
     staged_map = (staged_repo.module_source_maps or {}).get(module_id) or {}
     acked = {(str(a.get("kind")), str(a.get("target")))
@@ -1096,10 +1098,11 @@ def module_plan_check_report(root: Path, module_id: str, package: dict,
                 row["claim_evidence_scaffold"] = scaffold
 
         units: dict[str, dict] = {}
+        live_seen, staged_seen = seen_by_him(root, live_repo, staged_repo)
         for uid in sorted(seen_units):
-            live_study = next((sm.data for sm in live_repo.study_maps.values()
+            live_study = next((sm.data for sm in live_seen.study_maps.values()
                                if sm.unit_id == uid), None)
-            staged_study = next((sm.data for sm in staged_repo.study_maps.values()
+            staged_study = next((sm.data for sm in staged_seen.study_maps.values()
                                  if sm.unit_id == uid), None)
             units[uid] = _unit_semantic_diff(live_map, staged_map, live_study, staged_study, uid)
         synthesis: dict[str, dict] = {}

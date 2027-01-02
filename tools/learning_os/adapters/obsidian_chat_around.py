@@ -21,7 +21,7 @@ from learning_os.derive.surroundings import (
     unit_is_academic,
 )
 from learning_os.domain.topic_names import find, language
-from learning_os.store.loader import load_repo
+from learning_os.store.personal import load_joined
 from learning_os.store.strict_json import loads_strict
 
 _LOG = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ def render_answer_around(
     lang = language(message, last=last_lang)
     around, raw_reason = read_around(raw_answer)
 
-    repo = load_repo(root)
+    repo = load_joined(root)
     surroundings = build_surroundings(repo)
     skip = around.skip if around is not None else None
     question_topic = _question_topic(surroundings, around, open_unit, looked_topics)
@@ -216,7 +216,7 @@ def question_context(
 ) -> tuple[str | None, str | None]:
     """Best-effort topic/ended facts for a turn that ended without an answer."""
     around, _reason = read_around(raw_answer or "")
-    repo = load_repo(root)
+    repo = load_joined(root)
     surroundings = build_surroundings(repo)
     topic = _question_topic(surroundings, around, open_unit, looked_topics)
     ended = (
@@ -243,7 +243,7 @@ def render_last_topic_lines(
     lecture_list = (shown or {}).get("lecture") or []
     open_unit = lecture_list[0] if lecture_list else None
 
-    repo = load_repo(root)
+    repo = load_joined(root)
     surroundings = build_surroundings(repo)
     point = point_by_key(surroundings, target_key)
     if point is not None:

@@ -11,7 +11,7 @@ import json
 import subprocess
 import sys
 
-from gateway_helpers import LOS, approved_v2_cli
+from gateway_helpers import LOS, approved_v2_cli, as_he_sees
 from repo_builders import add_curriculum, run_los
 
 from learning_os.store.loader import load_repo
@@ -29,35 +29,35 @@ def _update(mini_repo, action: str, key: str, workspace_id: str = "workspace-dem
 
 
 def test_update_replaces_only_the_next_action(mini_repo):
+    before = (mini_repo / CONTEXT).read_bytes()
     result = _update(mini_repo, ACTION, "next-action-new")
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
     assert payload["result"]["workspace_id"] == "workspace-demo"
-    repo = load_repo(mini_repo)
+    repo = as_he_sees(mini_repo)
     assert repo.workspaces["workspace-demo"].section("Next Action") == ACTION
     assert repo.workspaces["workspace-demo"].section("Objective") == "Demo."
     assert repo.workspaces["workspace-demo"].section("Current Scope") == "Small."
     assert repo.workspaces["workspace-demo"].section("Open Questions") == "None."
     assert repo.workspaces["workspace-demo"].meta["title"] == "Demo workspace"
-    after = (mini_repo / CONTEXT).read_text(encoding="utf-8")
-    assert "Do the demo thing." not in after
-    assert ACTION in after
-    assert "id: workspace-demo" in after and "status: active" in after
+    assert repo.workspaces["workspace-demo"].meta["status"] == "active"
+    assert "Do the demo thing." not in repo.workspaces["workspace-demo"].body
+    assert (mini_repo / CONTEXT).read_bytes() == before, "the public page must not change"
 
 
 def test_latex_and_fences_are_placed_verbatim(mini_repo):
     action = "Let \\gamma denote the rate.\n\n```md\n## Not a heading\n```\n\nThen continue."
     result = _update(mini_repo, action, "next-action-verbatim")
     assert result.returncode == 0, result.stdout + result.stderr
-    stored = load_repo(mini_repo).workspaces["workspace-demo"].section("Next Action")
+    page = as_he_sees(mini_repo).workspaces["workspace-demo"]
+    stored = page.section("Next Action")
     assert stored is not None and "\\gamma" in stored
     # The section reader is fence-blind (md_section truncates at a fenced
     # ## line — pre-existing read behavior); the fence-aware writer must
-    # still have placed the block intact in the file.
-    raw = (mini_repo / CONTEXT).read_text(encoding="utf-8")
-    assert "```md\n## Not a heading\n```" in raw
-    assert load_repo(mini_repo).workspaces["workspace-demo"].section("Objective") == "Demo."
+    # still have placed the block intact in the page.
+    assert "```md\n## Not a heading\n```" in page.body
+    assert page.section("Objective") == "Demo."
 
 
 def test_bare_command_never_writes(mini_repo):

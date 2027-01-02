@@ -155,6 +155,16 @@ queries:
     - compact mode returns bounded summary pages with snapshot-bound continuation
     - brief mode returns one session-entry page with resume, counts, owed study maps, resumable stages, deadlines, domain glance, and runnable expands
     - full material routes remain available through inspect; no source or angle is removed
+  overview.private:
+    handler: overview_private
+    cli_command: private-overview
+    kind: query
+    result: private-overview-v1
+    schema: system/schema/private-overview.schema.json
+    invariants:
+    - says what his private diary changes in generated/manifest.json, for the app to lay over it; the overview itself stays the plan alone (ADR-038)
+    - read-only; the answer is never published, and a session bound to one course gets that course only
+    - where the diary cannot be read it says so and never calls a step open or done
   semantic.query:
     handler: semantic
     result: semantic-query
@@ -385,7 +395,7 @@ commands:
     admission_channels:
     - ui
     writes:
-    - work/active/*/ability-observations.jsonl
+    - ../reading-memory/diary/**
     invariants:
     - appends only a learner-confirmed precise claim linked to actual work and a confirmation pointer
     - ability identity must be active and reviewed; evidence binds to its claim, conditions, and criteria hash
@@ -397,7 +407,7 @@ commands:
     kind: command
     admission: direct-user-gesture
     writes:
-    - work/active/*/observations.jsonl
+    - ../reading-memory/diary/**
     invariants:
     - append only to the registered active workspace's evidence ledger
     - requirement resolves within the workspace's declared module or unit scope
@@ -408,7 +418,7 @@ commands:
     cli_command: stage-result
     kind: command
     writes:
-    - work/active/*/stage-results.jsonl
+    - ../reading-memory/diary/**
     invariants:
     - append only to the registered active workspace's untargeted-result ledger
     - unit and stage resolve to the unit's current study map within the workspace's declared module or unit scope
@@ -779,7 +789,7 @@ commands:
     cli_command: module-attempt
     kind: command
     writes:
-    - curriculum/modules/*/module.yaml
+    - ../reading-memory/diary/**
     invariants:
     - one module; appends a new attempts row or updates the row for the same termin
     - termin, date, result and optional grade/notes record Aram's stated exam fact; no plan contract or source map
@@ -789,7 +799,7 @@ commands:
     cli_command: module-sitting
     kind: command
     writes:
-    - curriculum/modules/*/module.yaml
+    - ../reading-memory/diary/**
     invariants:
     - one module; sets the examination sitting's withdrawal_deadline for one termin, nothing else
     - the termin must already have a sitting; notes, attempts and every other sitting field are untouched
@@ -799,7 +809,7 @@ commands:
     cli_command: module-status-update
     kind: command
     writes:
-    - curriculum/modules/*/module.yaml
+    - ../reading-memory/diary/**
     invariants:
     - one module; sets status to a valid module.schema.json status value, nothing else
     - examination sittings, attempts, unit_order, and every other module field are untouched
@@ -862,7 +872,7 @@ commands:
     cli_command: program-semester-update
     kind: command
     writes:
-    - curriculum/programs/**
+    - ../reading-memory/diary/**
     invariants:
     - turns one semester-bound program's current semester; it never rolls the term forward on its own
     - the reviewed package names the semester that becomes current; the previous one becomes previous, and no semester record is dropped
@@ -1239,8 +1249,7 @@ commands:
     kind: command
     admission: direct-user-gesture
     writes:
-    - curriculum/modules/**/units/**
-    - curriculum/resume.yaml
+    - ../reading-memory/diary/**
     invariants:
     - one active stage
     - the resume pointer names the stage this action made current and commits in the same transaction
@@ -1263,7 +1272,7 @@ commands:
     kind: command
     admission: direct-user-gesture
     writes:
-    - curriculum/modules/**/units/**
+    - ../reading-memory/diary/**
     invariants:
     - feedback is contextual
     - source identity is unchanged
@@ -1450,7 +1459,7 @@ commands:
     kind: command
     admission: direct-user-gesture
     writes:
-    - curriculum/modules/**/units/**
+    - ../reading-memory/diary/**
     invariants:
     - return stage is explicit
   detour.resolve:
@@ -1459,7 +1468,7 @@ commands:
     kind: command
     admission: direct-user-gesture
     writes:
-    - curriculum/modules/**/units/**
+    - ../reading-memory/diary/**
     invariants:
     - returns to originating stage
   review.prepare:
@@ -1493,7 +1502,7 @@ commands:
     cli_command: coordination-section-revise
     kind: command
     writes:
-    - work/COORDINATION.md
+    - ../reading-memory/diary/**
     invariants:
     - one existing coordination section; frontmatter and other section content are preserved
     - reviewed text is envelope-inline and bound to the exact previous file SHA-256, snapshot and coordination revision
@@ -1504,7 +1513,7 @@ commands:
     cli_command: workspace-next-action
     kind: command
     writes:
-    - work/active/**
+    - ../reading-memory/diary/**
     invariants:
     - one active workspace; archived or non-active workspaces refuse
     - only the Next Action section content changes; section editing is fence-aware and frontmatter is preserved
@@ -1549,6 +1558,17 @@ domain_capabilities:
     allowed_fields:
     - title
     - state
+  migration.private-progress-v76:
+    writes:
+    - curriculum/modules/**
+    - curriculum/programs/**
+    - curriculum/resume.yaml
+    - work/**
+    - archive/workspaces/**
+    - operations/migrations/private-progress-v76.yaml
+    invariants:
+    - moves once what the plan files say about him into his private diary, by tools/migrations/private_progress_v76.py (ADR-038)
+    - the new files laid together with the diary read exactly as before, record by record, or nothing changes
   relationship.create:
     writes:
     - operations/ai-actions/relationships.yaml

@@ -541,7 +541,7 @@
 
 "tools/learning_os/store/transactions.py":
   effect: canonical-engine
-  destinations: ["knowledge/**", "sources/**", "records/**", "work/**", "curriculum/**", "projects/**", "operations/transactions/**", "operations/legacy/**", "operations/goal-ledger.yaml", "operations/ai-actions/**", "operations/migrations/**", "archive/inbox/**", "generated/manifest.json"]
+  destinations: ["knowledge/**", "sources/**", "records/**", "work/**", "curriculum/**", "projects/**", "operations/transactions/**", "operations/legacy/**", "operations/goal-ledger.yaml", "operations/ai-actions/**", "operations/migrations/**", "archive/inbox/**", "archive/workspaces/**", "generated/manifest.json"]
   reason: "Sole canonical write engine. Recovery can also invalidate the stale generated manifest marker."
   witness: runtime
 

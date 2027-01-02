@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from learning_os.derive.projection.common import NOT_ABOUT_HIM
 from learning_os.derive.projection.common import md_header as _md_header
 from learning_os.domain.curriculum.lifecycle import is_retired
 from learning_os.domain.snapshot import Repo
@@ -229,7 +230,7 @@ def exam_spine_lines(repo: Repo) -> list[str]:
 
 
 def build_module_view(repo: Repo, generated_at: str) -> str:
-    lines = _md_header("Module view", generated_at)
+    lines = [*_md_header("Module view", generated_at), NOT_ABOUT_HIM, ""]
     lines.append("## Upcoming exam spine (registered attempts, sorted by date)")
     lines.append("")
     lines.extend(exam_spine_lines(repo))

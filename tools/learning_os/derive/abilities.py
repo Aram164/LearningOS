@@ -22,6 +22,7 @@ from learning_os.derive.learning_runtime import (
 from learning_os.domain.material_refs import matching_routes, unit_routes
 from learning_os.domain.snapshot import Repo
 from learning_os.store.contracts.json_schema import core_format_checker
+from learning_os.store.personal import ledger_text
 
 
 def _has_evidence_definition(ability: dict) -> bool:
@@ -157,10 +158,8 @@ def read_ability_observations(repo: Repo) -> list[dict]:
     corrected: set[str] = set()
     for workspace in sorted(repo.workspaces.values(), key=lambda row: row.id):
         path = runtime_path(repo.root, workspace.path.parent / "ability-observations.jsonl")
-        if not path.exists():
-            continue
         rel = path.relative_to(repo.root).as_posix()
-        for line_number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        for line_number, line in enumerate(ledger_text(repo, path).split("\n"), 1):
             if not line.strip():
                 continue
             try:

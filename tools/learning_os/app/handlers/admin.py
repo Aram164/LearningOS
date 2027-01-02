@@ -25,7 +25,8 @@ from learning_os.domain.render import replace_h2_section as _replace_h2_section
 from learning_os.domain.suggest import not_found
 from learning_os.store.codec import dump_yaml as _dump_yaml
 from learning_os.store.codec import render_frontmatter as _render_frontmatter
-from learning_os.store.layout import PathBoundaryError, read_bytes_inside
+from learning_os.store.layout import PathBoundaryError
+from learning_os.store.personal import coordination_page
 from learning_os.store.revisions import artifact_revision, load_revisions
 from learning_os.store.transactions import parse_expected_revisions
 
@@ -47,7 +48,7 @@ _DIGEST_RE = re.compile(r"sha256:[a-f0-9]{64}")
 
 
 
-@register("module.attempt.record", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("module.attempt.record", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def module_attempt(ctx: OpContext, req: dict) -> Result:
     """Record one exam attempt fact in the owning module's module.yaml."""
     if req["termin"] not in (1, 2, 3):
@@ -150,7 +151,7 @@ def module_attempt(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("module.sitting.update", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("module.sitting.update", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def module_sitting(ctx: OpContext, req: dict) -> Result:
     """Record one sitting's withdrawal deadline in the owning module.yaml."""
     if req["termin"] not in (1, 2, 3):
@@ -222,7 +223,7 @@ def module_sitting(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("module.status.update", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("module.status.update", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def module_status_update(ctx: OpContext, req: dict) -> Result:
     """Update a module's lifecycle status through GatewayEnvelopeV2."""
     root = ctx.root
@@ -255,8 +256,7 @@ def module_status_update(ctx: OpContext, req: dict) -> Result:
         ) from exc
     ctx.require_snapshot(req.get("expected_snapshot"))
     module_path = repo.module_origins[module_id]
-    data = yaml.safe_load(read_bytes_inside(root, module_path).decode("utf-8"))
-    data["status"] = status
+    data = {**repo.modules[module_id], "status": status}
     return Result(
         {
             "ok": True,
@@ -273,7 +273,7 @@ def module_status_update(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("coordination.section.revise", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("coordination.section.revise", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def coordination_section_revise(ctx: OpContext, req: dict) -> Result:
     """Revise one reviewed coordination section, never a curriculum record."""
     root = ctx.root
@@ -294,7 +294,7 @@ def coordination_section_revise(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     try:
-        original = read_bytes_inside(root, path)
+        original = coordination_page(ctx.repo())
     except (OSError, PathBoundaryError) as exc:
         message = f"cannot read coordination safely: {exc}"
         raise WriteRefused(
@@ -375,7 +375,8 @@ def coordination_section_revise(ctx: OpContext, req: dict) -> Result:
             "expected_snapshot": ctx.snapshot_id(),
             "expected_revisions": {"coordination": artifact_revision(
                 root, "coordination")},
-            "write_paths": ["work/COORDINATION.md"],
+            "write_paths": [],
+            "private_only": True,
         })
     try:
         expected_revisions = parse_expected_revisions(
@@ -398,7 +399,7 @@ def coordination_section_revise(ctx: OpContext, req: dict) -> Result:
     )
 
 
-@register("workspace.next-action.update", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("workspace.next-action.update", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def workspace_next_action(ctx: OpContext, req: dict) -> Result:
     """Replace one active workspace's Next Action section."""
     root = ctx.root
@@ -568,7 +569,7 @@ def _semester_fact(row: dict | None) -> dict | None:
 
 
 @register("program.semester.update", kind="command",
-           render_check=_render_creation_check, effects=OperationEffects.CANONICAL_WRITE)
+           render_check=_render_creation_check, effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def program_semester_update(ctx: OpContext, req: dict) -> Result:
     """Turn one program's current semester, from a reviewed package.
 

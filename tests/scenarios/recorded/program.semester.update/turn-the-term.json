@@ -1,154 +1,22 @@
 {
-  "canonical_changed": {
-    "curriculum/programs/program-bachelors.yaml": "049ba87a5b39dfd83db1a04134e94fd7eb8afde15cd86aed011a2e49f68cec97"
-  },
+  "canonical_changed": {},
   "exit": 0,
-  "idempotency_changed": {
-    "after": {
-      "entries": {
-        "KEY2": {
-          "capability": "program.semester.update",
-          "channel": "operator",
-          "intent_sha256": "INTENT1",
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "request_id": "KEY1",
-          "revisions": {
-            "program-bachelors": 1
-          },
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "transaction_id": "TX1"
-        }
-      },
-      "schema_version": 1,
-      "type": "transaction-idempotency-ledger"
-    },
-    "before": null
-  },
+  "idempotency_changed": {},
   "outcome": "ok",
-  "receipts": [
-    {
-      "artifact_revisions": {
-        "program-bachelors": {
-          "after": 1,
-          "before": 0
-        }
-      },
-      "authority": {
-        "capability_contract_version": 2,
-        "enforced": true,
-        "grants": [
-          {
-            "capability": "program.semester.update",
-            "declared_writes": [
-              "curriculum/programs/**"
-            ]
-          }
-        ]
-      },
-      "capability": "program.semester.update",
-      "committed_at": "2026-10-01T09:00:00+02:00",
-      "expected_revisions": {
-        "program-bachelors": 0
-      },
-      "id": "TX1",
-      "metadata": {
-        "data_roots_sha256": "sha256:ed63412c9c7f133d8b7dc51c6013b5c364bf08a7a87a05bf4e87fa8e43b0dd11",
-        "fingerprint_definition": 2
-      },
-      "request": {
-        "approval": {
-          "kind": "operator-approval",
-          "subject_sha256": "INTENT1"
-        },
-        "channel": "operator",
-        "idempotency_key": "KEY2",
-        "intent_sha256": "INTENT1",
-        "request_id": "KEY1"
-      },
-      "schema_version": 2,
-      "snapshot_after": "SNAP1",
-      "snapshot_before": "<FIXTURE_SNAPSHOT>",
-      "status": "committed",
-      "type": "transaction-receipt",
-      "writes": [
-        {
-          "created": false,
-          "path": "curriculum/programs/program-bachelors.yaml",
-          "sha256_after": "049ba87a5b39dfd83db1a04134e94fd7eb8afde15cd86aed011a2e49f68cec97",
-          "sha256_before": "ac37c2cd16ece5366eab9daee24177e0ad959cc32514370364fab1fe967da175"
-        }
-      ]
-    }
-  ],
-  "revisions_changed": {
-    "after": {
-      "revisions": {
-        "program-bachelors": 1,
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    },
-    "before": {
-      "revisions": {
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    }
-  },
-  "session_ledger_changed": {
-    "after": {
-      "commit_sha": null,
-      "paths": {
-        "curriculum/programs/program-bachelors.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "049ba87a5b39dfd83db1a04134e94fd7eb8afde15cd86aed011a2e49f68cec97",
-          "state": "file"
-        },
-        "operations/transactions/TX1.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER1",
-          "state": "file"
-        },
-        "operations/transactions/idempotency.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER2",
-          "state": "file"
-        },
-        "operations/transactions/revisions.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER3",
-          "state": "file"
-        }
-      },
-      "review": null,
-      "schema_version": 3,
-      "session_id": "channel:operator",
-      "state": "recording",
-      "version": 1
-    },
-    "before": null
-  },
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"program.semester.update\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"program_id\":\"program-bachelors\",\"current_semester_before\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\",\"status\":\"current\",\"order\":1},\"current_semester_after\":{\"id\":\"semester-wise-2026\",\"title\":\"WiSe 2026/27\",\"status\":\"current\",\"order\":2},\"semester_added\":true,\"module_listing\":{\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"listed_module_ids\":[\"module-demo\"],\"changed\":false},\"preserved\":\"exam outcomes, registrations, learner state and study work live in other records and are untouched\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"program-bachelors\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"program.semester.update\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"mode\":\"apply\",\"program_id\":\"program-bachelors\",\"current_semester_before\":{\"id\":\"semester-sose-2026\",\"title\":\"SoSe 2026\",\"status\":\"current\",\"order\":1},\"current_semester_after\":{\"id\":\"semester-wise-2026\",\"title\":\"WiSe 2026/27\",\"status\":\"current\",\"order\":2},\"semester_added\":true,\"module_listing\":{\"rule\":\"open learning modules: kind in (academic, project) and not compatibility_only and status not in (awaiting-grade, completed, archived, dropped)\",\"listed_module_ids\":[\"module-demo\"],\"changed\":false},\"preserved\":\"exam outcomes, registrations, learner state and study work live in other records and are untouched\",\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "program.semester.update",
     "error": null,
     "idempotency_key": "KEY2",
     "ok": true,
-    "receipt_path": "operations/transactions/TX1.yaml",
+    "receipt_path": null,
     "replayed": false,
     "request_id": "KEY1",
     "result": {
-      "artifact_revisions": {
-        "program-bachelors": 1
-      },
       "current_semester_after": {
         "id": "semester-wise-2026",
         "order": 2,
@@ -171,15 +39,14 @@
       },
       "ok": true,
       "preserved": "exam outcomes, registrations, learner state and study work live in other records and are untouched",
+      "private_only": true,
       "program_id": "program-bachelors",
-      "receipt_path": "operations/transactions/TX1.yaml",
       "replayed": false,
       "semester_added": true,
-      "snapshot_after": "SNAP1",
-      "transaction_id": "TX1"
+      "snapshot_after": "<FIXTURE_SNAPSHOT>"
     },
     "schema_version": 2,
-    "snapshot_after": "SNAP1",
-    "transaction_id": "TX1"
+    "snapshot_after": "<FIXTURE_SNAPSHOT>",
+    "transaction_id": null
   }
 }

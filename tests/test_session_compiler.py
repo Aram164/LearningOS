@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import approved_v2_envelope, run_v2_capability
+from gateway_helpers import approved_v2_envelope, as_he_sees, kept_privately, run_v2_capability
 from repo_builders import _add_material_overview, add_curriculum, run_los, write_yaml
 
 from learning_os.derive.learning_runtime import (
@@ -30,6 +30,7 @@ from learning_os.derive.projection.session_compiler import compile_session, repl
 from learning_os.derive.validation import validate
 from learning_os.store.contracts.json_schema import ContractValidationError
 from learning_os.store.loader import load_repo
+from learning_os.store.personal import ledger_text
 
 TARGET = {
     "concept": "concept-expected-value",
@@ -319,23 +320,22 @@ def envelope(root, req_id, **payload):
         artifact_ids=["workspace-demo"], idempotency_key="runtime-test-1")
 
 
-def test_gateway_append_receipt_retry_and_canonical_semantic_preservation(runtime_root):
+def test_gateway_append_stays_private_and_an_exact_retry_adds_nothing(runtime_root):
     _, req = inputs(runtime_root)
     before = {str(p): p.read_bytes() for d in ["knowledge", "sources", "curriculum"] for p in (runtime_root / d).rglob('*') if p.is_file()}
     request = envelope(runtime_root, req["id"], condition=["unfamiliar-example"], tags="explain-reason")
     result = run_v2_capability(runtime_root, request)
     assert result.returncode == 0, result.stdout + result.stderr
     response = json.loads(result.stdout)
-    ledger = runtime_root / "work/active/workspace-demo/observations.jsonl"
-    original = ledger.read_bytes()
-    assert json.loads(original)["id"] == response["result"]["observation_id"]
-    receipt = yaml.safe_load((runtime_root / response["result"]["receipt_path"]).read_text())
-    assert receipt["schema_version"] == 2
+    ledger = "work/active/workspace-demo/observations.jsonl"
+    row, = as_he_sees(runtime_root).private_rows[ledger]
+    assert row["id"] == response["result"]["observation_id"]
+    assert response["receipt_path"] is None and not (runtime_root / ledger).exists()
     replay = run_v2_capability(runtime_root, request)
     assert replay.returncode == 0, replay.stdout + replay.stderr
-    assert ledger.read_bytes() == original
+    assert len(kept_privately(runtime_root)) == 1
     assert all(Path(p).read_bytes() == data for p, data in before.items())
-    assert _collect_and_interpret(load_repo(runtime_root))[req["id"]]["status"] == "uncertain"
+    assert _collect_and_interpret(as_he_sees(runtime_root))[req["id"]]["status"] == "uncertain"
 
 
 @pytest.mark.parametrize("change", [{"requirement": "req-missing"}, {"workspace": "../escape"}, {"result": "mastered"}, {"activity": " "}])
@@ -438,8 +438,10 @@ def test_append_preserves_existing_ledger_without_trailing_newline(runtime_root)
     ledger.write_text(original)
     result = run_v2_capability(runtime_root, envelope(runtime_root, req["id"]))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert ledger.read_text().startswith(original + "\n")
-    assert len(ledger.read_text().splitlines()) == 2
+    assert ledger.read_text() == original, "earlier rows stay where they are"
+    seen = ledger_text(as_he_sees(runtime_root), ledger)
+    assert seen.startswith(original + "\n")
+    assert len(seen.splitlines()) == 2
 
 
 def _with_spare_intervention(runtime_root):
@@ -530,8 +532,8 @@ def test_explicit_correction_preserves_history_and_withdraws_old_credit(runtime_
     request = envelope(runtime_root, req["id"], result="incorrect", supersedes="observation-2", condition=["unfamiliar-example"])
     result = run_v2_capability(runtime_root, request)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert ledger.read_text().startswith(old)
-    interpreted = _collect_and_interpret(load_repo(runtime_root))[req["id"]]
+    assert ledger.read_text() == old
+    interpreted = _collect_and_interpret(as_he_sees(runtime_root))[req["id"]]
     assert interpreted["status"] == "fragile"
     assert interpreted["superseded_evidence_ids"] == ["observation-2"]
     assert len(interpreted["evidence_ids"]) == 3
@@ -540,7 +542,7 @@ def test_explicit_correction_preserves_history_and_withdraws_old_credit(runtime_
     repeated["approval"]["subject_sha256"] = intent_sha256(repeated)
     rejected = run_v2_capability(runtime_root, repeated)
     assert rejected.returncode != 0
-    assert len(ledger.read_text().splitlines()) == 3
+    assert len(kept_privately(runtime_root)) == 1
 
 
 def test_unreported_assistance_is_not_independent_evidence(runtime_root):

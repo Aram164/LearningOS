@@ -157,22 +157,27 @@ seal_envelope: guards auto: workspace-probe=0
 ## Submit the update
 
 ```scrut {interpolated: true}
-$ los capability workspace.next-action.update --payload-file "$TMPDIR/ws-na.json"
+$ los capability workspace.next-action.update --payload-file "$TMPDIR/ws-na.json" > "$TMPDIR/ws-na.reply.json" && cat "$TMPDIR/ws-na.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-ws-na-001","idempotency_key":"ws-na-001","capability":"workspace.next-action.update","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","result":{"ok":true,"workspace_id":"workspace-probe","path":"work/active/workspace-probe/CONTEXT.md","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"workspace-probe":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-ws-na-001","idempotency_key":"ws-na-001","capability":"workspace.next-action.update","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","result":{"ok":true,"workspace_id":"workspace-probe","path":"work/active/workspace-probe/CONTEXT.md","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the update and the plan file stayed put
+
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/ws-na.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_4" --capability workspace.next-action.update
+```
+
+## Reads show the new Next Action while the plan file stays untouched
 
 ```scrut
-$ $H/los-assert-receipt --last --capability workspace.next-action.update
+$ los inspect workspace-probe --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["next_action"])'
+Probe the next thing.
 ```
-
-## The workspace carries the new Next Action
 
 ```scrut
 $ grep -A 2 "## Next Action" work/active/workspace-probe/CONTEXT.md
 ## Next Action
 
-Probe the next thing.
+Do the probe thing.
 ```

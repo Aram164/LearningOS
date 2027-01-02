@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from gateway_helpers import saves
 from repo_builders import add_curriculum, run_los, write_yaml
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_proposals
@@ -341,16 +342,15 @@ def test_academic_capabilities_lifecycle_and_c02_consequences(
 
     assert handle_chat(world, _request(world, f"yes {code}", resume=True, chat_id=f"chat-apply-{case_id}"), lambda: "/fake/codex") == 0
     out_done = capsys.readouterr().out
-    assert "Applied the checked change (receipt " in out_done
+    assert "Applied the checked change (private notes)." in out_done
     after_inspect = _inspect_json(world, inspect_id)
     assert verify_after(after_inspect)
 
     # Duplicate confirmation must replay no extra transaction.
-    tx_count_before = len(list((world / "operations/transactions").glob("transaction-*.yaml")))
+    before_repeat = saves(world)
     assert handle_chat(world, _request(world, f"yes {code}", resume=True, chat_id=f"chat-apply-{case_id}"), lambda: "/fake/codex") == 0
     assert "already applied" in capsys.readouterr().out
-    tx_count_after = len(list((world / "operations/transactions").glob("transaction-*.yaml")))
-    assert tx_count_after == tx_count_before
+    assert saves(world) == before_repeat
 
 
 def test_academic_validation_refusals_stale_and_recovery(
@@ -449,12 +449,13 @@ def test_academic_validation_refusals_stale_and_recovery(
     # Replay after crash in `submitting` when package.yaml/envelope already removed!
     settled = load_proposal(state_dir, pid_rec)
     assert settled is not None and settled.receipt is not None
-    orig_tx = settled.receipt["transaction_id"]
+    kept = saves(world)
     crashed = replace(settled, receipt=None)
     crashed.save(state_dir, "submitting")
     replayed = reconcile_all(world, state_dir, req_rec.key)
     assert any(
         p.proposal_id == pid_rec and p.state == "committed" and p.receipt is not None
-        and p.receipt["transaction_id"] == orig_tx and p.receipt["replayed"] is True
+        and p.receipt["private_only"] is True and p.receipt["replayed"] is True
         for p in replayed
     )
+    assert saves(world) == kept

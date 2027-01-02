@@ -21,7 +21,7 @@ from learning_os.app.backup_manifest import (
 )
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_structured_file as _read_structured_file
-from learning_os.app.projection import fresh_manifest_and_repo as _fresh_manifest_and_repo
+from learning_os.app.projection import manifest_and_repo_as_he_sees as _manifest_and_repo
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.app.study_replies import (
@@ -48,7 +48,7 @@ from learning_os.store.diagnostics.resolver import (
 from learning_os.store.diagnostics.store import read_records
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import atomic_text as _atomic_text
-from learning_os.store.layout import PathBoundaryError, read_bytes_inside
+from learning_os.store.layout import PathBoundaryError
 from learning_os.store.legacy_archive import (
     inspect_legacy_archive,
     legacy_archive_lock_destination,
@@ -56,6 +56,7 @@ from learning_os.store.legacy_archive import (
     load_legacy_archive_lock,
 )
 from learning_os.store.materials.resolution import resolve_unit_scope_targets
+from learning_os.store.personal import coordination_page
 from learning_os.store.transactions import parse_expected_revisions
 
 
@@ -92,7 +93,7 @@ def record_payload(manifest, record_id):
     return payload
 
 
-def coordination_digest_fields(root: Path, sections) -> dict | None:
+def coordination_digest_fields(repo, sections) -> dict | None:
     """Whole-file plus per-section digests for the coordination record.
 
     The whole-file digest is the ``expected_content_sha256`` a
@@ -102,7 +103,7 @@ def coordination_digest_fields(root: Path, sections) -> dict | None:
     the undigested record instead of refusing a read.
     """
     try:
-        raw = read_bytes_inside(root, root / "work/COORDINATION.md")
+        raw = coordination_page(repo)
     except (OSError, PathBoundaryError):
         return None
     fields: dict = {
@@ -117,11 +118,11 @@ def coordination_digest_fields(root: Path, sections) -> dict | None:
     return fields
 
 
-def with_coordination_digests(root: Path, payload: dict) -> dict:
+def with_coordination_digests(repo, payload: dict) -> dict:
     """Attach coordination digests to an inspect payload, when it is one."""
     if not isinstance(payload, dict) or payload.get("type") != "coordination":
         return payload
-    fields = coordination_digest_fields(root, payload.get("sections"))
+    fields = coordination_digest_fields(repo, payload.get("sections"))
     if fields is None:
         return payload
     return {**payload, **fields}
@@ -301,7 +302,7 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
         snapshot = _snapshot(root)
-        manifest, repo = _fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        manifest, repo = _manifest_and_repo(root, snapshot_id=snapshot)
         location_cache: dict[str, Any] = {}
         route_index_cache: dict = {}
         records = []
@@ -312,7 +313,7 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
             if record is None:
                 record = lecture_point_payload(root, repo, record_id)
             if record is not None:
-                record = with_coordination_digests(root, record)
+                record = with_coordination_digests(repo, record)
                 record = with_unit_scope_targets(
                     repo,
                     record,
@@ -374,7 +375,7 @@ def _inspect_readable(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
         snapshot = _snapshot(root)
-        manifest, repo = _fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        manifest, repo = _manifest_and_repo(root, snapshot_id=snapshot)
         non_readable: list[dict] = []
         for item in queries:
             record = record_payload(manifest, item)
@@ -388,7 +389,7 @@ def _inspect_readable(ctx: OpContext, req: dict) -> Result:
             _snapshot(root, snapshot)
             if req.get("more_ids"):
                 return _inspect_batch(ctx, req)
-            payload = with_coordination_digests(root, non_readable[0])
+            payload = with_coordination_digests(repo, non_readable[0])
             payload = with_unit_scope_targets(repo, payload)
             return Result(payload)
 
@@ -466,7 +467,7 @@ def inspect(ctx: OpContext, req: dict) -> Result:
     if req.get("more_ids"):
         return _inspect_batch(ctx, req)
     root = ctx.root
-    manifest, repo = _fresh_manifest_and_repo(root)
+    manifest, repo = _manifest_and_repo(root)
     payload = record_payload(manifest, req["id"])
     if payload is None:
         payload = structural_payload(manifest, req["id"])
@@ -485,7 +486,7 @@ def inspect(ctx: OpContext, req: dict) -> Result:
             ),
             exit_code=2,
         )
-    payload = with_coordination_digests(root, payload)
+    payload = with_coordination_digests(repo, payload)
     payload = with_unit_scope_targets(repo, payload)
     payload = with_private_marks(root, repo, payload)
     return Result(payload)

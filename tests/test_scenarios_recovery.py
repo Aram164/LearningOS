@@ -38,9 +38,13 @@ TOOLS_DIR = REPO_ROOT / "tools"
 FIXTURE_NOW = "2026-10-01T09:00:00+02:00"
 FIXTURE_MTIME = "2026-09-28T09:00:00+02:00"
 
-STAGE_REQUEST = {"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"}
-STAGE_ARTIFACTS = ["unit-demo-l01", "study-map-demo-l01"]
+NOTE_CAPABILITY = "unit.note.append"
+NOTE_REQUEST = {
+    "unit_id": "unit-demo-l01",
+    "title": "Recovery probe",
+    "text": "Exercise multi-file transaction crash points.",
+}
+NOTE_ARTIFACTS = ["unit-demo-l01"]
 
 
 @pytest.fixture(autouse=True)
@@ -299,12 +303,12 @@ def _crash_leaving_armed_journal(ctx: _RecoveryContext, wrapper: Path,
     before_tree = arch_effects.capture_tree(ctx.root)
     before_receipts = _receipt_names(ctx.root)
     _, envelope_path = _envelope(
-        ctx, capability="stage.progress.update", request=dict(STAGE_REQUEST),
-        artifact_ids=list(STAGE_ARTIFACTS), key=key)
+        ctx, capability=NOTE_CAPABILITY, request=dict(NOTE_REQUEST),
+        artifact_ids=list(NOTE_ARTIFACTS), key=key)
     marker = ctx.workdir / f"marker-{key}"
     crashed = scenario_harness.launch(
         ctx, _crash_argv(wrapper, _capability_argv(
-            ctx, envelope_path, "stage.progress.update")),
+            ctx, envelope_path, NOTE_CAPABILITY)),
         extra_env=crash_points.crash_env(
             point="after-first-write", marker=marker, tools_dir=TOOLS_DIR))
     assert crashed.returncode == crash_points.CRASH_EXIT, \
@@ -396,12 +400,12 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str, 
     before_tree = arch_effects.capture_tree(ctx.root)
     before_receipts = _receipt_names(ctx.root)
     _, envelope_path = _envelope(
-        ctx, capability="stage.progress.update", request=dict(STAGE_REQUEST),
-        artifact_ids=list(STAGE_ARTIFACTS), key=key)
+        ctx, capability=NOTE_CAPABILITY, request=dict(NOTE_REQUEST),
+        artifact_ids=list(NOTE_ARTIFACTS), key=key)
     marker = ctx.workdir / f"marker-{point}"
     crashed = scenario_harness.launch(
         ctx, _crash_argv(wrapper, _capability_argv(
-            ctx, envelope_path, "stage.progress.update")),
+            ctx, envelope_path, NOTE_CAPABILITY)),
         extra_env=crash_points.crash_env(
             point=point, marker=marker, tools_dir=TOOLS_DIR))
     assert crashed.returncode == crash_points.CRASH_EXIT, \
@@ -425,7 +429,7 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str, 
 
         # The same envelope still commits afterwards: the crash left no poison.
         retried = scenario_harness.launch(
-            ctx, _capability_argv(ctx, envelope_path, "stage.progress.update"))
+            ctx, _capability_argv(ctx, envelope_path, NOTE_CAPABILITY))
         assert retried.returncode == 0, \
             retried.stderr[-2000:] or retried.stdout[-2000:]
         retried_response = _response(retried)
@@ -463,7 +467,7 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str, 
     assert arch_effects.capture_tree(ctx.root) == committed_tree
 
     replayed = scenario_harness.launch(
-        ctx, _capability_argv(ctx, envelope_path, "stage.progress.update"))
+        ctx, _capability_argv(ctx, envelope_path, NOTE_CAPABILITY))
     replayed_response = _response(replayed)
     if has_commit:
         assert replayed.returncode == 0, replayed.stdout[-2000:] or replayed.stderr[-2000:]

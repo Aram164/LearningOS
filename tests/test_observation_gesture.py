@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from gateway_helpers import run_v2_capability
+from gateway_helpers import as_he_sees, kept_privately, run_v2_capability
 from repo_builders import _add_material_overview, add_curriculum, run_los, write_yaml
 
 from learning_os.app.admission import (
@@ -85,9 +85,9 @@ def test_observe_records_evidence_without_envelope(observe_repo: Path):
     assert result["ok"] is True
     assert result["workspace_id"] == "workspace-demo"
     assert result["observation_id"].startswith("observation-")
-    ledger = observe_repo / "work/active/workspace-demo/observations.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    ledger = "work/active/workspace-demo/observations.jsonl"
+    assert not (observe_repo / ledger).exists()
+    rows = as_he_sees(observe_repo).private_rows[ledger]
     assert len(rows) == 1
     row = rows[0]
     assert row["id"] == result["observation_id"]
@@ -95,11 +95,9 @@ def test_observe_records_evidence_without_envelope(observe_repo: Path):
     assert row["result"] == "partial"
     assert row["context"] == "3/5, missed the asymptotic case"
     assert row["requirement_sha256"].startswith("sha256:")
-    receipt = yaml.safe_load(
-        (observe_repo / result["receipt_path"]).read_text(encoding="utf-8"))
-    assert receipt["schema_version"] == 2
-    assert receipt["request"]["approval"]["kind"] == "direct-user-gesture"
-    assert receipt["capability"] == "learner.observation.append"
+    assert result["private_only"] is True and "receipt_path" not in result
+    entry, = kept_privately(observe_repo)
+    assert entry["source"] == "operator"
 
 
 def test_observe_correction_path_uses_supersedes(observe_repo: Path):
@@ -111,9 +109,7 @@ def test_observe_correction_path_uses_supersedes(observe_repo: Path):
                      "--activity", "exercise", "--result", "partial",
                      "--supersedes", first_id)
     assert second.returncode == 0, second.stderr
-    ledger = observe_repo / "work/active/workspace-demo/observations.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    rows = as_he_sees(observe_repo).private_rows["work/active/workspace-demo/observations.jsonl"]
     assert [row.get("supersedes") for row in rows] == [None, first_id]
 
 
@@ -161,7 +157,8 @@ def test_allowlisted_gesture_envelope_keeps_the_full_ceremony(
     assert proc.returncode == 0, proc.stdout
     response = json.loads(proc.stdout)
     assert response["ok"] is True
-    assert response["result"]["artifact_revisions"] == {"workspace-demo": 1}
+    assert response["result"]["private_only"] is True
+    assert len(kept_privately(observe_repo)) == 1
 
 
 def test_an_agent_origin_semantic_request_is_still_refused(observe_repo: Path):
@@ -311,8 +308,8 @@ def test_stating_a_condition_did_not_hold_is_recorded_and_explained(observe_repo
     assert result["refuted_conditions"] == ["unfamiliar-example"]
     assert "different situation" in result["interpretation_notice"]
     assert "resets nothing" in result["interpretation_notice"]
-    ledger = (observe_repo / "work/active/workspace-demo/observations.jsonl")
-    recorded = json.loads(ledger.read_text(encoding="utf-8").strip().splitlines()[-1])
+    recorded = as_he_sees(observe_repo).private_rows[
+        "work/active/workspace-demo/observations.jsonl"][-1]
     assert recorded["conditions_not_met"] == ["unfamiliar-example"]
     assert recorded["conditions"] == []
 
@@ -410,9 +407,8 @@ def test_ability_records_are_admitted_from_the_app_and_nowhere_else(
         ability_repo, "learner.ability-observation.append", payload, key, revisions))
     assert written.returncode == 0, written.stdout
     assert json.loads(written.stdout)["ok"] is True
-    ledger = ability_repo / "work/active/workspace-demo/ability-observations.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    rows = as_he_sees(ability_repo).private_rows[
+        "work/active/workspace-demo/ability-observations.jsonl"]
     assert len(rows) == 1
     assert rows[0]["confirmation_ref"] == payload["confirmation_ref"]
     assert rows[0]["confirmed_by"] == "learner"

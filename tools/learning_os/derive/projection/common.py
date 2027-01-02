@@ -59,6 +59,11 @@ def md_header(title: str, generated_at: str) -> list[str]:
     ]
 
 
+#: For a page that once showed him: generated pages are the plan alone (ADR-038).
+NOT_ABOUT_HIM = ("> The plan alone. Exam attempts, grades, terms, next steps and results are private: "
+                 "`los status`, `los resume` or the app.")
+
+
 def json_header(generated_at: str) -> dict:
     return {
         "warning": "GENERATED file - do not edit; rebuilt by python tools/generate.py",

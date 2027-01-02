@@ -15,9 +15,9 @@ Record bounded disposable operation traces and diagnostic evidence.
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `contracts`, `domain`, `evidence`, `loading`, `transactions`.
+Depends on: `contracts`, `domain`, `evidence`, `loading`, `private-memory`, `transactions`.
 
-Used by: `cli-adapter`, `materials`, `operation-handlers`, `operation-pipeline`, `transactions`.
+Used by: `cli-adapter`, `materials`, `operation-handlers`, `operation-pipeline`, `personal-progress`, `transactions`.
 <!-- system-map:end -->
 
 ## Invariants

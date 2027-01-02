@@ -38,6 +38,7 @@ and what it still drags along run `tools/system_map.py --after [BASE]`.
 - `operation-handlers` — Translate each operation family into read results or bounded write proposals.
 - `operation-pipeline` — Admit, lock, dispatch and settle one operation through the shared application boundary.
 - `package-root` — Expose package metadata from the declared project version.
+- `personal-progress` — Save what he did into his private diary, apart from the public plan.
 - `plan-gate` — Preflight reviewed plan packages and bind proposed learning changes to their evidence.
 - `practice` — The practice verification sidecar and its one-way LearnKit export: loading
 `knowledge/practice-index.yaml`, item eligibility, and append-only card

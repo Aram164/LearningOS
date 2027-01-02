@@ -120,6 +120,12 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
    which: the V2 `code` field names it (`STALE_SNAPSHOT` when the snapshot
    moved, `REVISION_CONFLICT` when a revision guard or the reviewed package
    hash mismatches). Re-read the named state and re-seal.
+   Capabilities that record only his private progress, exam records, current
+   semester, source feedback, detours, evidence ledgers, coordination sections,
+   or workspace next actions keep the same envelope approval and guards, write
+   only to his private diary (ADR-038), and return `transaction_id: null`,
+   `receipt_path: null`, `result.private_only: true`, and the unchanged
+   `snapshot_after`.
 
    If the submit produced no reliable outcome at all — the response was
    lost, the process died, or the exit status cannot say whether the write

@@ -1,200 +1,34 @@
 {
-  "canonical_changed": {
-    "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml": "278a26a8b19cad76c0ca194bcccf64b51f2c02591afaaa66c589c487093625da",
-    "curriculum/resume.yaml": "e0b8f589a8e6dfc18a44e7f2727aa7962470d89ed0a5ab1e168d52810e8d851e"
-  },
+  "canonical_changed": {},
   "exit": 0,
-  "idempotency_changed": {
-    "after": {
-      "entries": {
-        "KEY2": {
-          "capability": "stage.progress.update",
-          "channel": "operator",
-          "intent_sha256": "INTENT1",
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "request_id": "KEY1",
-          "revisions": {
-            "study-map-demo-l01": 1,
-            "unit-demo-l01": 4
-          },
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "transaction_id": "TX1"
-        }
-      },
-      "schema_version": 1,
-      "type": "transaction-idempotency-ledger"
-    },
-    "before": null
-  },
+  "idempotency_changed": {},
   "outcome": "ok",
-  "receipts": [
-    {
-      "artifact_revisions": {
-        "study-map-demo-l01": {
-          "after": 1,
-          "before": 0
-        },
-        "unit-demo-l01": {
-          "after": 4,
-          "before": 3
-        }
-      },
-      "authority": {
-        "capability_contract_version": 2,
-        "enforced": true,
-        "grants": [
-          {
-            "capability": "stage.progress.update",
-            "declared_writes": [
-              "curriculum/modules/**/units/**",
-              "curriculum/resume.yaml"
-            ]
-          }
-        ]
-      },
-      "capability": "stage.progress.update",
-      "committed_at": "2026-10-01T09:00:00+02:00",
-      "expected_revisions": {
-        "study-map-demo-l01": 0,
-        "unit-demo-l01": 3
-      },
-      "id": "TX1",
-      "metadata": {
-        "data_roots_sha256": "sha256:6ffc5914f848042b33b5930db7b8378aeef9a2f7a62616c7f92f99c0b5b78c0c",
-        "fingerprint_definition": 2
-      },
-      "request": {
-        "approval": {
-          "kind": "operator-approval",
-          "subject_sha256": "INTENT1"
-        },
-        "channel": "operator",
-        "idempotency_key": "KEY2",
-        "intent_sha256": "INTENT1",
-        "request_id": "KEY1"
-      },
-      "schema_version": 2,
-      "snapshot_after": "SNAP1",
-      "snapshot_before": "<FIXTURE_SNAPSHOT>",
-      "status": "committed",
-      "type": "transaction-receipt",
-      "writes": [
-        {
-          "created": false,
-          "path": "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml",
-          "sha256_after": "278a26a8b19cad76c0ca194bcccf64b51f2c02591afaaa66c589c487093625da",
-          "sha256_before": "506b0fdd350e11960069e09ffd099e7ac616076a8b3425557614e9167bbfe141"
-        },
-        {
-          "created": false,
-          "path": "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml",
-          "sha256_after": "02dd8b658f2eceeb04ae9405f545f95ac719226a52f6d1690985403647476dc1",
-          "sha256_before": "02dd8b658f2eceeb04ae9405f545f95ac719226a52f6d1690985403647476dc1"
-        },
-        {
-          "created": false,
-          "path": "curriculum/resume.yaml",
-          "sha256_after": "e0b8f589a8e6dfc18a44e7f2727aa7962470d89ed0a5ab1e168d52810e8d851e",
-          "sha256_before": "1360307adc4f3cf81ae20860966e3e53d87eb779bfed8284ca970314c58fd858"
-        }
-      ]
-    }
-  ],
-  "revisions_changed": {
-    "after": {
-      "revisions": {
-        "study-map-demo-l01": 1,
-        "unit-demo-l01": 4
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    },
-    "before": {
-      "revisions": {
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    }
-  },
-  "session_ledger_changed": {
-    "after": {
-      "commit_sha": null,
-      "paths": {
-        "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "278a26a8b19cad76c0ca194bcccf64b51f2c02591afaaa66c589c487093625da",
-          "state": "file"
-        },
-        "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "02dd8b658f2eceeb04ae9405f545f95ac719226a52f6d1690985403647476dc1",
-          "state": "file"
-        },
-        "curriculum/resume.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "e0b8f589a8e6dfc18a44e7f2727aa7962470d89ed0a5ab1e168d52810e8d851e",
-          "state": "file"
-        },
-        "operations/transactions/TX1.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER1",
-          "state": "file"
-        },
-        "operations/transactions/idempotency.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER2",
-          "state": "file"
-        },
-        "operations/transactions/revisions.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER3",
-          "state": "file"
-        }
-      },
-      "review": null,
-      "schema_version": 3,
-      "session_id": "channel:operator",
-      "state": "recording",
-      "version": 1
-    },
-    "before": null
-  },
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"stage.progress.update\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"unit_id\":\"unit-demo-l01\",\"stage_id\":\"stage-demo-pending\",\"status\":\"active\",\"map_status\":\"active\",\"current_stage\":\"stage-demo-pending\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"study-map-demo-l01\":1,\"unit-demo-l01\":4},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"stage.progress.update\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"unit_id\":\"unit-demo-l01\",\"stage_id\":\"stage-demo-pending\",\"status\":\"active\",\"map_status\":\"active\",\"current_stage\":\"stage-demo-pending\",\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "stage.progress.update",
     "error": null,
     "idempotency_key": "KEY2",
     "ok": true,
-    "receipt_path": "operations/transactions/TX1.yaml",
+    "receipt_path": null,
     "replayed": false,
     "request_id": "KEY1",
     "result": {
-      "artifact_revisions": {
-        "study-map-demo-l01": 1,
-        "unit-demo-l01": 4
-      },
       "current_stage": "stage-demo-pending",
       "map_status": "active",
       "ok": true,
-      "receipt_path": "operations/transactions/TX1.yaml",
+      "private_only": true,
       "replayed": false,
-      "snapshot_after": "SNAP1",
+      "snapshot_after": "<FIXTURE_SNAPSHOT>",
       "stage_id": "stage-demo-pending",
       "status": "active",
-      "transaction_id": "TX1",
       "unit_id": "unit-demo-l01"
     },
     "schema_version": 2,
-    "snapshot_after": "SNAP1",
-    "transaction_id": "TX1"
+    "snapshot_after": "<FIXTURE_SNAPSHOT>",
+    "transaction_id": null
   }
 }

@@ -62,6 +62,7 @@ from learning_os.derive.validation.plan_rigor import (
     refresh_prose_only_angle_reviews as _refresh_angle_reviews,
 )
 from learning_os.domain.failures import NotFound, RevisionConflict, StudyFenceRefused, WriteRefused
+from learning_os.domain.personal import Change, plan_says
 from learning_os.domain.plan_import import ack_shape_problems as _ack_shape_problems
 from learning_os.domain.plan_import import (
     apply_material_synthesis_patch as _apply_synthesis_patch,
@@ -1171,6 +1172,8 @@ def module_create(ctx: OpContext, req: dict) -> Result:
             "bad-source-map-name",
         )
     problems = _creation_record_problems(root, "module.schema.json", record)
+    if record.get("kind") == "academic" and not record.get("semester"):
+        problems.append("module: an academic module needs the 'semester' he takes it in")
     if problems:
         _plan_refuse(ctx, "the module record does not satisfy its schema",
                      "bad-module-record", extra=tuple(problems))
@@ -1200,8 +1203,14 @@ def module_create(ctx: OpContext, req: dict) -> Result:
         )
 
     module_dir = root / "curriculum" / "modules" / module_id
+    # The package may say which term he takes it in and when he is examined. That is about him:
+    # the public record gets the plan's own words, his diary gets the rest (ADR-038).
+    plan_words = plan_says("module", record)
+    about_him = tuple(Change(f"module:{module_id}", name, record[name], module_id) for name in plan_words)
+    public = {name: value for name, value in {**record, **plan_words}.items() if value is not None}
+    kept = {"kept_privately": sorted(plan_words)} if plan_words else {}
     writes: dict[Path, str] = {
-        module_dir / "module.yaml": _dump_yaml(record),
+        module_dir / "module.yaml": _dump_yaml(public),
         module_dir / "source-map.yaml": _dump_yaml(source_map),
     }
     package_sha = "sha256:" + hashlib.sha256(package_bytes).hexdigest()
@@ -1222,6 +1231,7 @@ def module_create(ctx: OpContext, req: dict) -> Result:
             "reviewed_file_sha256": package_sha,
             "changes": "present",
             "module_listing": listing,
+            **kept,
             "gateway_envelope": prepare_review_envelope(
                 "module.create",
                 {"file": str(source), "file_sha256": package_sha},
@@ -1239,6 +1249,7 @@ def module_create(ctx: OpContext, req: dict) -> Result:
                 writes=writes,
                 artifact_ids=[module_id],
                 expected_revisions=expected_revisions,
+                about_him=about_him,
             ),
         )
 
@@ -1255,7 +1266,7 @@ def module_create(ctx: OpContext, req: dict) -> Result:
     def finish_module_create(confirmation):
         return {"ok": True, "mode": "apply", "module_id": module_id,
                 "files_written": len(writes), "module_listing": listing,
-                **confirmation}
+                **kept, **confirmation}
 
     return Result(
         ResponsePayload({"ok": True}, finish_module_create({}),
@@ -1265,6 +1276,7 @@ def module_create(ctx: OpContext, req: dict) -> Result:
             writes=writes,
             artifact_ids=[module_id],
             expected_revisions=expected_revisions,
+            about_him=about_him,
         ),
     )
 

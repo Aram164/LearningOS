@@ -123,15 +123,20 @@ $ $H/los-seal --guards-from "$TMPDIR/s18-dep-check.json" --request-id request-s1
 ```
 
 ```scrut {interpolated: true}
-$ los capability coordination.section.revise --payload-file "$TMPDIR/s18-dep.json"
+$ los capability coordination.section.revise --payload-file "$TMPDIR/s18-dep.json" > "$TMPDIR/s18-dep.reply.json" && cat "$TMPDIR/s18-dep.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s18-dep","idempotency_key":"s18-dep","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"section":"Dependencies","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"coordination":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s18-dep","idempotency_key":"s18-dep","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"section":"Dependencies","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the revision and the snapshot stayed put
+
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s18-dep.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_2" --capability coordination.section.revise
+```
 
 ```scrut
-$ $H/los-assert-receipt --last --capability coordination.section.revise
+$ los inspect coordination --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["sections"]["Dependencies"])'
+workspace-probe-course waits on module-demo lectures.
 ```
 
 ## Rebuild and validate with the documented commands

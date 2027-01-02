@@ -871,7 +871,7 @@ def _prove_cli_stale_snapshot(mini_repo: Path, tmp_path: Path,
     manifest = {"records": [{"id": "project-demo", "type": "project"},
                             {"id": "note-demo", "type": "note"}]}
     monkeypatch.setattr(platform, "_snapshot", flapping)
-    monkeypatch.setattr(platform, "_fresh_manifest_and_repo",
+    monkeypatch.setattr(platform, "_manifest_and_repo",
                         lambda root, snapshot_id=None: (manifest, None))
     try:
         args = los.build_parser().parse_args(

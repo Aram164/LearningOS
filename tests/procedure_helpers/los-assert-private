@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Assert a private-only save answered and landed in the diary without moving the plan.
+
+Usage:
+  los-assert-private --reply FILE --snapshot SNAP [--capability NAME] [--op-id KEY]
+
+Checks:
+- The JSON reply has ok=true, transaction_id=null (or absent on direct CLI),
+  receipt_path=null (or absent on direct CLI), private_only=true (under result
+  for GatewayEnvelopeV2, or top-level for direct CLI), and snapshot_after==SNAP.
+- The canonical snapshot of LOS_FX is still SNAP (no plan file or receipt moved).
+- The private diary holds a batch with reply.private_only=true matching the op_id
+  (from --op-id or the reply's idempotency_key) when given, or as its newest batch.
+
+Silent on success.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _venv_python() -> None:
+    """Re-exec under the checkout's venv so third-party imports resolve."""
+    repo = os.environ.get("LOS_REPO")
+    if not repo:
+        return
+    venv = os.path.join(repo, ".venv")
+    venv_py = os.path.join(venv, "bin", "python")
+    if (os.path.exists(venv_py)
+            and os.path.realpath(sys.prefix) != os.path.realpath(venv)):
+        os.execv(venv_py, [venv_py, os.path.abspath(__file__), *sys.argv[1:]])
+
+
+_venv_python()
+
+
+def _fail(msg: str) -> int:
+    print(f"los-assert-private: {msg}", file=sys.stderr)
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="los-assert-private")
+    parser.add_argument("--reply", required=True, help="JSON reply file from the private save")
+    parser.add_argument("--snapshot", required=True, help="Expected unchanged canonical snapshot")
+    parser.add_argument("--capability", help="Expected gateway capability name")
+    parser.add_argument("--op-id", help="Expected diary op_id (defaults to reply idempotency_key)")
+    args = parser.parse_args(argv)
+
+    repo = os.environ.get("LOS_REPO")
+    fx = os.environ.get("LOS_FX")
+    if not repo or not fx:
+        print("los-assert-private: LOS_REPO and LOS_FX must be set", file=sys.stderr)
+        return 2
+
+    try:
+        payload = json.loads(Path(args.reply).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return _fail(f"cannot read reply {args.reply}: {exc}")
+    if not isinstance(payload, dict):
+        return _fail(f"reply {args.reply} is not a JSON object")
+
+    if payload.get("ok") is not True:
+        return _fail(f"reply ok is {payload.get('ok')!r}, want True")
+
+    is_gateway = payload.get("schema_version") == 2 and isinstance(payload.get("result"), dict)
+    if is_gateway:
+        if args.capability and payload.get("capability") != args.capability:
+            return _fail(
+                f"capability {payload.get('capability')!r}, want {args.capability!r}")
+        if payload.get("transaction_id") is not None:
+            return _fail(f"transaction_id is {payload.get('transaction_id')!r}, want None")
+        if payload.get("receipt_path") is not None:
+            return _fail(f"receipt_path is {payload.get('receipt_path')!r}, want None")
+        result = payload["result"]
+        if result.get("private_only") is not True:
+            return _fail(f"result.private_only is {result.get('private_only')!r}, want True")
+        if payload.get("snapshot_after") != args.snapshot:
+            return _fail(
+                f"snapshot_after {payload.get('snapshot_after')!r}, want {args.snapshot!r}")
+        if result.get("snapshot_after") != args.snapshot:
+            return _fail(
+                f"result.snapshot_after {result.get('snapshot_after')!r}, want {args.snapshot!r}")
+        want_op_id = args.op_id or payload.get("idempotency_key")
+    else:
+        if payload.get("transaction_id") is not None:
+            return _fail(f"transaction_id is {payload.get('transaction_id')!r}, want None")
+        if payload.get("receipt_path") is not None:
+            return _fail(f"receipt_path is {payload.get('receipt_path')!r}, want None")
+        if payload.get("private_only") is not True:
+            return _fail(f"private_only is {payload.get('private_only')!r}, want True")
+        if payload.get("snapshot_after") != args.snapshot:
+            return _fail(
+                f"snapshot_after {payload.get('snapshot_after')!r}, want {args.snapshot!r}")
+        want_op_id = args.op_id
+
+    sys.path.insert(0, os.path.join(repo, "tools"))
+    from learning_os.store.diary import DiaryStore
+    from learning_os.store.fingerprint import snapshot
+
+    root = Path(fx)
+    current_snap = snapshot(root)
+    if current_snap != args.snapshot:
+        return _fail(f"canonical snapshot moved to {current_snap!r}, want {args.snapshot!r}")
+
+    batches = DiaryStore(root).read_batches()
+    if not batches:
+        return _fail("private diary has no batches")
+    if want_op_id:
+        matches = [b for b in batches if b.get("op_id") == want_op_id]
+        if not matches:
+            return _fail(f"private diary has no batch for op_id {want_op_id!r}")
+        batch = matches[-1]
+    else:
+        batch = batches[-1]
+    reply = batch.get("reply")
+    if not isinstance(reply, dict) or reply.get("private_only") is not True:
+        return _fail(f"diary batch {batch.get('op_id')!r} lacks reply.private_only=True")
+    if not batch.get("events"):
+        return _fail(f"diary batch {batch.get('op_id')!r} has no events")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

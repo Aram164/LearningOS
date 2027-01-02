@@ -1,0 +1,11 @@
+id: module-demo
+type: module
+kind: academic
+area_id: program-bachelors
+institution: HU Berlin
+title: Demo Module
+status: planned
+unit_order:
+- unit-demo-l01
+source_map: source-map.yaml
+attempts: []

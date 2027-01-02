@@ -7,7 +7,7 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{\"ok\":true,\"section\":\"Priorities\",\"before\":\"(none)\",\"after\":\"Preview only.\",\"expected_content_sha256\":\"sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655\",\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"expected_revisions\":{\"coordination\":0},\"write_paths\":[\"work/COORDINATION.md\"]},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{\"ok\":true,\"section\":\"Priorities\",\"before\":\"(none)\",\"after\":\"Preview only.\",\"expected_content_sha256\":\"sha256:667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655\",\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"expected_revisions\":{\"coordination\":0},\"write_paths\":[],\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "coordination.section.revise",
     "error": null,
@@ -25,10 +25,9 @@
       },
       "expected_snapshot": "<FIXTURE_SNAPSHOT>",
       "ok": true,
+      "private_only": true,
       "section": "Priorities",
-      "write_paths": [
-        "work/COORDINATION.md"
-      ]
+      "write_paths": []
     },
     "schema_version": 2,
     "snapshot_after": null,

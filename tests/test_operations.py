@@ -25,16 +25,15 @@ def _write(mini: Path, key: str, **overrides) -> dict | None:
     from learning_os.store.contracts.gateway import intent_sha256
 
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update",
-        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"},
-        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+        mini, capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "text": "A line of his."},
+        artifact_ids=["unit-demo-l01"],
         idempotency_key=key)
     envelope.update(overrides)
     envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
     proc = subprocess.run(
         [sys.executable, str(LOS), "--root", str(mini), "capability",
-         "stage.progress.update", "--payload-file", "-"],
+         "unit.note.append", "--payload-file", "-"],
         input=json.dumps(envelope), capture_output=True, text=True,
         timeout=120)
     try:
@@ -138,7 +137,7 @@ def test_list_diagnoses_only_the_requested_recent_operations(tmp_path, monkeypat
             "span_id": "b" * 16, "parent_span_id": None,
             "kind": "span-start", "name": "attempt",
             "stage": None, "status": "ok",
-            "attributes": {"capability": "stage.progress.update"},
+            "attributes": {"capability": "unit.note.append"},
         })
         for index, op in enumerate(ops)) + "\n", encoding="utf-8")
     calls = []
@@ -185,7 +184,7 @@ def test_malformed_authority_leaves_unrelated_operations_inspectable(tmp_path: P
     authority = collect_authority(
         mini, request_id="request-ops-badauthority-ok",
         idempotency_key="ops-badauthority-ok",
-        capability="stage.progress.update")
+        capability="unit.note.append")
     assert bad.relative_to(mini).as_posix() in authority.unreadable_authority
     # A corrupt ledger degrades the same way: no crash, ambiguity recorded.
     ledger = mini / "operations" / "transactions" / "idempotency.yaml"

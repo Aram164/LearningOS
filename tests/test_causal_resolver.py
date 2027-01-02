@@ -116,7 +116,7 @@ def test_replay_links_attempts_causally(resolved: dict):
 
 def _authority(**overrides) -> AuthorityEvidence:
     base = {"request_id": "request-x", "idempotency_key": "x",
-            "capability": "stage.progress.update"}
+            "capability": "unit.note.append"}
     base.update(overrides)
     return AuthorityEvidence(**base)
 
@@ -245,7 +245,7 @@ def test_collector_reads_only(mini_repo: Path, tmp_path: Path):
               for path in sorted(mini_repo.rglob("*")) if path.is_file()}
     collect_authority(mini_repo, request_id="request-absent",
                       idempotency_key="absent",
-                      capability="stage.progress.update")
+                      capability="unit.note.append")
     after = {path: path.read_bytes()
              for path in sorted(mini_repo.rglob("*")) if path.is_file()}
     assert before == after

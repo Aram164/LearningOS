@@ -500,7 +500,8 @@ def test_close_module_transcript_uses_gateway():
     text = (PROCEDURES / "close-a-module.md").read_text(encoding="utf-8")
     assert "$H/los-seal --capability module.status.update" in text
     assert "los capability module.status.update" in text
-    assert "$H/los-assert-receipt --last --capability module.status.update" in text
+    assert "$H/los-assert-private " in text
+    assert "--capability module.status.update" in text
     assert "$H/los-seal --capability workspace.complete" in text
     assert "los capability workspace.complete" in text
     assert "$H/los-assert-receipt --last --capability workspace.complete" in text

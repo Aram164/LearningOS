@@ -180,7 +180,10 @@ current version is declared in `system/contracts/manifest-contract.yaml` and
 enforced by the producer on every build, so the version announced and the shape
 published cannot disagree. This is separate from the canonical record format,
 whose current version is declared in `system/contracts/data-contract.yaml`.
-They version different things and move independently. The manifest contains
+They version different things and move independently. `generated/manifest.json`
+holds the plan alone (ADR-038); `los` reads lay his private diary over it when
+the session may see him, and `private-overview` serves the private overlay to
+the app without writing personal state into `generated/`. The manifest contains
 programs, semesters, partitioned modules,
 components, units, study maps, stages, source maps, topics, joins, progress,
 resume pointer, structured academic deadlines (registered attempts, available

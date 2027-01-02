@@ -26,6 +26,7 @@ from learning_os.derive.validation.curriculum import ChecksCurriculum
 from learning_os.derive.validation.generated import ChecksGenerated
 from learning_os.derive.validation.hygiene import ChecksHygiene
 from learning_os.derive.validation.materials import ChecksMaterials
+from learning_os.derive.validation.personal import ChecksPersonal
 from learning_os.derive.validation.plan_rigor import ChecksPlanRigor
 from learning_os.derive.validation.projects import ChecksProjects
 from learning_os.derive.validation.references import ChecksReferences
@@ -45,7 +46,7 @@ from learning_os.store.derived.remembered import content_key, remembered
 from learning_os.store.fs import iter_non_symlink_files
 
 
-class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene, ChecksMaterials, ChecksPlanRigor, ChecksProjects, ChecksReferences, ChecksRegistries, ChecksStructure):
+class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene, ChecksMaterials, ChecksPersonal, ChecksPlanRigor, ChecksProjects, ChecksReferences, ChecksRegistries, ChecksStructure):
 
     def __init__(self, repo: Repo, online: bool = False, *,
                  receipt_targets_root: Path | None = None):
@@ -279,6 +280,7 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
             self.check_workspaces,
             self.check_plan_rigor,
             self.check_study_maps,
+            self.check_kept_apart,
             self.check_links,
             self.check_generated,
             self.check_materials,

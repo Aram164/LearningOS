@@ -30,9 +30,8 @@ from learning_os.store.fingerprint import CANONICAL_ROOTS, canonical_fingerprint
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 LOS = TOOLS / "los.py"
 
-STAGE_PAYLOAD = {"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"}
-STAGE_ARTIFACTS = ["unit-demo-l01", "study-map-demo-l01"]
+NOTE_PAYLOAD = {"unit_id": "unit-demo-l01", "text": "A line of his."}
+NOTE_ARTIFACTS = ["unit-demo-l01"]
 
 
 def _mini_with_curriculum(tmp_path: Path, name: str) -> Path:
@@ -85,15 +84,15 @@ def _stage_write(mini: Path, key: str, **overrides):
     from learning_os.store.contracts.gateway import intent_sha256
 
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update",
-        payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key=key)
+        mini, capability="unit.note.append",
+        payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key=key)
     env = overrides.pop("env", None)
     envelope.update(overrides)
     envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
     return subprocess.run(
         [sys.executable, str(LOS), "--root", str(mini), "capability",
-         "stage.progress.update", "--payload-file", "-"],
+         "unit.note.append", "--payload-file", "-"],
         input=json.dumps(envelope), capture_output=True, text=True,
         timeout=120, env=env)
 
@@ -161,15 +160,15 @@ def test_replay_attempts_stay_linked_across_restart(tmp_path: Path):
     from gateway_helpers import approved_v2_envelope as envelope_for
 
     envelope = envelope_for(
-        mini, capability="stage.progress.update",
-        payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="store-link-1")
+        mini, capability="unit.note.append",
+        payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="store-link-1")
     frozen = json.dumps(envelope)
     for _ in range(2):
         parent = (f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01")
         proc = subprocess.run(
             [sys.executable, str(LOS), "--root", str(mini), "capability",
-             "stage.progress.update", "--payload-file", "-"],
+             "unit.note.append", "--payload-file", "-"],
             input=frozen, capture_output=True, text=True, timeout=120,
             env={**os.environ, "TRACEPARENT": parent})
         assert proc.returncode == 0, proc.stderr
@@ -178,7 +177,7 @@ def test_replay_attempts_stay_linked_across_restart(tmp_path: Path):
     authority = collect_authority(
         mini, request_id="request-store-link-1",
         idempotency_key="store-link-1",
-        capability="stage.progress.update",
+        capability="unit.note.append",
         response=json.loads(proc.stdout))
     diagnosis = resolve(records, authority)
     assert diagnosis.canonical_outcome == "COMMITTED"
@@ -201,7 +200,7 @@ def test_shared_parent_trace_does_not_merge_operations(tmp_path: Path):
     trace_id = secrets.token_hex(16)
     parent = f"00-{trace_id}-{secrets.token_hex(8)}-01"
     writes = [
-        ("stage.progress.update", dict(STAGE_PAYLOAD), list(STAGE_ARTIFACTS),
+        ("unit.note.append", dict(NOTE_PAYLOAD), list(NOTE_ARTIFACTS),
          "store-unmerged-1"),
         ("garden.seed.create", {"title": "Store probe", "text": "second write"},
          [request_artifact_id("garden.seed.create", "store-unmerged-2")],
@@ -229,13 +228,13 @@ def test_s6_resolves_committed_from_persisted_store(tmp_path: Path):
     from gateway_helpers import approved_v2_envelope as envelope_for
 
     envelope = envelope_for(
-        mini, capability="stage.progress.update",
-        payload=dict(STAGE_PAYLOAD),
-        artifact_ids=list(STAGE_ARTIFACTS), idempotency_key="store-s6")
+        mini, capability="unit.note.append",
+        payload=dict(NOTE_PAYLOAD),
+        artifact_ids=list(NOTE_ARTIFACTS), idempotency_key="store-s6")
     trace_id = secrets.token_hex(16)
     first = subprocess.run(
         [sys.executable, str(LOS), "--root", str(mini), "capability",
-         "stage.progress.update", "--payload-file", "-"],
+         "unit.note.append", "--payload-file", "-"],
         input=json.dumps(envelope), capture_output=True, text=True,
         timeout=120,
         env={**os.environ,
@@ -244,7 +243,7 @@ def test_s6_resolves_committed_from_persisted_store(tmp_path: Path):
     # Response lost; the replay carries a fresh span on the same operation.
     replay = subprocess.run(
         [sys.executable, str(LOS), "--root", str(mini), "capability",
-         "stage.progress.update", "--payload-file", "-", "--replay-only"],
+         "unit.note.append", "--payload-file", "-", "--replay-only"],
         input=json.dumps(envelope), capture_output=True, text=True,
         timeout=120,
         env={**os.environ,
@@ -257,7 +256,7 @@ def test_s6_resolves_committed_from_persisted_store(tmp_path: Path):
                if record.get("parent_op") == trace_id]
     authority = collect_authority(
         mini, request_id="request-store-s6", idempotency_key="store-s6",
-        capability="stage.progress.update", response=replay_body,
+        capability="unit.note.append", response=replay_body,
         transport_error="attempt 1 response discarded")
     diagnosis = resolve(records, authority)
     assert diagnosis.canonical_outcome == "COMMITTED"
@@ -273,7 +272,7 @@ def test_s7_resolves_ambiguous_from_persisted_store(tmp_path: Path):
     records = _read_in_fresh_process(mini)
     authority = collect_authority(
         mini, request_id="request-store-s7", idempotency_key="store-s7",
-        capability="stage.progress.update", response=body)
+        capability="unit.note.append", response=body)
     diagnosis = resolve(records, authority)
     assert diagnosis.first_failure_stage == "core.projection"
     assert diagnosis.execution_outcome == "rolled-back"

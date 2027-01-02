@@ -36,7 +36,7 @@ from learning_os.store.transactions import parse_expected_revisions
 STAGE_RESULT_CAPABILITY = "learner.stage-result.append"
 
 
-@register("learner.stage-result.append", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("learner.stage-result.append", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def stage_result(ctx: OpContext, req: dict) -> Result:
     """Append an untargeted learner result against a unit/stage."""
     root = ctx.root
@@ -230,7 +230,7 @@ def _condition_notice(requirement: dict, obs: dict) -> dict:
     }
 
 
-@register("learner.observation.append", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("learner.observation.append", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def observation_append(ctx: OpContext, req: dict) -> Result:
     """Append one immutable learner observation against a requirement."""
     root = ctx.root
@@ -360,7 +360,7 @@ def _resolve_observe_workspace(repo, requirement, explicit_id):
     return repo.workspaces[candidates[0]], ""
 
 
-@register("learner.observe", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("learner.observe", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def cli_observe(ctx: OpContext, req: dict) -> Result:
     """Record Aram's own evidence directly; the terminal session is the approval."""
     root = ctx.root
@@ -480,7 +480,7 @@ def _valid_work_ref(value: str) -> bool:
     return True
 
 
-@register("learner.ability-observation.append", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+@register("learner.ability-observation.append", kind="command", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def ability_observation_append(ctx: OpContext, req: dict) -> Result:
     """Record an exact learner-confirmed claim; the V2 approval binds payload."""
     root = ctx.root

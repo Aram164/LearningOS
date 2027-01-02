@@ -35,6 +35,7 @@ from learning_os.domain.state_diff import state_from_repo
 from learning_os.store import observations
 from learning_os.store.fs import clean_git_env
 from learning_os.store.loader import load_repo
+from learning_os.store.personal import load_joined
 from learning_os.store.receipt_chain import committed_receipts, load_receipts
 from learning_os.store.study_store import StudyStore, StudyStoreError
 
@@ -177,7 +178,7 @@ def _question_brief(
     """Where his last question stood and what is new since, or ``""``."""
     if not questions:
         return ""
-    repo = load_repo(root)
+    repo = load_joined(root)
     marks = _read_study_marks(root, study_root=study_root)
 
     def build(changes: Sequence[TopicChange]) -> ResumeBriefResult:

@@ -11,7 +11,9 @@ from pathlib import Path
 from learning_os.store.contracts.capability_catalog import command_definitions
 from learning_os.store.contracts.gateway import intent_sha256, request_artifact_id
 from learning_os.store.contracts.payloads import payload_fields, subparsers
+from learning_os.store.diary import DiaryStore
 from learning_os.store.fingerprint import canonical_fingerprint
+from learning_os.store.personal import load_joined
 from learning_os.store.transactions import artifact_revision
 
 LOS = Path(__file__).resolve().parent.parent / "tools" / "los.py"
@@ -27,13 +29,32 @@ def file_sha256(path: Path) -> str:
 # defect these tests exist to catch is Core and its callers deriving the id
 # differently.
 __all__ = [
+    "as_he_sees",
     "approved_v2_call",
     "approved_v2_cli",
     "approved_v2_envelope",
     "file_sha256",
+    "kept_privately",
     "request_artifact_id",
     "run_v2_capability",
 ]
+
+
+def saves(root: Path) -> set[str]:
+    """Every save there is proof of: receipts of the public ones, diary entries of the private ones."""
+    from learning_os.adapters.obsidian_chat_core import receipt_index
+
+    return set(receipt_index(root)[0]) | {entry["op_id"] for entry in kept_privately(root)}
+
+
+def kept_privately(root: Path) -> list[dict]:
+    """The entries his private diary holds, oldest first. Saves about him end here (ADR-038)."""
+    return DiaryStore(root).read_batches()
+
+
+def as_he_sees(root: Path):
+    """The library with his private part laid over the plan."""
+    return load_joined(root)
 
 
 def approved_v2_envelope(

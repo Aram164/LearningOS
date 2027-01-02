@@ -169,10 +169,9 @@ def _crash_stage_write(mini: Path, key: str) -> dict:
     from learning_os.store.diagnostics.store import bind_store
 
     envelope = approved_v2_envelope(
-        mini, capability="stage.progress.update",
-        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"},
-        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+        mini, capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "text": "A line of his."},
+        artifact_ids=["unit-demo-l01"],
         idempotency_key=key)
     real_build = outputs_module.build_manifest
     real_publish = commit_module._publish
@@ -187,9 +186,9 @@ def _crash_stage_write(mini: Path, key: str) -> dict:
     commit_module._publish = broken_rollback
     try:
         bind_store(mini)
-        attempt = diag_tracer.begin_attempt({"capability": "stage.progress.update"})
+        attempt = diag_tracer.begin_attempt({"capability": "unit.note.append"})
         outcome = pipeline_module.run_gateway(
-            mini, envelope, requested="stage.progress.update",
+            mini, envelope, requested="unit.note.append",
             definitions=command_definitions(mini), attempt=attempt,
             replay_only=False)
     finally:
@@ -579,14 +578,13 @@ def test_gateway_reports_recovery_conflict_as_internal_failure(tmp_path: Path):
                            encoding="utf-8")
     foreign_bytes = ledger_path.read_bytes()
     retry = approved_v2_envelope(
-        mini, capability="stage.progress.update",
-        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-                 "status": "complete"},
-        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+        mini, capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "text": "A line of his."},
+        artifact_ids=["unit-demo-l01"],
         idempotency_key="recovery-gateway-retry")
     proc = subprocess.run(
         [sys.executable, str(LOS), "--root", str(mini), "capability",
-         "stage.progress.update", "--payload-file", "-"],
+         "unit.note.append", "--payload-file", "-"],
         input=json.dumps(retry), capture_output=True, text=True, timeout=120)
 
     assert proc.returncode == 2, proc.stderr

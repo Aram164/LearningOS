@@ -1,0 +1,19 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"contract\":\"private-overview-v1\",\"available\":true,\"rows\":{},\"gone\":{},\"sections\":{},\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\"}\n",
+  "stdout_json": {
+    "available": true,
+    "contract": "private-overview-v1",
+    "gone": {},
+    "rows": {},
+    "sections": {},
+    "snapshot_id": "<FIXTURE_SNAPSHOT>"
+  }
+}

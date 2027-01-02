@@ -156,13 +156,18 @@ $ $H/los-seal --guards-from "$TMPDIR/s20-dep-check.json" --request-id request-s2
 ```
 
 ```scrut {interpolated: true}
-$ los capability coordination.section.revise --payload-file "$TMPDIR/s20-dep.json"
+$ los capability coordination.section.revise --payload-file "$TMPDIR/s20-dep.json" > "$TMPDIR/s20-dep.reply.json" && cat "$TMPDIR/s20-dep.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s20-dep","idempotency_key":"s20-dep","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","result":{"ok":true,"section":"Dependencies","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"coordination":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s20-dep","idempotency_key":"s20-dep","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","result":{"ok":true,"section":"Dependencies","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the revision and the snapshot stayed put
+
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s20-dep.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_4" --capability coordination.section.revise
+```
 
 ```scrut
-$ $H/los-assert-receipt --last --capability coordination.section.revise
+$ los inspect coordination --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["sections"]["Dependencies"])'
+workspace-probe-heir waits on workspace-demo scratch.
 ```

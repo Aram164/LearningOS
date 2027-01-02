@@ -1,154 +1,22 @@
 {
-  "canonical_changed": {
-    "curriculum/modules/module-demo/module.yaml": "280b1e75761a6f4808d916dbd8973bc94038b4d851a40e7ff56c8895efa6af6b"
-  },
+  "canonical_changed": {},
   "exit": 0,
-  "idempotency_changed": {
-    "after": {
-      "entries": {
-        "KEY2": {
-          "capability": "module.attempt.record",
-          "channel": "operator",
-          "intent_sha256": "INTENT1",
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "request_id": "KEY1",
-          "revisions": {
-            "module-demo": 1
-          },
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "transaction_id": "TX1"
-        }
-      },
-      "schema_version": 1,
-      "type": "transaction-idempotency-ledger"
-    },
-    "before": null
-  },
+  "idempotency_changed": {},
   "outcome": "ok",
-  "receipts": [
-    {
-      "artifact_revisions": {
-        "module-demo": {
-          "after": 1,
-          "before": 0
-        }
-      },
-      "authority": {
-        "capability_contract_version": 2,
-        "enforced": true,
-        "grants": [
-          {
-            "capability": "module.attempt.record",
-            "declared_writes": [
-              "curriculum/modules/*/module.yaml"
-            ]
-          }
-        ]
-      },
-      "capability": "module.attempt.record",
-      "committed_at": "2026-10-01T09:00:00+02:00",
-      "expected_revisions": {
-        "module-demo": 0
-      },
-      "id": "TX1",
-      "metadata": {
-        "data_roots_sha256": "sha256:5e3f045f3dee1e5d79e571caae61ee3d3fdabdb44635e2685c98ba92dedc78d8",
-        "fingerprint_definition": 2
-      },
-      "request": {
-        "approval": {
-          "kind": "operator-approval",
-          "subject_sha256": "INTENT1"
-        },
-        "channel": "operator",
-        "idempotency_key": "KEY2",
-        "intent_sha256": "INTENT1",
-        "request_id": "KEY1"
-      },
-      "schema_version": 2,
-      "snapshot_after": "SNAP1",
-      "snapshot_before": "<FIXTURE_SNAPSHOT>",
-      "status": "committed",
-      "type": "transaction-receipt",
-      "writes": [
-        {
-          "created": false,
-          "path": "curriculum/modules/module-demo/module.yaml",
-          "sha256_after": "280b1e75761a6f4808d916dbd8973bc94038b4d851a40e7ff56c8895efa6af6b",
-          "sha256_before": "4ae2ad31254f0d470993f4566c83a4f4056b20fc19c4317bd57c52b0ea809e19"
-        }
-      ]
-    }
-  ],
-  "revisions_changed": {
-    "after": {
-      "revisions": {
-        "module-demo": 1,
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    },
-    "before": {
-      "revisions": {
-        "unit-demo-l01": 3
-      },
-      "schema_version": 1,
-      "type": "artifact-revision-ledger"
-    }
-  },
-  "session_ledger_changed": {
-    "after": {
-      "commit_sha": null,
-      "paths": {
-        "curriculum/modules/module-demo/module.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "280b1e75761a6f4808d916dbd8973bc94038b4d851a40e7ff56c8895efa6af6b",
-          "state": "file"
-        },
-        "operations/transactions/TX1.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER1",
-          "state": "file"
-        },
-        "operations/transactions/idempotency.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER2",
-          "state": "file"
-        },
-        "operations/transactions/revisions.yaml": {
-          "channel": "operator",
-          "recorded_at": "2026-10-01T07:00:00+00:00",
-          "sha256": "LEDGER3",
-          "state": "file"
-        }
-      },
-      "review": null,
-      "schema_version": 3,
-      "session_id": "channel:operator",
-      "state": "recording",
-      "version": 1
-    },
-    "before": null
-  },
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.attempt.record\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"module_id\":\"module-demo\",\"attempt\":{\"termin\":2,\"date\":\"2026-10-09\",\"result\":\"sat\"},\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"module-demo\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"module.attempt.record\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"module_id\":\"module-demo\",\"attempt\":{\"termin\":2,\"date\":\"2026-10-09\",\"result\":\"sat\"},\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
   "stdout_json": {
     "capability": "module.attempt.record",
     "error": null,
     "idempotency_key": "KEY2",
     "ok": true,
-    "receipt_path": "operations/transactions/TX1.yaml",
+    "receipt_path": null,
     "replayed": false,
     "request_id": "KEY1",
     "result": {
-      "artifact_revisions": {
-        "module-demo": 1
-      },
       "attempt": {
         "date": "2026-10-09",
         "result": "sat",
@@ -156,13 +24,12 @@
       },
       "module_id": "module-demo",
       "ok": true,
-      "receipt_path": "operations/transactions/TX1.yaml",
+      "private_only": true,
       "replayed": false,
-      "snapshot_after": "SNAP1",
-      "transaction_id": "TX1"
+      "snapshot_after": "<FIXTURE_SNAPSHOT>"
     },
     "schema_version": 2,
-    "snapshot_after": "SNAP1",
-    "transaction_id": "TX1"
+    "snapshot_after": "<FIXTURE_SNAPSHOT>",
+    "transaction_id": null
   }
 }

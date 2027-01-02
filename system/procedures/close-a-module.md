@@ -43,15 +43,15 @@ seal_envelope: guards auto: module-demo=0
 ```
 
 ```scrut {interpolated: true}
-$ los capability module.attempt.record --payload-file "$TMPDIR/s19-pass.json"
+$ los capability module.attempt.record --payload-file "$TMPDIR/s19-pass.json" > "$TMPDIR/s19-pass.reply.json" && cat "$TMPDIR/s19-pass.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s19-pass","idempotency_key":"s19-pass","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"module_id":"module-demo","attempt":{"termin":2,"date":"2026-10-09","result":"passed"},"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"module-demo":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s19-pass","idempotency_key":"s19-pass","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"module_id":"module-demo","attempt":{"termin":2,"date":"2026-10-09","result":"passed"},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the attempt and the snapshot stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability module.attempt.record
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s19-pass.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability module.attempt.record
 ```
 
 ## Record the posted grade
@@ -59,19 +59,19 @@ $ $H/los-assert-receipt --last --capability module.attempt.record
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability module.attempt.record --payload '{"module_id": "module-demo", "termin": 2, "date": "2026-10-09", "result": "passed", "grade": 1.0}' --key s19-grade --request-id request-s19-grade --guards auto --out "$TMPDIR/s19-grade.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: guards auto: module-demo=1
+seal_envelope: guards auto: module-demo=0
 ```
 
 ```scrut {interpolated: true}
-$ los capability module.attempt.record --payload-file "$TMPDIR/s19-grade.json"
+$ los capability module.attempt.record --payload-file "$TMPDIR/s19-grade.json" > "$TMPDIR/s19-grade.reply.json" && cat "$TMPDIR/s19-grade.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s19-grade","idempotency_key":"s19-grade","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"module_id":"module-demo","attempt":{"termin":2,"date":"2026-10-09","result":"passed","grade":1.0},"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","artifact_revisions":{"module-demo":2},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s19-grade","idempotency_key":"s19-grade","capability":"module.attempt.record","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"module_id":"module-demo","attempt":{"date":"2026-10-09","result":"passed","termin":2,"grade":1.0},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the grade and the snapshot stayed put
 
-```scrut
-$ $H/los-assert-receipt --last --capability module.attempt.record
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s19-grade.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability module.attempt.record
 ```
 
 ## Set the module status to completed
@@ -79,22 +79,22 @@ $ $H/los-assert-receipt --last --capability module.attempt.record
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability module.status.update --payload '{"module_id": "module-demo", "status": "completed"}' --key s19-status --request-id request-s19-status --guards auto --out "$TMPDIR/s19-status.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: guards auto: module-demo=2
+seal_envelope: guards auto: module-demo=0
 ```
 
 ```scrut {interpolated: true}
-$ los capability module.status.update --payload-file "$TMPDIR/s19-status.json"
+$ los capability module.status.update --payload-file "$TMPDIR/s19-status.json" > "$TMPDIR/s19-status.reply.json" && cat "$TMPDIR/s19-status.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s19-status","idempotency_key":"s19-status","capability":"module.status.update","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-003","receipt_path":"operations/transactions/transaction-20261001-090000-003.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","result":{"ok":true,"module_id":"module-demo","status":"completed","path":"curriculum/modules/module-demo/module.yaml","transaction_id":"transaction-20261001-090000-003","receipt_path":"operations/transactions/transaction-20261001-090000-003.yaml","artifact_revisions":{"module-demo":3},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_4","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s19-status","idempotency_key":"s19-status","capability":"module.status.update","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","result":{"ok":true,"module_id":"module-demo","status":"completed","path":"curriculum/modules/module-demo/module.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_1","replayed":false,"private_only":true},"error":null}
+```
+
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s19-status.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_1" --capability module.status.update
 ```
 
 ```scrut
-$ $H/los-assert-receipt --last --capability module.status.update
-```
-
-```scrut
-$ grep -n "status: completed" curriculum/modules/module-demo/module.yaml
-8:status: completed
+$ los inspect module-demo --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["status"])'
+completed
 ```
 
 ## Confirm the durable knowledge landed before archiving
@@ -120,7 +120,7 @@ seal_envelope: guards auto: workspace-demo=0
 ```scrut {interpolated: true}
 $ los capability workspace.complete --payload-file "$TMPDIR/s19-complete-ws.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s19-complete-ws","idempotency_key":"s19-complete-ws","capability":"workspace.complete","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","result":{"ok":true,"workspace_id":"workspace-demo","status":"complete","path":"work/active/workspace-demo/CONTEXT.md","transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","artifact_revisions":{"workspace-demo":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s19-complete-ws","idempotency_key":"s19-complete-ws","capability":"workspace.complete","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"workspace_id":"workspace-demo","status":"complete","path":"work/active/workspace-demo/CONTEXT.md","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"workspace-demo":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
 ```
 
 ```scrut
@@ -152,15 +152,15 @@ $ $H/los-seal --guards-from "$TMPDIR/s19-defer-check.json" --request-id request-
 ```
 
 ```scrut {interpolated: true}
-$ los capability coordination.section.revise --payload-file "$TMPDIR/s19-defer.json"
+$ los capability coordination.section.revise --payload-file "$TMPDIR/s19-defer.json" > "$TMPDIR/s19-defer.reply.json" && cat "$TMPDIR/s19-defer.reply.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-s19-defer","idempotency_key":"s19-defer","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-005","receipt_path":"operations/transactions/transaction-20261001-090000-005.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_6","result":{"ok":true,"section":"Deferrals","transaction_id":"transaction-20261001-090000-005","receipt_path":"operations/transactions/transaction-20261001-090000-005.yaml","artifact_revisions":{"coordination":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_6","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-s19-defer","idempotency_key":"s19-defer","capability":"coordination.section.revise","ok":true,"replayed":false,"transaction_id":null,"receipt_path":null,"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"section":"Deferrals","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false,"private_only":true},"error":null}
 ```
 
-## The newest receipt names the capability
+## The private diary holds the cleared deferral
 
-```scrut
-$ $H/los-assert-receipt --last --capability coordination.section.revise
+```scrut {interpolated: true}
+$ $H/los-assert-private --reply "$TMPDIR/s19-defer.reply.json" --snapshot "$LOS_FIXTURE_SNAPSHOT_2" --capability coordination.section.revise
 ```
 
 ## Carry-over check: nothing outlives the module

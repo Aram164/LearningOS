@@ -316,7 +316,7 @@ def test_explicit_scope_uses_current_owners(tmp_path, monkeypatch, message, expe
         repo.study_maps[map_id] = StudyMap(map_id, tmp_path, {"stages": [
             {"id": stage, "working_note": path}, {"id": "stage-shared"},
         ]}, module, unit)
-    monkeypatch.setattr(obsidian_chat, "load_repo", lambda root: repo)
+    monkeypatch.setattr(obsidian_chat, "load_joined", lambda root: repo)
     scope = resolve_scope(tmp_path, note, message)
     assert scope.source == "message"
     assert (scope.module_id, scope.unit_id, scope.stage_id) == expected

@@ -1237,15 +1237,14 @@ def test_incomplete_rollback_is_reported_with_the_unrestored_path(
 def test_process_interruption_leaves_durable_intent_and_reconciles(mini_repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     root = mini_repo
     add_curriculum(root)
-    
+
     wrapper = root / "wrapper.py"
-    wrapper.write_text("""
+    wrapper.write_text(f"""
 import os
 import sys
 from pathlib import Path
 
-TOOLS_DIR = Path(__file__).parent.parent.parent / "tools"
-sys.path.insert(0, str(TOOLS_DIR))
+sys.path.insert(0, {str(TOOLS)!r})
 
 from learning_os.store import transactions
 import los
@@ -1269,6 +1268,105 @@ los.main()
 
     envelope = approved_v2_envelope(
         root,
+        capability="unit.note.append",
+        payload={
+            "unit_id": "unit-demo-l01",
+            "title": "Crash check",
+            "text": "Survived interruption.",
+        },
+        artifact_ids=["unit-demo-l01"],
+        idempotency_key="test-crash",
+    )
+    envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
+
+    crashes_reached = 0
+    for crash_after in [1, 2, 3, 4, 5]:
+        root_run = tmp_path / f"repo_run_{crash_after}"
+        import shutil
+        shutil.copytree(root, root_run)
+
+        env_file = root_run / "env.json"
+
+        envelope["expected_snapshot"] = f"sha256:{canonical_fingerprint(root_run)}"
+        envelope["approval"]["subject_sha256"] = "sha256:" + "0" * 64
+        envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
+
+        env_file.write_text(json.dumps(envelope))
+
+        proc = subprocess.run([
+            sys.executable,
+            str(wrapper),
+            str(crash_after),
+            "--root", str(root_run),
+            "capability",
+            "unit.note.append",
+            "--payload-file", str(env_file),
+        ], capture_output=True, text=True)
+
+        if proc.returncode != 77:
+            continue
+
+        # Re-run properly to trigger reconciliation and successful commit/idempotent check
+        proc2 = subprocess.run([
+            sys.executable,
+            str(TOOLS / "los.py"),
+            "--root", str(root_run),
+            "capability",
+            "unit.note.append",
+            "--payload-file", str(env_file),
+        ], capture_output=True, text=True)
+
+        assert proc2.returncode == 0, f"Replay failed after crash {crash_after}: {proc2.stderr}"
+        crashes_reached += 1
+
+    assert crashes_reached > 0, "The test never reached the transaction crash points"
+
+
+def test_process_interruption_of_private_save_keeps_fact_in_diary_once(
+    mini_repo: Path, tmp_path: Path,
+):
+    """Interrupting a private save at every write/sync point leaves the fact in the diary once."""
+    import shutil
+
+    from learning_os.store.diary import DiaryStore
+    from learning_os.store.personal import load_joined
+
+    add_curriculum(mini_repo)
+    wrapper = tmp_path / "crash_private.py"
+    wrapper.write_text(f"""
+import os
+import sys
+sys.path.insert(0, {str(TOOLS)!r})
+
+from learning_os.store import diary as diary_mod
+import los
+
+point = sys.argv[1]
+orig_write_all = diary_mod._write_all
+orig_sync_fd = diary_mod.sync_fd
+
+def crash_write(fd, data):
+    if point == "half_frame" and data.startswith(b"LOSD1:"):
+        orig_write_all(fd, data[: max(1, len(data) // 2)])
+        os._exit(77)
+    orig_write_all(fd, data)
+    if point == "after_frame_write" and data.startswith(b"LOSD1:"):
+        os._exit(77)
+
+def crash_sync(fd):
+    orig_sync_fd(fd)
+    if point == "after_sync":
+        os._exit(77)
+
+diary_mod._write_all = crash_write
+diary_mod.sync_fd = crash_sync
+
+sys.argv = [sys.argv[0]] + sys.argv[2:]
+los.main()
+""", encoding="utf-8")
+
+    envelope = approved_v2_envelope(
+        mini_repo,
         capability="stage.progress.update",
         payload={
             "unit_id": "unit-demo-l01",
@@ -1276,52 +1374,45 @@ los.main()
             "status": "complete",
         },
         artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
-        idempotency_key="test-crash",
+        idempotency_key="test-private-crash",
     )
-    envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
-    
+
     crashes_reached = 0
-    for crash_after in [1, 2, 3, 4, 5]:
-        root_run = tmp_path / f"repo_run_{crash_after}"
-        import shutil
-        shutil.copytree(root, root_run)
-        
-        env_file = root_run / "env.json"
-        
-        envelope["expected_snapshot"] = f"sha256:{canonical_fingerprint(root_run)}"
-        envelope["approval"]["subject_sha256"] = "sha256:" + "0" * 64
-        envelope["approval"]["subject_sha256"] = intent_sha256(envelope)
-        
-        env_file.write_text(json.dumps(envelope))
-        
-        proc = subprocess.run([
-            sys.executable,
-            str(wrapper),
-            str(crash_after),
+    for point in ("half_frame", "after_frame_write", "after_sync"):
+        case_parent = tmp_path / f"priv_{point}"
+        root_run = case_parent / "repository"
+        shutil.copytree(mini_repo, root_run)
+
+        env_copy = json.loads(json.dumps(envelope))
+        env_copy["expected_snapshot"] = f"sha256:{canonical_fingerprint(root_run)}"
+        env_copy["approval"]["subject_sha256"] = "sha256:" + "0" * 64
+        env_copy["approval"]["subject_sha256"] = intent_sha256(env_copy)
+        env_file = case_parent / "env.json"
+        env_file.write_text(json.dumps(env_copy), encoding="utf-8")
+
+        crashed = subprocess.run([
+            sys.executable, str(wrapper), point,
             "--root", str(root_run),
-            "capability",
-            "stage.progress.update",
-            "--payload-file", str(env_file),
+            "capability", "stage.progress.update", "--payload-file", str(env_file),
         ], capture_output=True, text=True)
-        
-        if proc.returncode != 77:
-            print(f"Skipping {crash_after} - rc={proc.returncode} stdout={proc.stdout} stderr={proc.stderr}")
-            continue
-            
-        # Re-run properly to trigger reconciliation and successful commit/idempotent check
-        proc2 = subprocess.run([
-            sys.executable,
-            str(TOOLS / "los.py"),
-            "--root", str(root_run),
-            "capability",
-            "stage.progress.update",
-            "--payload-file", str(env_file),
-        ], capture_output=True, text=True)
-        
-        assert proc2.returncode == 0, f"Replay failed after crash {crash_after}: {proc2.stderr}"
+        assert crashed.returncode == 77, f"{point}: rc={crashed.returncode} {crashed.stdout} {crashed.stderr}"
         crashes_reached += 1
-        
-    assert crashes_reached > 0, "The test never reached the transaction crash points"
+
+        replayed = subprocess.run([
+            sys.executable, str(TOOLS / "los.py"),
+            "--root", str(root_run),
+            "capability", "stage.progress.update", "--payload-file", str(env_file),
+        ], capture_output=True, text=True)
+        assert replayed.returncode == 0, f"{point} replay failed: {replayed.stdout} {replayed.stderr}"
+        body = json.loads(replayed.stdout)
+        assert body["ok"] is True and body["result"]["private_only"] is True
+
+        batches = DiaryStore(root_run).read_batches()
+        matching = [b for b in batches if b["op_id"] == "test-private-crash"]
+        assert len(matching) == 1, f"{point}: expected 1 diary batch, got {len(matching)}"
+        assert load_joined(root_run).study_maps["study-map-demo-l01"].data["stages"][0]["status"] == "complete"
+
+    assert crashes_reached == 3
 
 def test_a_rollback_that_cannot_finish_refuses_instead_of_continuing(mini_repo: Path):
     """Recovery must not report success it did not achieve.

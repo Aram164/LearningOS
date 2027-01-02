@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://learningos.local/contracts/manifest-v25.schema.json",
-  "title": "LearningOS atomic manifest v25",
+  "$id": "https://learningos.local/contracts/manifest-v26.schema.json",
+  "title": "LearningOS atomic manifest v26",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -1792,7 +1792,7 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "contract_version": {
-          "const": 25
+          "const": 26
         },
         "generated_at": {
           "type": "string"

@@ -1002,6 +1002,10 @@ def test_reading_store_lock_order_follows_operator_lock(world, monkeypatch):
 
     from types import SimpleNamespace
 
+    from learning_os.derive.search import (
+        two_languages,  # noqa: F401 - bind before monkeypatching execute_search
+    )
+
     events.clear()
     digest = hashlib.sha256((world.parent / "materials" / BOOK).read_bytes()).hexdigest()
     monkeypatch.setattr(search_index, "execute_search", lambda *a, **kw: SimpleNamespace(

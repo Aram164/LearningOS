@@ -26,6 +26,7 @@ from learning_os.app.proposal import (
     CommitConfirmation,
     CommitOutcome,
     DeliveryCompletion,
+    FreshStart,
     GatewayDispatch,
     InboxCompletion,
     Presentation,
@@ -68,6 +69,7 @@ from learning_os.store.contracts.gateway import (
     verified_gateway_snapshot,
 )
 from learning_os.store.contracts.requests import request_schema
+from learning_os.store.personal import take_unseen
 
 if TYPE_CHECKING:
     from learning_os.domain.transaction import TransactionResult
@@ -178,7 +180,12 @@ def _check_payload(
     from learning_os.app.check import check_proposal
     from learning_os.app.render import call_renderer
 
-    record = check_proposal(ctx, proposal, include_impact=True)
+    if entry.effects is OperationEffects.PRIVATE_MEMORY_WRITE:
+        from learning_os.app.personal import check_personal
+
+        record = check_personal(ctx, proposal)
+    else:
+        record = check_proposal(ctx, proposal, include_impact=True)
     if entry.render_check is None:
         return record
     prepared = payload.prepared if isinstance(payload, ResponsePayload) else payload
@@ -199,6 +206,28 @@ def _success_payload(data, confirmation: CommitConfirmation) -> dict | list:
     if data.confirmation == "delivery":
         return delivery_output(confirmation["delivery_receipt"])
     return {**data.success, **confirmation}
+
+
+def _commit_result(ctx: OpContext, entry: Operation, result: Result) -> CommitOutcome:
+    """Commit what a handler proposed: his part into the diary, all else into the library."""
+    proposal = cast(TransactionProposal, result.proposal)
+    if entry.effects is OperationEffects.PRIVATE_MEMORY_WRITE:
+        from learning_os.app.personal import commit_personal
+
+        return commit_personal(ctx, proposal, result.gesture, _success_payload(result.payload, {}))
+    return _commit_with_gesture(ctx, proposal, result.gesture)
+
+
+def _kept_answer(
+    root: Path, operation: str, request: GatewayRequestContext,
+) -> Mapping[str, object] | None:
+    """The answer of an earlier exact request that was kept in the diary, if there is one."""
+    _ensure_handlers(operation)
+    if REGISTRY[operation].effects is not OperationEffects.PRIVATE_MEMORY_WRITE:
+        return None
+    from learning_os.app.personal import kept_answer
+
+    return kept_answer(root, request)
 
 
 def _commit_with_gesture(
@@ -248,6 +277,9 @@ def _commit_with_gesture(
         elif isinstance(completion, InboxCompletion):
             from learning_os.store.transactions import prune_committed_inbox_dirs
             prune_committed_inbox_dirs(ctx.root, completion.inbox, completion.target)
+        elif isinstance(completion, FreshStart):
+            from learning_os.app.personal import start_afresh
+            start_afresh(ctx.root, completion.unit_id)
         elif completion is not None:
             raise TypeError(f"unknown application completion: {completion!r}")
     except PostCommitFailure:
@@ -340,10 +372,11 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
     channel = research_broker.channel if research_broker is not None else "operator"
     ctx = OpContext(root=root, operation=operation, channel=channel,
         invocation="check" if checking else _KIND_TO_INVOCATION.get(getattr(args, "_operation_kind", entry.kind), "command"),
-        gateway=None)
+        gateway=None, effects=entry.effects)
     commit, receipt, replayed = "none", None, False
     payload: dict[str, object] | list[object]
     _take_gateway_refusal()
+    take_unseen()
     try:
         result = entry.handler(ctx, req)
         if isinstance(result.payload, GatewayDispatch):
@@ -359,7 +392,7 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
         if checking and result.proposal is not None:
             payload = _check_payload(ctx, entry, result.proposal, result.payload)
         elif result.proposal is not None:
-            committed = _commit_with_gesture(ctx, result.proposal, result.gesture)
+            committed = _commit_result(ctx, entry, result)
             if committed.code:
                 refusal, complaint, details = _commit_refusal_facts(operation, committed)
                 error = _classify_failure(
@@ -377,6 +410,9 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
             payload = _success_payload(result.payload, confirmation)
         else:
             payload = _success_payload(result.payload, {})
+        unseen = take_unseen()
+        if unseen is not None and isinstance(payload, dict):
+            payload = {**payload, "his_part": unseen}
         exit_code = 1 if result.diagnostic_failed else 0
         presentation = result.human_view
         view = presentation.view if isinstance(presentation, Presentation) else presentation
@@ -416,8 +452,9 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
                             receipt=receipt, replayed=replayed)
     return Outcome(commit=commit, ok=exit_code == 0, payload=payload, error=None,
         exit_code=exit_code, receipt=receipt, replayed=replayed, stdout=stdout,
-        stderr=("".join(f"{line}\n" for line in presentation.notices)
-                if isinstance(presentation, Presentation) else ""))
+        stderr="".join(f"{line}\n" for line in (
+            *([f"los: his part: {unseen}"] if unseen is not None else []),
+            *(presentation.notices if isinstance(presentation, Presentation) else ()))))
 
 
 def _render_cli_error(error: dict, args) -> str:
@@ -855,6 +892,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
         invocation="check" if checking else _KIND_TO_INVOCATION.get(
             entry.kind, "command"),
         gateway=context,
+        effects=entry.effects,
     )
     _take_gateway_refusal()
     try:
@@ -876,7 +914,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
         final = _success_payload(res.payload, {})
         _take_gateway_refusal()
     else:
-        committed = _commit_with_gesture(ctx, res.proposal, res.gesture)
+        committed = _commit_result(ctx, entry, res)
         if committed.code != 0:
             refusal, complaint, details = _commit_refusal_facts(operation, committed)
             result: dict[str, object] = {"error": complaint, "error_details": details}
@@ -1089,6 +1127,7 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
     try:
         with _operator_lock(root):
             restore_guards_current = False
+            response: dict | None = None
             try:
                 replay = replay_for_request(root, context)
                 if replay is not None:
@@ -1097,6 +1136,11 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                     _repair_replayed_session_ownership(
                         root, replay,
                         session_id=envelope.get("session_id"))
+                elif (kept := _kept_answer(root, requested, context)) is not None:
+                    response = _v2_response(
+                        envelope, ok=True, replayed=True,
+                        snapshot_after=envelope["expected_snapshot"], result=dict(kept))
+                    _validate_capability_envelope(root, response, kind="result")
                 elif replay_only:
                     # Check the capability payload without invoking its handler.
                     prepare_dispatch(root, definitions[requested], envelope, payload)
@@ -1125,8 +1169,8 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                     stdout=stdout, stderr=stderr,
                 )
             attempt.event(diag_conventions.EVENT_REPLAY_CHECKED,
-                          attrs={"outcome": "hit" if replay is not None else "miss"})
-            if replay is not None:
+                          attrs={"outcome": "miss" if response is None else "hit"})
+            if response is not None:
                 stdout.append(json.dumps(response, ensure_ascii=False, **_json_layout()) + "\n")
                 return _finish(attempt, 0, "ok", {"replayed": True},
                                stdout=stdout, stderr=stderr, response=response)
@@ -1284,19 +1328,20 @@ def preview_registered_operation(
         "expected_revisions": expected_revisions if isinstance(expected_revisions, dict) else {},
     }
     with _operator_lock(root, shared=True):
+        _ensure_handlers(capability)
         ctx = OpContext(
             root=root,
             operation=capability,
             channel=channel,
             invocation="check",
             gateway=context,
+            effects=REGISTRY[capability].effects,
         )
         if ctx.snapshot_id() != snapshot:
             raise WriteRefused("The checked snapshot changed. Ask for the change again.")
         with gateway_request_context(context), verified_gateway_snapshot(root, snapshot):
             from learning_os.store.contracts.capability_catalog import command_definitions
 
-            _ensure_handlers(capability)
             namespace = prepare_dispatch(root, command_definitions(root)[capability], envelope, payload)
             keys = request_schema(root, capability).get("properties", {})
             params = {name: value for name, value in vars(namespace).items() if name in keys}

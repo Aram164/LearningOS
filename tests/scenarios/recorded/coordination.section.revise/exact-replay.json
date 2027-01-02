@@ -1,167 +1,34 @@
 {
   "steps": [
     {
-      "canonical_changed": {
-        "work/COORDINATION.md": "5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab"
-      },
+      "canonical_changed": {},
       "exit": 0,
-      "idempotency_changed": {
-        "after": {
-          "entries": {
-            "KEY2": {
-              "capability": "coordination.section.revise",
-              "channel": "operator",
-              "intent_sha256": "INTENT1",
-              "receipt_path": "operations/transactions/TX1.yaml",
-              "request_id": "KEY1",
-              "revisions": {
-                "coordination": 1
-              },
-              "snapshot_after": "SNAP1",
-              "snapshot_before": "<FIXTURE_SNAPSHOT>",
-              "transaction_id": "TX1"
-            }
-          },
-          "schema_version": 1,
-          "type": "transaction-idempotency-ledger"
-        },
-        "before": null
-      },
+      "idempotency_changed": {},
       "operation": "coordination.section.revise",
       "outcome": "ok",
-      "receipts": [
-        {
-          "artifact_revisions": {
-            "coordination": {
-              "after": 1,
-              "before": 0
-            }
-          },
-          "authority": {
-            "capability_contract_version": 2,
-            "enforced": true,
-            "grants": [
-              {
-                "capability": "coordination.section.revise",
-                "declared_writes": [
-                  "work/COORDINATION.md"
-                ]
-              }
-            ]
-          },
-          "capability": "coordination.section.revise",
-          "committed_at": "2026-10-01T09:00:00+02:00",
-          "expected_revisions": {
-            "coordination": 0
-          },
-          "id": "TX1",
-          "metadata": {
-            "data_roots_sha256": "sha256:25bf4994e65bd84540ff39e0eca8fdaf2fe4be644f0466a33faf6973c222bd86",
-            "fingerprint_definition": 2
-          },
-          "request": {
-            "approval": {
-              "kind": "operator-approval",
-              "subject_sha256": "INTENT1"
-            },
-            "channel": "operator",
-            "idempotency_key": "KEY2",
-            "intent_sha256": "INTENT1",
-            "request_id": "KEY1"
-          },
-          "schema_version": 2,
-          "snapshot_after": "SNAP1",
-          "snapshot_before": "<FIXTURE_SNAPSHOT>",
-          "status": "committed",
-          "type": "transaction-receipt",
-          "writes": [
-            {
-              "created": false,
-              "path": "work/COORDINATION.md",
-              "sha256_after": "5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab",
-              "sha256_before": "667bbd75392b1acdc610aa249aa5f2fe3d7659603901f415b36eda30fe2b4655"
-            }
-          ]
-        }
-      ],
-      "revisions_changed": {
-        "after": {
-          "revisions": {
-            "coordination": 1,
-            "unit-demo-l01": 3
-          },
-          "schema_version": 1,
-          "type": "artifact-revision-ledger"
-        },
-        "before": {
-          "revisions": {
-            "unit-demo-l01": 3
-          },
-          "schema_version": 1,
-          "type": "artifact-revision-ledger"
-        }
-      },
-      "session_ledger_changed": {
-        "after": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/COORDINATION.md": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        },
-        "before": null
-      },
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"section\":\"Commitments\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"coordination\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"section\":\"Commitments\",\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"replayed\":false,\"private_only\":true},\"error\":null}\n",
       "stdout_json": {
         "capability": "coordination.section.revise",
         "error": null,
         "idempotency_key": "KEY2",
         "ok": true,
-        "receipt_path": "operations/transactions/TX1.yaml",
+        "receipt_path": null,
         "replayed": false,
         "request_id": "KEY1",
         "result": {
-          "artifact_revisions": {
-            "coordination": 1
-          },
           "ok": true,
-          "receipt_path": "operations/transactions/TX1.yaml",
+          "private_only": true,
           "replayed": false,
           "section": "Commitments",
-          "snapshot_after": "SNAP1",
-          "transaction_id": "TX1"
+          "snapshot_after": "<FIXTURE_SNAPSHOT>"
         },
         "schema_version": 2,
-        "snapshot_after": "SNAP1",
-        "transaction_id": "TX1"
+        "snapshot_after": "<FIXTURE_SNAPSHOT>",
+        "transaction_id": null
       },
       "step": 0,
       "transport": "gateway"
@@ -174,98 +41,25 @@
       "outcome": "ok",
       "receipts": [],
       "revisions_changed": {},
-      "session_ledger_changed": {
-        "after": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/COORDINATION.md": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        },
-        "before": {
-          "commit_sha": null,
-          "paths": {
-            "operations/transactions/TX1.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER1",
-              "state": "file"
-            },
-            "operations/transactions/idempotency.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER2",
-              "state": "file"
-            },
-            "operations/transactions/revisions.yaml": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "LEDGER3",
-              "state": "file"
-            },
-            "work/COORDINATION.md": {
-              "channel": "operator",
-              "recorded_at": "2026-10-01T07:00:00+00:00",
-              "sha256": "5c20c95f5bcf31885ccd7f27971830187db355d74ea760d706571818960571ab",
-              "state": "file"
-            }
-          },
-          "review": null,
-          "schema_version": 3,
-          "session_id": "channel:operator",
-          "state": "recording",
-          "version": 1
-        }
-      },
+      "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":true,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"coordination\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":true},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"coordination.section.revise\",\"ok\":true,\"replayed\":true,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":\"<FIXTURE_SNAPSHOT>\",\"result\":{\"ok\":true,\"private_only\":true,\"section\":\"Commitments\"},\"error\":null}\n",
       "stdout_json": {
         "capability": "coordination.section.revise",
         "error": null,
         "idempotency_key": "KEY2",
         "ok": true,
-        "receipt_path": "operations/transactions/TX1.yaml",
+        "receipt_path": null,
         "replayed": true,
         "request_id": "KEY1",
         "result": {
-          "artifact_revisions": {
-            "coordination": 1
-          },
-          "receipt_path": "operations/transactions/TX1.yaml",
-          "replayed": true,
-          "snapshot_after": "SNAP1",
-          "transaction_id": "TX1"
+          "ok": true,
+          "private_only": true,
+          "section": "Commitments"
         },
         "schema_version": 2,
-        "snapshot_after": "SNAP1",
-        "transaction_id": "TX1"
+        "snapshot_after": "<FIXTURE_SNAPSHOT>",
+        "transaction_id": null
       },
       "step": 1,
       "transport": "gateway"

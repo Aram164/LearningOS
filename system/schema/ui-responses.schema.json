@@ -75,11 +75,17 @@
     },
     {
       "$ref": "#/$defs/PracticeContextWire"
+    },
+    {
+      "$ref": "#/$defs/PrivateOverviewV1"
     }
   ],
   "$defs": {
     "PracticeContextWire": {
       "$ref": "https://learningos.local/schema/practice-context-v1"
+    },
+    "PrivateOverviewV1": {
+      "$ref": "https://learningos.local/schema/private-overview-v1"
     },
     "HealthReportV1": {
       "allOf": [
@@ -653,11 +659,17 @@
           "const": true
         },
         "transaction_id": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "\\S"
         },
         "receipt_path": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "\\S"
         },
         "snapshot_after": {
@@ -681,7 +693,54 @@
         "snapshot_after",
         "error"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "transaction_id": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "receipt_path": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "result": {
+              "not": {
+                "properties": {
+                  "private_only": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "private_only"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "transaction_id": {
+              "type": "null"
+            },
+            "receipt_path": {
+              "type": "null"
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "private_only": {
+                  "const": true
+                }
+              },
+              "required": [
+                "private_only"
+              ]
+            }
+          }
+        }
+      ]
     },
     "GatewayFailureV2": {
       "type": "object",

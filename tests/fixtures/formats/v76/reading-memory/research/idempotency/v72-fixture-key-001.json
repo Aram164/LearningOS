@@ -1,0 +1,43 @@
+{
+  "created_at": "2026-12-11T06:00:00Z",
+  "idempotency_key": "v72-fixture-key-001",
+  "payload_sha256": "bb7bbe1cf76562af7e19d67cd6e5b8e7f35a96de0e61f54180c30744364040b3",
+  "record": "idempotency",
+  "response": {
+    "anchor_ids": [
+      "anchor-5511fcbc579181c98505a1a0"
+    ],
+    "anchor_status": "text-matched",
+    "claim_support": "unchecked",
+    "contract": "research-capture-v1",
+    "duplicate": false,
+    "observation_id": "obs-efac8b742e8094c9a5336aa7",
+    "record_sha256": "d8b9bba27b4fc5a0f5fab77e9489239079c74c7d84c2e52e6ea8a5e7a36f0b76",
+    "replayed": false,
+    "resolved_concepts": [
+      "concept-expected-value"
+    ],
+    "results": [
+      {
+        "anchor_ids": [
+          "anchor-5511fcbc579181c98505a1a0"
+        ],
+        "anchor_status": "text-matched",
+        "deduped_in_batch": false,
+        "duplicate": false,
+        "index": 0,
+        "observation_id": "obs-efac8b742e8094c9a5336aa7",
+        "record_sha256": "d8b9bba27b4fc5a0f5fab77e9489239079c74c7d84c2e52e6ea8a5e7a36f0b76",
+        "resolved_concepts": [
+          "concept-expected-value"
+        ],
+        "source_id": "source-demo-book"
+      }
+    ],
+    "schema_version": 1,
+    "semantic_review": "unreviewed",
+    "source_id": "source-demo-book",
+    "status": "captured"
+  },
+  "schema_version": 1
+}
