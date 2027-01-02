@@ -1706,10 +1706,13 @@ def _prove_inbox_archive_collision(mini_repo: Path, tmp_path: Path,
     """
     from learning_os.app.outcomes import exit_for
     from learning_os.domain.failures import WriteRefused
+    from learning_os.store import observations
 
     ctx = _a9_world("inbox.resolve", "resolve-file", tmp_path)
     root = ctx.root
-    dest = root / "archive" / "inbox" / "2026" / "note-drop.md"
+    # The operation files under the current year, and this proof runs on the real clock.
+    year = str(observations.today().year)
+    dest = root / "archive" / "inbox" / year / "note-drop.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("a9-proof: a previous archive generation\n",
                     encoding="utf-8")
@@ -1718,7 +1721,7 @@ def _prove_inbox_archive_collision(mini_repo: Path, tmp_path: Path,
         {"name": "note-drop.md",
          "drop_sha256": "sha256:cff485a0c38476920bff529d70a47c19fddb0380750b9a0152521d7eb9b6c81d",
          "routed_to": ["note-demo"]},
-        ["file:archive/inbox/2026/note-drop.md",
+        [f"file:archive/inbox/{year}/note-drop.md",
          "file:work/inbox/note-drop.md"],
         "a9-proof-archive-collision", tmp_path, monkeypatch)
     assert outcome.ok is False
@@ -3617,15 +3620,16 @@ def _prove_study_not_pdf(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
 def _prove_study_undecoded_glyph(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
     """A mixed span containing an undecoded glyph page refuses (fixture-inexpressible)."""
     import learning_os.store.materials.slices as slices
+    from learning_os.store.materials.page_text import PageText
 
     root = _a9_world("material.study-span", "study-read", tmp_path).root
-    real = slices.pdf_page_text
-    garbled = ("/x4C/xF6/x73/x75/x6E/x67 " * 25).strip()
+    real = slices.pdf_page
+    garbled = PageText(("/x4C/xF6/x73/x75/x6E/x67 " * 25).strip())
 
-    def glyph_on_p2(reader, page: int) -> str:
+    def glyph_on_p2(reader, page: int) -> PageText:
         return garbled if page == 2 else real(reader, page)
 
-    monkeypatch.setattr(slices, "pdf_page_text", glyph_on_p2)
+    monkeypatch.setattr(slices, "pdf_page", glyph_on_p2)
     outcome, lines = _a9_run_cli(
         root, "material.study-span",
         ["material-study-span", "--material", "source-demo-book/lecture-01.pdf",
