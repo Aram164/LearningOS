@@ -1,41 +1,52 @@
-"""Scoped private learner-memory command: ``los remember`` (`learner.remember`).
+"""Private learner memory in one command: ``los remember`` (`learner.remember`).
 
-Provides one unified, fast, private action for Claude Code, Codex, terminal
-agents, and Obsidian UI controls without canonical validation, canonical
-projections, or Git writes:
+One action per call, for Claude Code, Codex and a plain terminal:
 
-- Record structured learner-memory events (``step``, ``went``, ``stuck``,
-  ``next``, ``wants``, ``record``) or atomic JSON batches via ``DiaryStore``.
-- Withdraw prior events/intentions durably (``--withdraw``).
-- Pause or resume automatic capture (``--pause`` / ``--resume``).
-- Query scoped memory state (``--show``) with strict course/unit/admin fencing.
-- Reconcile uncertain operations by ``--op-id --reconcile`` or run
-  non-destructive recovery (``--recover [--quarantine]``).
+- ``--show`` what is known inside a course or lecture,
+- ``--kind`` or ``--batch-json`` note what happened,
+- ``--withdraw`` take one saved item back for good,
+- ``--pause`` / ``--resume`` stop or restart noting,
+- ``--reconcile`` / ``--recover`` settle an interrupted write.
+
+Nothing here touches Git, a canonical record or the projection. What an agent
+notes on its own stops while noting is paused; ``--asked`` marks a save the
+learner asked for himself.
 """
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import json
 import os
 import secrets
-from collections.abc import Mapping
-from typing import cast
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import NoReturn, cast
 
 from learning_os.app.context import OpContext
-from learning_os.app.learner_memory import read_learner_memory
+from learning_os.app.learner_memory import (
+    DEFAULT_ATTEMPT_LIMIT,
+    course_of_lecture,
+    is_course,
+    read_learner_memory,
+)
 from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
 from learning_os.domain.failures import WriteRefused
 from learning_os.domain.learner_state import (
     BASIS_VALUES,
     DIARY_SCHEMA_VERSION,
-    EVENT_KINDS,
     HOW_VALUES,
+    LearnerStateError,
     compute_intent_sha256,
+    normalize_how,
+    reduce_diary_batches,
+    validate_diary_event,
 )
 from learning_os.store import observations
 from learning_os.store.diary import (
+    DiaryBehindError,
     DiaryConflictError,
     DiaryCorruptError,
     DiaryError,
@@ -43,157 +54,165 @@ from learning_os.store.diary import (
     DiaryUncertainError,
 )
 
+#: All three are set on the host side (`study_launch.py --course`), where the agent cannot change them.
 SCOPE_COURSE_ENV = "LOS_STUDY_SCOPE_COURSE"
-SCOPE_UNIT_ENV = "LOS_STUDY_SCOPE_UNIT"
 ALLOW_ADMIN_ENV = "LOS_STUDY_ALLOW_ADMIN"
+BROKER_ENV = "LOS_BROKER_PROFILE"
+
+NOTED_KINDS = ("step", "went", "stuck", "next", "wants", "record")
+_SUBJECT_FIELDS = ("course", "unit", "stage", "exercise", "source")
+_TEXT_FIELDS = (
+    "text", "label", "attempt", "outcome", "status", "topic", "field", "value",
+    "corrects_attempt", "verified_by",
+)
+_ITEM_FIELDS = frozenset({
+    "kind", "basis", "how", "on", "source_error", "subject", *_SUBJECT_FIELDS, *_TEXT_FIELDS,
+})
 
 
-def _parse_json_object_or_list(raw: str, label: str) -> object:
+def _refuse(message: str, site: str, *, exit_code: int = 2, cause: BaseException | None = None) -> NoReturn:
+    raise WriteRefused(
+        message, site=f"learner.remember.{site}", prefixed=True, exit_code=exit_code,
+    ) from cause
+
+
+def _word(value: object) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _in_scope(course: str | None, *, admin: bool) -> str | None:
+    """Keep a study session inside the course it was started for (M2-R07)."""
+    pinned = _word(os.environ.get(SCOPE_COURSE_ENV))
+    if pinned is not None and course not in (None, pinned):
+        _refuse(f"this session belongs to the course {pinned}, not {course}", "out-of-scope")
+    if admin and (pinned or os.environ.get(BROKER_ENV)) and os.environ.get(ALLOW_ADMIN_ENV) != "1":
+        _refuse("administrative records are closed in a study session", "out-of-scope")
+    return pinned or course
+
+
+def _event_id(op_id: str, index: int) -> str:
+    return f"ev-{hashlib.sha256(f'{op_id}\0{index}'.encode()).hexdigest()[:16]}"
+
+
+def _activity_day(value: object, today: _dt.date) -> str:
+    raw = _word(value)
+    if raw is None:
+        return today.isoformat()
     try:
-        return json.loads(raw)
+        day = _dt.date.fromisoformat(raw)
     except ValueError as exc:
-        raise WriteRefused(
-            f"{label} must be valid JSON: {exc}",
-            site="learner.remember.bad-json",
-            prefixed=True,
-            exit_code=2,
-        ) from exc
+        _refuse(f"--on needs a date like 2027-01-31, not {raw!r}", "bad-request", cause=exc)
+    if day > today:
+        _refuse(f"--on {raw} lies in the future", "bad-request")
+    return day.isoformat()
 
 
-def _enforce_broker_scope(
-    *,
-    requested_course: str | None,
-    requested_unit: str | None,
-    include_admin: bool,
-    is_admin_write: bool,
+def _place(
+    root: Path, course: str | None, unit: str | None, *, kind: str,
 ) -> tuple[str | None, str | None]:
-    """Enforce session scope pins supplied by the study broker (M2-R07)."""
-    pinned_course = os.environ.get(SCOPE_COURSE_ENV, "").strip() or None
-    pinned_unit = os.environ.get(SCOPE_UNIT_ENV, "").strip() or None
-    allow_admin = os.environ.get(ALLOW_ADMIN_ENV, "").strip() == "1"
-
-    if pinned_course is not None:
-        if requested_course is not None and requested_course != pinned_course:
-            raise WriteRefused(
-                f"cross-course access refused: session is scoped to {pinned_course}, "
-                f"not {requested_course}",
-                site="learner.remember.out-of-scope",
-                prefixed=True,
-                exit_code=2,
-            )
-        effective_course: str | None = pinned_course
-    else:
-        effective_course = requested_course
-
-    if pinned_unit is not None:
-        if requested_unit is not None and requested_unit != pinned_unit:
-            raise WriteRefused(
-                f"cross-unit access refused: session is scoped to {pinned_unit}, "
-                f"not {requested_unit}",
-                site="learner.remember.out-of-scope",
-                prefixed=True,
-                exit_code=2,
-            )
-        effective_unit: str | None = pinned_unit
-    else:
-        effective_unit = requested_unit
-
-    if (include_admin or is_admin_write) and (pinned_course is not None or pinned_unit is not None):
-        if not allow_admin:
-            raise WriteRefused(
-                "administrative records require an explicit authorized administrative scope",
-                site="learner.remember.admin-scope-refused",
-                prefixed=True,
-                exit_code=2,
-            )
-
-    return effective_course, effective_unit
+    """A note under a mistyped lecture would never be found again, so it is refused."""
+    if unit is not None:
+        home = course_of_lecture(root, unit)
+        if home is None:
+            _refuse(f"no lecture has the ID {unit}; `inspect \"NAME\"` shows it", "bad-request")
+        _in_scope(home, admin=kind == "record")
+        if course is not None and course != home:
+            _refuse(f"{unit} belongs to {home}, not to {course}", "bad-request")
+        return home, unit
+    if course is None:
+        if kind != "wants":
+            _refuse("say where: --unit LECTURE-ID, or --course COURSE-ID", "bad-request")
+    elif not is_course(root, course):
+        _refuse(f"no course has the ID {course}; `inspect \"NAME\"` shows it", "bad-request")
+    return course, None
 
 
-def _deterministic_event_id(op_id: str, index: int) -> str:
-    digest = hashlib.sha256(f"{op_id}\0{index}".encode()).hexdigest()[:16]
-    return f"ev-{digest}"
-
-
-def _build_single_event(
-    req: Mapping[str, object],
+def _build_event(
+    root: Path,
+    item: Mapping[str, object],
     *,
     op_id: str,
-    course_id: str | None,
-    unit_id: str | None,
-    today_iso: str,
+    index: int,
+    course: str | None,
+    unit: str | None,
+    today: _dt.date,
 ) -> dict[str, object]:
-    kind = str(req.get("kind") or "")
-    if kind not in EVENT_KINDS or kind in ("undo", "pause"):
-        raise WriteRefused(
-            f"unsupported --kind {kind!r}; use one of step, went, stuck, next, wants, record "
-            "(or --withdraw / --pause / --resume)",
-            site="learner.remember.bad-kind",
-            prefixed=True,
-            exit_code=2,
-        )
-    subject: dict[str, object] = {}
-    if course_id:
-        subject["course"] = course_id
-    if unit_id:
-        subject["unit"] = unit_id
-    for key in ("stage", "exercise", "source"):
-        val = req.get(key)
-        if isinstance(val, str) and val.strip():
-            subject[key] = val.strip()
-
-    basis = str(req.get("basis") or "said").strip()
+    """One noted event. Core gives the id, the day and the scope; the caller the facts."""
+    nested = item.get("subject")
+    flat: dict[str, object] = {**(dict(nested) if isinstance(nested, Mapping) else {}), **item}
+    unknown = sorted(set(flat) - _ITEM_FIELDS)
+    if unknown:
+        _refuse(f"unknown field(s) {', '.join(unknown)}; use {', '.join(sorted(_ITEM_FIELDS))}", "bad-request")
+    kind = _word(flat.get("kind"))
+    if kind not in NOTED_KINDS:
+        _refuse(f"kind {kind!r} is none of {', '.join(NOTED_KINDS)}", "bad-request")
+    basis = _word(flat.get("basis")) or "said"
     if basis not in BASIS_VALUES:
-        raise WriteRefused(
-            f"invalid --basis {basis!r}; choose from {', '.join(sorted(BASIS_VALUES))}",
-            site="learner.remember.bad-basis",
-            prefixed=True,
-            exit_code=2,
-        )
-    ev: dict[str, object] = {
-        "id": _deterministic_event_id(op_id, 0),
+        _refuse(f"basis {basis!r} is none of {', '.join(sorted(BASIS_VALUES))}", "bad-request")
+    ev_course = _in_scope(_word(flat.get("course")) or course, admin=kind == "record")
+    ev_course, ev_unit = _place(root, ev_course, _word(flat.get("unit")) or unit, kind=kind)
+    subject: dict[str, object] = {
+        key: value for key, value in (
+            ("course", ev_course), ("unit", ev_unit),
+            *((key, _word(flat.get(key))) for key in ("stage", "exercise", "source")),
+        ) if value
+    }
+    event: dict[str, object] = {
+        "id": _event_id(op_id, index),
         "kind": kind,
         "subject": subject,
         "basis": basis,
-        "at": today_iso,
-        "activity": kind in ("step", "went", "stuck"),
+        "at": _activity_day(flat.get("on"), today),
+        # A correction or an exam date never moves the place where he stopped.
+        "activity": kind in ("step", "went", "stuck") and _word(flat.get("corrects_attempt")) is None,
     }
-    if req.get("text") is not None:
-        ev["text"] = str(req["text"]).strip()
-    if req.get("label") is not None:
-        ev["label"] = str(req["label"]).strip()
-    if req.get("attempt") is not None:
-        ev["attempt"] = str(req["attempt"]).strip()
-    if req.get("how") is not None:
-        how = str(req["how"]).strip()
+    for key in _TEXT_FIELDS:
+        value = _word(flat.get(key))
+        if value is not None:
+            event[key] = value
+    how = _word(flat.get("how"))
+    if how is not None:
         if how not in HOW_VALUES:
-            raise WriteRefused(
-                f"invalid --how {how!r}; choose from {', '.join(sorted(HOW_VALUES))}",
-                site="learner.remember.bad-how",
-                prefixed=True,
-                exit_code=2,
-            )
-        ev["how"] = how
-    if req.get("outcome") is not None:
-        ev["outcome"] = str(req["outcome"]).strip()
-    if req.get("status") is not None:
-        ev["status"] = str(req["status"]).strip()
-    if req.get("topic") is not None:
-        ev["topic"] = str(req["topic"]).strip()
-    if req.get("field") is not None:
-        ev["field"] = str(req["field"]).strip()
-    if req.get("value") is not None:
-        ev["value"] = str(req["value"]).strip()
-    if req.get("corrects_attempt") is not None:
-        ev["corrects_attempt"] = str(req["corrects_attempt"]).strip()
-        ev["activity"] = False
-    if req.get("verified_by") is not None:
-        ev["verified_by"] = str(req["verified_by"]).strip()
-    if req.get("source_error") is True:
-        ev["source_error"] = True
-    if kind == "record":
-        ev["activity"] = False
-    return ev
+            _refuse(f"how {how!r} is none of alone, helped, self-reported", "bad-request")
+        event["how"] = normalize_how(how)
+    if flat.get("source_error") is True:
+        event["source_error"] = True
+    try:
+        validate_diary_event(event)
+    except LearnerStateError as exc:
+        _refuse(str(exc), "bad-request", cause=exc)
+    return event
+
+
+def _items(req: Mapping[str, object]) -> list[Mapping[str, object]]:
+    if req.get("batch_json") is None:
+        return [{key: value for key, value in req.items() if key in _ITEM_FIELDS and value is not None}]
+    try:
+        parsed: object = json.loads(str(req["batch_json"]))
+    except ValueError as exc:
+        _refuse(f"--batch-json is not valid JSON: {exc}", "bad-request", cause=exc)
+    rows = parsed.get("events") if isinstance(parsed, dict) else parsed
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+        _refuse('--batch-json needs a list of objects, or {"events": [...]}', "bad-request")
+    return cast("list[Mapping[str, object]]", rows)
+
+
+def _saved_event(batches: Sequence[Mapping[str, object]], target: str) -> Mapping[str, object] | None:
+    """The saved item with this id; a try may also be named by its attempt id."""
+    for batch in reversed(batches):
+        for event in cast("list[Mapping[str, object]]", batch.get("events") or []):
+            if event.get("kind") not in ("undo", "pause") and target in (event.get("id"), event.get("attempt")):
+                return event
+    return None
+
+
+def _require_saved(batches: Sequence[Mapping[str, object]], target: str) -> Mapping[str, object]:
+    event = _saved_event(batches, target)
+    if event is None:
+        _refuse(f"nothing saved has the id {target}; `remember --show` lists the ids", "unknown-item")
+    subject = cast("Mapping[str, object]", event.get("subject") or {})
+    _in_scope(_word(subject.get("course")), admin=event.get("kind") == "record")
+    return event
 
 
 @register(
@@ -203,261 +222,128 @@ def _build_single_event(
     effects=OperationEffects.DERIVED_WRITE,
 )
 def learner_remember(ctx: OpContext, req: dict[str, object]) -> Result:
-    """Scoped private learner memory read/write/control via DiaryStore."""
-    root = ctx.root
-    store = DiaryStore(root)
-
-    show = req.get("show") is True
-    pause = req.get("pause") is True
-    resume_flag = req.get("resume") is True
-    withdraw = req.get("withdraw")
-    recover = req.get("recover") is True
-    reconcile = req.get("reconcile") is True
-    batch_json = req.get("batch_json")
-    kind = req.get("kind")
-
-    actions = sum(
-        bool(flag)
-        for flag in (show, pause, resume_flag, withdraw is not None, recover, reconcile, batch_json is not None, kind is not None)
-    )
-    if actions == 0:
-        show = True
-    elif actions > 1:
-        raise WriteRefused(
-            "choose exactly one action: --show, --kind, --batch-json, --withdraw, "
-            "--pause, --resume, --reconcile, or --recover",
-            site="learner.remember.bad-action",
-            prefixed=True,
-            exit_code=2,
+    """Read, note, withdraw, pause or settle private learner memory."""
+    store = DiaryStore(ctx.root)
+    chosen = [
+        name for name in ("show", "pause", "resume", "recover", "reconcile") if req.get(name) is True
+    ] + [name for name in ("withdraw", "batch_json", "kind") if req.get(name) is not None]
+    if len(chosen) > 1:
+        _refuse(f"one action per call, not {', '.join(chosen)}", "bad-request")
+    action = chosen[0] if chosen else "show"
+    try:
+        if action == "show":
+            return _show(ctx, req)
+        if action == "recover":
+            return _recover(req, store)
+        if action == "reconcile":
+            return _reconcile(req, store)
+        return _commit(ctx, req, store)
+    except DiaryConflictError as exc:
+        _refuse(str(exc), "conflict", exit_code=3, cause=exc)
+    except DiaryUncertainError as exc:
+        _refuse(f"whether this was saved is unknown: {exc}", "uncertain", cause=exc)
+    except (DiaryCorruptError, DiaryBehindError) as exc:
+        _refuse(
+            f"his private notes cannot be used: {exc}. `remember --recover --accept` goes on without "
+            "what is damaged or missing; only he decides that, in his own terminal",
+            "unreadable", cause=exc,
         )
+    except DiaryError as exc:
+        _refuse(f"his private notes cannot be used: {exc}", "unreadable", cause=exc)
 
-    req_course = str(req["course"]).strip() if isinstance(req.get("course"), str) and str(req["course"]).strip() else None
-    req_unit = str(req["unit"]).strip() if isinstance(req.get("unit"), str) and str(req["unit"]).strip() else None
-    include_admin = req.get("include_admin") is True
-    is_admin_write = kind == "record"
 
-    if recover:
-        quarantine = req.get("quarantine") is True
-        try:
-            report = store.recover(quarantine_corrupt_log=quarantine)
-        except (DiaryCorruptError, DiaryError) as exc:
-            raise WriteRefused(
-                f"diary recovery refused: {exc}",
-                site="learner.remember.recover-failed",
-                prefixed=True,
-                exit_code=2,
-            ) from exc
-        return Result({
-            "schema_version": 1,
-            "contract": "learner-remember-v1",
-            "action": "recover",
-            "status": report.status,
-            "recovered_batches": report.recovered_batches,
-            "quarantined_files": list(report.quarantined_files),
-            "detail": report.detail,
-        }, private_writes=True)
+def _reply(action: str, **fields: object) -> dict[str, object]:
+    return {"schema_version": 1, "contract": "learner-remember-v1", "action": action, **fields}
 
-    course_id, unit_id = _enforce_broker_scope(
-        requested_course=req_course,
-        requested_unit=req_unit,
-        include_admin=include_admin,
-        is_admin_write=is_admin_write,
+
+def _show(ctx: OpContext, req: Mapping[str, object]) -> Result:
+    admin = req.get("include_admin") is True
+    course, unit = _in_scope(_word(req.get("course")), admin=admin), _word(req.get("unit"))
+    if unit is not None:
+        course, unit = _place(ctx.root, course, unit, kind="show")
+    limit = req.get("limit")
+    memory = read_learner_memory(
+        ctx.root,
+        course_id=course,
+        unit_id=unit,
+        include_admin=admin,
+        attempt_limit=limit if isinstance(limit, int) and limit > 0 else DEFAULT_ATTEMPT_LIMIT,
     )
+    # The questions he asked are `resume`'s; its lines repeat what stands here with ids.
+    for key in ("recent_questions", "startup_block", "brief_lines"):
+        memory.pop(key)
+    return Result(_reply("show", memory=memory))
 
-    if show:
-        repo = None
-        if unit_id is not None and course_id is None:
-            repo = ctx.repo()
-        mem = read_learner_memory(
-            root,
-            repo,
-            course_id=course_id,
-            unit_id=unit_id,
-            include_admin=include_admin,
-            include_questions=True,
-        )
-        return Result({
-            "schema_version": 1,
-            "contract": "learner-remember-v1",
-            "action": "show",
-            "memory": mem,
-        })
 
-    if reconcile:
-        op_id_raw = req.get("op_id")
-        intent_raw = req.get("intent_sha256")
-        if not isinstance(op_id_raw, str) or not op_id_raw.strip():
-            raise WriteRefused(
-                "--reconcile requires --op-id",
-                site="learner.remember.bad-reconcile",
-                prefixed=True,
-                exit_code=2,
-            )
-        try:
-            rec = store.reconcile(
-                op_id_raw.strip(),
-                str(intent_raw).strip() if isinstance(intent_raw, str) and intent_raw.strip() else None,
-            )
-        except (DiaryConflictError, DiaryCorruptError, DiaryError) as exc:
-            raise WriteRefused(
-                f"reconcile failed: {exc}",
-                site="learner.remember.reconcile-failed",
-                prefixed=True,
-                exit_code=2,
-            ) from exc
-        return Result({
-            "schema_version": 1,
-            "contract": "learner-remember-v1",
-            "action": "reconcile",
-            "reconcile": rec,
-        }, private_writes=True)
+def _recover(req: Mapping[str, object], store: DiaryStore) -> Result:
+    accept = req.get("accept") is True
+    if accept and os.environ.get(BROKER_ENV):
+        _refuse("only he gives up damaged or missing notes, in his own terminal", "out-of-scope")
+    report = store.recover(accept=accept)
+    return Result(_reply(
+        "recover", status=report.status, recovered_batches=report.recovered_batches,
+        quarantined_files=list(report.quarantined_files), detail=report.detail,
+    ), private_writes=True)
 
-    op_id_val = req.get("op_id")
-    op_id = (
-        str(op_id_val).strip()
-        if isinstance(op_id_val, str) and str(op_id_val).strip()
-        else f"op-{observations.today().strftime('%Y%m%d')}-{secrets.token_hex(8)}"
-    )
-    today_iso = observations.today().isoformat()
-    source = str(req.get("source_surface") or ctx.channel or "cli")
-    auto_capture = req.get("auto_capture") is True
-    capture_gen_raw = req.get("capture_gen")
-    capture_gen = int(capture_gen_raw) if isinstance(capture_gen_raw, int) and not isinstance(capture_gen_raw, bool) else 0
 
-    events: list[dict[str, object]] = []
-    if pause or resume_flag:
-        try:
-            cur_state = store.read_state() if store.exists() else {"pause": {"generation": 0}}
-        except (DiaryCorruptError, DiaryError) as exc:
-            raise WriteRefused(
-                f"cannot change pause state while diary is corrupt: {exc}",
-                site="learner.remember.corrupt",
-                prefixed=True,
-                exit_code=2,
-            ) from exc
-        pause_info = cast(Mapping[str, object], cur_state.get("pause") or {})
-        next_gen = int(cast(int, pause_info.get("generation") or 0)) + 1
-        events.append({
-            "id": _deterministic_event_id(op_id, 0),
-            "kind": "pause",
-            "paused": pause,
-            "generation": next_gen,
-            "basis": "said",
-            "at": today_iso,
-            "activity": False,
-        })
-    elif withdraw is not None:
-        target = str(withdraw).strip()
-        if not target:
-            raise WriteRefused(
-                "--withdraw requires a non-empty target event ID",
-                site="learner.remember.bad-withdraw",
-                prefixed=True,
-                exit_code=2,
-            )
-        events.append({
-            "id": _deterministic_event_id(op_id, 0),
-            "kind": "undo",
-            "target_id": target,
-            "basis": "said",
-            "at": today_iso,
-            "activity": False,
-        })
-    elif batch_json is not None:
-        parsed = _parse_json_object_or_list(str(batch_json), "--batch-json")
-        if isinstance(parsed, dict) and isinstance(parsed.get("events"), list):
-            raw_list = parsed["events"]
-        elif isinstance(parsed, list):
-            raw_list = parsed
-        else:
-            raise WriteRefused(
-                "--batch-json must be a JSON array of events or {\"events\": [...]}",
-                site="learner.remember.bad-batch",
-                prefixed=True,
-                exit_code=2,
-            )
-        for idx, item in enumerate(raw_list):
-            if not isinstance(item, dict):
-                raise WriteRefused(
-                    f"batch event {idx} must be a JSON object",
-                    site="learner.remember.bad-batch",
-                    prefixed=True,
-                    exit_code=2,
-                )
-            ev = dict(item)
-            ev.setdefault("id", _deterministic_event_id(op_id, idx))
-            ev.setdefault("at", today_iso)
-            raw_subj = ev.get("subject")
-            subj: dict[str, object] = dict(raw_subj) if isinstance(raw_subj, Mapping) else {}
-            ev_course = str(subj.get("course") or "") or None
-            ev_unit = str(subj.get("unit") or "") or None
-            eff_c, eff_u = _enforce_broker_scope(
-                requested_course=ev_course or course_id,
-                requested_unit=ev_unit or unit_id,
-                include_admin=False,
-                is_admin_write=ev.get("kind") == "record",
-            )
-            if eff_c:
-                subj["course"] = eff_c
-            if eff_u:
-                subj["unit"] = eff_u
-            ev["subject"] = subj
-            events.append(ev)
+def _reconcile(req: Mapping[str, object], store: DiaryStore) -> Result:
+    op_id = _word(req.get("idempotency_key"))
+    if op_id is None:
+        _refuse("--reconcile needs the --idempotency-key of the interrupted save", "bad-request")
+    return Result(_reply("reconcile", reconcile=store.reconcile(op_id)), private_writes=True)
+
+
+def _commit(ctx: OpContext, req: Mapping[str, object], store: DiaryStore) -> Result:
+    today = observations.today()
+    op_id = _word(req.get("idempotency_key")) or f"op-{today:%Y%m%d}-{secrets.token_hex(8)}"
+    course, unit = _in_scope(_word(req.get("course")), admin=False), _word(req.get("unit"))
+    base: dict[str, object] = {"id": _event_id(op_id, 0), "basis": "said", "at": today.isoformat(), "activity": False}
+    target = _word(req.get("withdraw"))
+    pausing = req.get("pause") is True or req.get("resume") is True
+    batches = store.read_batches()
+    generation = cast("dict[str, int]", reduce_diary_batches(batches)["pause"])["generation"]
+    said: str | None = None
+    if pausing:
+        events = [{**base, "kind": "pause", "paused": req.get("pause") is True, "generation": generation + 1}]
+    elif req.get("withdraw") is not None:
+        if target is None:
+            _refuse("--withdraw needs the id of a saved item", "bad-request")
+        event = _require_saved(batches, target)
+        said = str(event.get("text") or event.get("label") or event.get("kind"))
+        events = [{**base, "kind": "undo", "target_id": str(event["id"])}]
     else:
-        events.append(_build_single_event(
-            req, op_id=op_id, course_id=course_id, unit_id=unit_id, today_iso=today_iso,
-        ))
-
-    intent = compute_intent_sha256(
-        owner=source,
-        action="learner.remember",
-        scope={"course": course_id, "unit": unit_id},
-        payload={"events": events},
-        preconditions={},
-    )
-    batch: dict[str, object] = {
+        events = [
+            _build_event(ctx.root, item, op_id=op_id, index=index, course=course, unit=unit, today=today)
+            for index, item in enumerate(_items(req))
+        ]
+        fresh = {str(event["attempt"]) for event in events if event.get("attempt")}
+        for event in events:
+            corrected = event.get("corrects_attempt")
+            if isinstance(corrected, str) and corrected not in fresh:
+                _require_saved(batches, corrected)
+    asked = pausing or target is not None or req.get("asked") is True
+    disposition = store.commit_batch({
         "v": DIARY_SCHEMA_VERSION,
         "op_id": op_id,
-        "intent_sha256": intent,
-        "source": source,
-        "auto_capture": auto_capture,
-        "capture_gen": capture_gen,
+        "intent_sha256": compute_intent_sha256(
+            owner="learner",
+            action="learner.remember",
+            scope={"course": course, "unit": unit},
+            # A pause counts itself up. A repeat of the same one is still the same wish.
+            payload={"events": [{k: v for k, v in e.items() if k != "generation"} for e in events]},
+            preconditions={},
+        ),
+        "source": str(ctx.channel or "cli"),
+        "auto_capture": not asked,
+        "capture_gen": generation,
         "expected_versions": {},
         "events": events,
-    }
-    try:
-        disp = store.commit_batch(batch)
-    except DiaryConflictError as exc:
-        raise WriteRefused(
-            str(exc),
-            site="learner.remember.conflict",
-            prefixed=True,
-            exit_code=3,
-        ) from exc
-    except DiaryUncertainError as exc:
-        raise WriteRefused(
-            f"uncertain write outcome (reconcile with --reconcile --op-id {op_id}): {exc}",
-            site="learner.remember.uncertain",
-            prefixed=True,
-            exit_code=2,
-        ) from exc
-    except (DiaryCorruptError, DiaryError) as exc:
-        raise WriteRefused(
-            f"diary write refused: {exc}",
-            site="learner.remember.failed",
-            prefixed=True,
-            exit_code=2,
-        ) from exc
-
-    return Result({
-        "schema_version": 1,
-        "contract": "learner-remember-v1",
-        "action": "commit",
-        "status": disp.status,
-        "op_id": disp.op_id,
-        "intent_sha256": intent,
-        "seq": disp.seq,
-        "replayed": disp.replayed,
-        "current_state": disp.current_state,
-        "event_ids": [str(ev["id"]) for ev in events],
-    }, private_writes=True)
+    })
+    reply = _reply(
+        "commit", status=disposition.status, idempotency_key=disposition.op_id,
+        replayed=disposition.replayed, current_state=disposition.current_state,
+        event_ids=[str(event["id"]) for event in events],
+    )
+    if said is not None:
+        reply["withdrawn"] = said
+    return Result(reply, private_writes=True)

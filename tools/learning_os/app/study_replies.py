@@ -1174,10 +1174,11 @@ def resume_text(view: dict[str, object]) -> str:
 
     learner_mem = view.get("learner_memory")
     if isinstance(learner_mem, Mapping):
-        mem_status = str(learner_mem.get("status") or "")
         brief_lines = _str_list(learner_mem.get("brief_lines"))
-        if mem_status == "unavailable":
-            lines.append("Learner memory: unavailable (private diary requires recovery).")
+        if learner_mem.get("status") in ("unavailable", "closed"):
+            if lines == ["Where you were: nothing recorded."]:
+                lines = ["Where you were: not known here."]
+            lines.extend(brief_lines)
         elif brief_lines:
             lines.append("Learner memory:")
             lines.extend(f"  {ln}" for ln in brief_lines)

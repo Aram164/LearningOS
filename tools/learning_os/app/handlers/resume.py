@@ -405,8 +405,8 @@ def _resolve_stage(repo, *, learner_memory: dict[str, object] | None = None):
                     stages = [s for s in (smap.data or {}).get("stages", []) if isinstance(s, dict)]
                     stage = (
                         next((s for s in stages if s.get("id") == s_stage), None)
-                        if isinstance(s_stage, str)
-                        else (stages[0] if stages else None)
+                        if isinstance(s_stage, str) and s_stage
+                        else None
                     )
                     if stage is not None:
                         return (
@@ -416,6 +416,15 @@ def _resolve_stage(repo, *, learner_memory: dict[str, object] | None = None):
                             smap.id,
                             str(stage["id"]),
                         )
+                # He worked in this lecture, on which step nobody knows. Its own
+                # current step is offered as that, never as where he stopped.
+                row = next((r for r in _study_rows(repo) if r["unit_id"] == s_unit), None)
+                if row is not None:
+                    return (
+                        "private learner memory (lecture known, step suggested)",
+                        row["module_id"], row["unit_id"],
+                        row["study_map_id"], row["current_stage"],
+                    )
     pointer = repo.resume_pointer if isinstance(repo.resume_pointer, dict) else {}
     # Reaching past this point at all is recovery, and the screen says so
     # either way. A pointer that exists but no longer resolves and a pointer
@@ -999,18 +1008,8 @@ def resume(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     repo = ctx.repo()
     today_val = observed_today()
-    memory = read_learner_memory(
-        root,
-        repo,
-        unit_id=req.get("unit") if req.get("study") else None,
-        include_admin=False,
-        include_questions=False,
-        today=today_val,
-    )
-    has_diary_state = (
-        memory.get("status") in ("ok", "unavailable")
-        and (int(memory.get("head_seq") or 0) > 0 or memory.get("status") == "unavailable")
-    )
+    memory = read_learner_memory(root, unit_id=req.get("unit") if req.get("study") else None)
+    has_diary_state = memory["status"] in ("unavailable", "closed") or memory["head_seq"] != 0
     is_text = not req.get("study") and req.get("reply") in ("text", "chat") and not req.get("json")
     questions = (
         tuple(question_lines(root, today=today_val)) if is_text else ()
@@ -1184,15 +1183,7 @@ def resume(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
     scoped_memory = (
-        read_learner_memory(
-            root,
-            repo,
-            course_id=module_id,
-            unit_id=unit_id,
-            include_admin=False,
-            include_questions=False,
-            today=today_val,
-        )
+        read_learner_memory(root, course_id=module_id, unit_id=unit_id)
         if has_diary_state
         else None
     )

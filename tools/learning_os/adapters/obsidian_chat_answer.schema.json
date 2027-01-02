@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["answer_markdown", "proposal", "around"],
+  "required": ["answer_markdown", "proposal", "around", "noted"],
   "properties": {
     "answer_markdown": {"type": "string"},
     "proposal": {
@@ -53,27 +53,38 @@
         {"type": "null"},
         {
           "type": "array",
-          "maxItems": 3,
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["kind", "basis"],
+            "required": ["kind", "text", "label", "source", "lecture", "stage", "how", "outcome", "basis"],
             "properties": {
-              "kind": {"type": "string", "enum": ["step", "went", "stuck", "next", "wants"]},
-              "basis": {"type": "string", "enum": ["seen", "checked", "said", "inferred"]},
-              "course": {"type": ["string", "null"]},
-              "unit": {"type": ["string", "null"]},
-              "stage": {"type": ["string", "null"]},
-              "exercise": {"type": ["string", "null"]},
-              "source": {"type": ["string", "null"]},
-              "label": {"type": ["string", "null"]},
-              "attempt": {"type": ["string", "null"]},
-              "how": {"type": ["string", "null"], "enum": ["alone", "helped", "self-reported", null]},
-              "outcome": {"type": ["string", "null"]},
-              "status": {"type": ["string", "null"]},
-              "topic": {"type": ["string", "null"]},
-              "text": {"type": ["string", "null"]},
-              "source_error": {"type": ["boolean", "null"]}
+              "kind": {
+                "type": "string", "enum": ["went", "stuck", "next", "wants"],
+                "description": "went: a task he tried. stuck: what stays hard for him. next: what he wants to do next. wants: how he likes to work."
+              },
+              "text": {"type": "string", "description": "One short sentence in his language."},
+              "label": {"type": ["string", "null"], "description": "The task (3a) or the topic."},
+              "source": {"type": ["string", "null"], "description": "The sheet or exam the task is on."},
+              "lecture": {"type": ["string", "null"], "description": "Its ID, only if it is not the open lecture."},
+              "stage": {"type": ["string", "null"], "description": "ID of the plan step, if known."},
+              "how": {
+                "anyOf": [
+                  {"type": "null"},
+                  {"type": "string", "enum": ["alone", "helped", "self-reported"]}
+                ],
+                "description": "For went. alone: no hint from anyone. self-reported: you did not see his work."
+              },
+              "outcome": {
+                "anyOf": [
+                  {"type": "null"},
+                  {"type": "string", "enum": ["correct", "partial", "incorrect", "source-error"]}
+                ],
+                "description": "For went. source-error: the task itself is wrong."
+              },
+              "basis": {
+                "type": "string", "enum": ["seen", "checked", "said", "inferred"],
+                "description": "seen: you saw his work. checked: also against the source. said: he told you. inferred: your guess."
+              }
             }
           }
         }

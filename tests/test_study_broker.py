@@ -328,7 +328,7 @@ def test_allowlist_counts_and_sets_match_plan_d() -> None:
     assert len(ALLOWED_LOS_READ_COMMANDS) == 25
     assert ALLOWED_STUDY_COMMANDS == {
         "material-card", "material-cards", "material-card-settle", "material-search",
-        "material-span", "material-study-span", "page-card",
+        "material-span", "material-study-span", "page-card", "remember",
     }
     # `unit-plan-revise --check` is preflight-only (for `--report-out`);
     # canonical `unit.plan.revise` writes stay outside `ALLOWED_CAPABILITIES`.
@@ -595,6 +595,21 @@ def test_root_pinning_and_host_observations_isolation(
     assert child_env[STUDY_FENCE_CORE_ENV] == str(Path(os.path.realpath(core)))
     assert child_env[STUDY_FENCE_SCRATCH_ENV] == str(Path(os.path.realpath(scratch)))
     assert "LOS_GATE_SOCK" not in child_env
+    assert "LOS_STUDY_SCOPE_COURSE" not in child_env
+
+
+def test_the_host_binds_a_session_to_one_course(tmp_path: Path) -> None:
+    """`study_launch.py --course`: what the agent asks for cannot widen it (ADR-036)."""
+    core, scratch = _make_broker_world(tmp_path)
+    runner = RecordingRunner()
+    broker = StudyBroker(core, SESSION, scratch_dir=scratch, runner=runner, course="module-demo")
+    asked = broker.handle_request({
+        "tool": "los", "argv": ["remember", "--show", "--course", "module-other"], "cwd": str(core),
+    })
+    assert asked.exit_code == 0, asked.stderr
+    child_env = runner.calls[-1][2]
+    assert child_env["LOS_STUDY_SCOPE_COURSE"] == "module-demo"
+    assert child_env["LOS_BROKER_PROFILE"] == "study"
 
 
 def test_host_path_firewall_blocks_protected_external_and_symlink_paths(

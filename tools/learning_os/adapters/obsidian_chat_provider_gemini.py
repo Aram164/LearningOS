@@ -50,6 +50,7 @@ from learning_os.adapters.obsidian_chat_gemini_read import (
 from learning_os.adapters.obsidian_chat_gemini_read import (
     UNCERTAIN_CLEANUP_MARKER,
 )
+from learning_os.adapters.obsidian_chat_memory import settle_noted
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
     TURN_TIMEOUT,
@@ -603,7 +604,7 @@ def _extract_usage(raw: object) -> dict[str, int] | None:
 def _validate_structured_output(structured: object) -> str:
     if not isinstance(structured, dict):
         return ""
-    settled, _reason = settle_around(structured)
+    settled = settle_noted(settle_around(structured)[0])
     validator = load_standalone_validator(_ANSWER_SCHEMA, local_references=False)
     if not validator.is_valid(settled):
         return ""

@@ -1006,6 +1006,7 @@ class StudyBroker:
         core_timeout_s: float = DEFAULT_CORE_TIMEOUT_S,
         lock_wait_s: float = DEFAULT_LOCK_WAIT_S,
         profile: str = "study",
+        course: str | None = None,
         session_dedup: bool | None = None,
         dedup_reanchor_turns: int = 10,
     ) -> None:
@@ -1068,6 +1069,8 @@ class StudyBroker:
                         f"stage_root must sit outside study core and scratch: {self.stage_root}"
                     )
         self.observations_path = observations_path
+        #: The one course whose private memory this session may see and change.
+        self.course = course
         if python_executable is not None:
             self.python_executable = Path(python_executable)
         else:
@@ -1647,6 +1650,8 @@ class StudyBroker:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id
         env["LOS_BROKER_PROFILE"] = self.profile
+        if self.course is not None:
+            env["LOS_STUDY_SCOPE_COURSE"] = self.course
         env[EXPECTED_CORE_ROOT_ENV] = str(self.execution_root)
         env[STUDY_FENCE_CORE_ENV] = str(self.core_root)
         if self.scratch_dir is not None:

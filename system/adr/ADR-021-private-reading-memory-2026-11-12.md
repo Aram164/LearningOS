@@ -99,3 +99,4 @@ a separate operation, not part of this decision.
   paired release for this decision.
 
 Amended by [ADR-035](ADR-035-one-page-text-and-page-cards-2027-01-01.md) for private readings of page pictures in study chat.
+Amended by [ADR-036](ADR-036-private-learner-memory-2027-01-02.md): the private folder also holds one diary of what he did.

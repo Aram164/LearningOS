@@ -484,6 +484,12 @@
   reason: "Publishes owner-only partitioned atomic prepared retrieval state under the reading-memory derived area (or an explicit redirected root); disposable derived data, never canonical."
   witness: external
 
+"tools/learning_os/store/diary.py":
+  effect: operational
+  destinations: ["../reading-memory/**", "<STATE>/diary-mark.json", "<STATE>/diary-mark.tmp"]
+  reason: "Appends and repairs the one private learner diary (ADR-036) under its lock, and marks beside Git's state how far it got."
+  witness: external
+
 "tools/learning_os/store/private_journal.py":
   effect: operational
   destinations: ["../reading-memory/**"]

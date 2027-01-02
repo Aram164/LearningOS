@@ -688,7 +688,7 @@ class PrivateJournalStore:
     def _rollback_targets(self, snapshots: Sequence[tuple[str, bytes | None]]) -> None:
         """Restore targets to their pre-commit snapshot after a failed apply."""
         for clean_rel, original in reversed(snapshots):
-            target = self.root / clean_rel
+            target = self.root / relative_path(clean_rel)
             if original is None:
                 if target.exists():
                     target.unlink()

@@ -1,0 +1,154 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "remember",
+        "--kind",
+        "next",
+        "--unit",
+        "unit-demo-l01",
+        "--text",
+        "do 3b",
+        "--idempotency-key",
+        "KEY1"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"learner-remember-v1\",\"action\":\"commit\",\"status\":\"committed\",\"idempotency_key\":\"KEY1\",\"replayed\":false,\"current_state\":\"active\",\"event_ids\":[\"ev-b1a3ef62f31de173\"]}\n",
+      "stdout_json": {
+        "action": "commit",
+        "contract": "learner-remember-v1",
+        "current_state": "active",
+        "event_ids": [
+          "ev-b1a3ef62f31de173"
+        ],
+        "idempotency_key": "KEY1",
+        "replayed": false,
+        "schema_version": 1,
+        "status": "committed"
+      },
+      "step": 0,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "remember",
+        "--kind",
+        "next",
+        "--unit",
+        "unit-demo-l01",
+        "--text",
+        "repeat the proof",
+        "--idempotency-key",
+        "KEY2"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"learner-remember-v1\",\"action\":\"commit\",\"status\":\"committed\",\"idempotency_key\":\"KEY2\",\"replayed\":false,\"current_state\":\"active\",\"event_ids\":[\"ev-8868c6eb8730a44e\"]}\n",
+      "stdout_json": {
+        "action": "commit",
+        "contract": "learner-remember-v1",
+        "current_state": "active",
+        "event_ids": [
+          "ev-8868c6eb8730a44e"
+        ],
+        "idempotency_key": "KEY2",
+        "replayed": false,
+        "schema_version": 1,
+        "status": "committed"
+      },
+      "step": 1,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "remember",
+        "--withdraw",
+        "ev-8868c6eb8730a44e",
+        "--idempotency-key",
+        "KEY3"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"learner-remember-v1\",\"action\":\"commit\",\"status\":\"committed\",\"idempotency_key\":\"KEY3\",\"replayed\":false,\"current_state\":\"active\",\"event_ids\":[\"ev-3ef19d961fc8c9cc\"],\"withdrawn\":\"repeat the proof\"}\n",
+      "stdout_json": {
+        "action": "commit",
+        "contract": "learner-remember-v1",
+        "current_state": "active",
+        "event_ids": [
+          "ev-3ef19d961fc8c9cc"
+        ],
+        "idempotency_key": "KEY3",
+        "replayed": false,
+        "schema_version": 1,
+        "status": "committed",
+        "withdrawn": "repeat the proof"
+      },
+      "step": 2,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "remember",
+        "--show",
+        "--unit",
+        "unit-demo-l01"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"learner-remember-v1\",\"action\":\"show\",\"memory\":{\"schema_version\":1,\"status\":\"absent\",\"paused\":false,\"capture_gen\":0,\"head_seq\":3,\"scope\":{\"course_id\":\"module-demo\",\"unit_id\":\"unit-demo-l01\",\"include_admin\":false},\"stop\":null,\"open_next\":[],\"recent_attempts\":[],\"older_attempts\":0,\"open_difficulties\":[],\"preferences\":[],\"stage_progress\":{},\"records\":{},\"understood_marks\":{}}}\n",
+      "stdout_json": {
+        "action": "show",
+        "contract": "learner-remember-v1",
+        "memory": {
+          "capture_gen": 0,
+          "head_seq": 3,
+          "older_attempts": 0,
+          "open_difficulties": [],
+          "open_next": [],
+          "paused": false,
+          "preferences": [],
+          "recent_attempts": [],
+          "records": {},
+          "schema_version": 1,
+          "scope": {
+            "course_id": "module-demo",
+            "include_admin": false,
+            "unit_id": "unit-demo-l01"
+          },
+          "stage_progress": {},
+          "status": "absent",
+          "stop": null,
+          "understood_marks": {}
+        },
+        "schema_version": 1
+      },
+      "step": 3,
+      "transport": "cli"
+    }
+  ]
+}

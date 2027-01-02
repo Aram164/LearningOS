@@ -2620,7 +2620,7 @@ def _prove_resume_no_resumable_stage(mini_repo: Path, tmp_path: Path,
     ctx = _a9_world("resume.read", "screen", tmp_path)
     root = ctx.root
 
-    def boom(repo):
+    def boom(repo, **_kwargs):
         return None, "a9-proof: nothing is resumable"
 
     monkeypatch.setattr(resume, "_resolve_stage", boom)
@@ -3529,6 +3529,34 @@ def _prove_study_adoptable(mini_repo: Path, tmp_path: Path, monkeypatch) -> None
     assert lines == _study_line("material.study-span", "adoptable")
 
 
+def _prove_remember(mini_repo: Path, tmp_path: Path, monkeypatch, *, site: str) -> None:
+    """The course fence, a lost answer and a damaged diary refuse a note.
+
+    No fixture input sets the host's environment, loses a sync or flips a
+    byte (fixture-inexpressible, os-error-only).
+    """
+    import learning_os.app.handlers.remember as remember
+
+    def lost(_store, _batch):
+        raise remember.DiaryUncertainError("a9-proof")
+
+    root = _a9_world("learner.remember", "note-a-try", tmp_path).root
+    if site == "out-of-scope":
+        monkeypatch.setenv(remember.SCOPE_COURSE_ENV, "module-other")
+    elif site == "uncertain":
+        monkeypatch.setattr(remember.DiaryStore, "commit_batch", lost)
+    else:
+        log = remember.DiaryStore(root).log_path
+        log.parent.mkdir(parents=True, mode=0o700)
+        log.write_text("not a saved line\n", encoding="utf-8")
+        log.chmod(0o600)
+    outcome, lines = _a9_run_cli(
+        root, "learner.remember", ["remember", "--kind", "next", "--unit", "unit-demo-l01", "--text", "do 3b"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == _study_line("learner.remember", site)
+
+
 def _prove_study_store_unavailable(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
     """A store that cannot be written refuses the read (os-error-only)."""
     root = _a9_world("material.study-span", "study-read", tmp_path).root
@@ -4049,6 +4077,8 @@ _PROOF_FNS.update({
     "material.card.read.store-unavailable": _prove_card_read_store_unavailable,
     "material.search.observations-changed": _prove_search_observations_changed,
 })
+for _slug in ("out-of-scope", "uncertain", "unreadable"):
+    _PROOF_FNS[f"learner.remember.{_slug}"] = _phase4_partial(_prove_remember, site=_slug)
 
 
 def _pin_research_now(tmp_path: Path, monkeypatch) -> None:

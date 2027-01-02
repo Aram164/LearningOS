@@ -89,6 +89,7 @@ from learning_os.adapters.claude_token import (
 )
 from learning_os.adapters.process_group import terminate_process_group
 from learning_os.adapters.study_broker import GATE_SOCK_ENV, BrokerServer, StudyBroker
+from learning_os.app.learner_memory import is_course
 from learning_os.store.contracts.write_scopes import (
     WriteScopeError,
     guard_tool_output_path,
@@ -1540,6 +1541,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--course",
+        default=None,
+        metavar="COURSE-ID",
+        help="keep this session's private learner memory to one course (default: the course it asks for)",
+    )
+    parser.add_argument(
         "--observations-file",
         default=None,
         help=(
@@ -1570,6 +1577,7 @@ def launch_study(
     runtime_binary: str | None = None,
     observations_path: str | None = None,
     profile: str = "study",
+    course: str | None = None,
 ) -> int:
     """Start the host study broker, execute ``command`` inside Seatbelt, and reap session state.
 
@@ -1738,6 +1746,7 @@ def launch_study(
             stage_root=stage_dir,
             observations_path=observations_path,
             profile=profile,
+            course=course,
         )
         server = BrokerServer(broker, sock_path)
         server.start()
@@ -1825,6 +1834,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     real_core = Path(os.path.realpath(core_root))
     runtime_tag = args.runtime or "cmd"
+    if args.course is not None and not is_course(core_root, args.course):
+        print(f"study_launch: no course has the ID {args.course}", file=sys.stderr)
+        return 2
     scratch_override: Path | None = None
     if args.scratch_dir is not None:
         raw_scratch = Path(args.scratch_dir).expanduser()
@@ -1862,6 +1874,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         resume_runtime_id=args.resume_runtime_id,
         observations_path=args.observations_file,
         profile=args.profile,
+        course=args.course,
     )
 
 

@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: nothing saved has the id ev-none; `remember --show` lists the ids\n",
+  "stdout": "",
+  "stdout_json": null
+}

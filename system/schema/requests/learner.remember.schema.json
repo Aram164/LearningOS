@@ -8,9 +8,11 @@
   "properties": {
     "show": {
       "type": "boolean",
-      "description": "Show scoped private learner memory (default when no write flag is passed)",
+      "description": "Show what is known in a course or lecture (the default)",
       "x-los-cli": {
-        "flags": ["--show"],
+        "flags": [
+          "--show"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -26,18 +28,38 @@
       }
     },
     "kind": {
-      "type": ["string", "null"],
-      "enum": ["step", "went", "stuck", "next", "wants", "record", null],
-      "description": "Diary event kind to record",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "step",
+        "went",
+        "stuck",
+        "next",
+        "wants",
+        "record",
+        null
+      ],
+      "description": "What happened: step, went (a try), stuck, next, wants, record",
       "x-los-cli": {
-        "flags": ["--kind"],
+        "flags": [
+          "--kind"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
         "const": null,
         "default": null,
         "type": null,
-        "choices": ["step", "went", "stuck", "next", "wants", "record"],
+        "choices": [
+          "step",
+          "went",
+          "stuck",
+          "next",
+          "wants",
+          "record"
+        ],
         "metavar": "KIND",
         "required": false,
         "stdin": false,
@@ -46,10 +68,15 @@
       }
     },
     "course": {
-      "type": ["string", "null"],
-      "description": "Course / module scope ID",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Course ID",
       "x-los-cli": {
-        "flags": ["--course"],
+        "flags": [
+          "--course"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -65,10 +92,15 @@
       }
     },
     "unit": {
-      "type": ["string", "null"],
-      "description": "Unit scope ID",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Lecture ID",
       "x-los-cli": {
-        "flags": ["--unit"],
+        "flags": [
+          "--unit"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -84,10 +116,15 @@
       }
     },
     "stage": {
-      "type": ["string", "null"],
-      "description": "Stage ID within the unit",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Plan step ID inside the lecture",
       "x-los-cli": {
-        "flags": ["--stage"],
+        "flags": [
+          "--stage"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -103,10 +140,15 @@
       }
     },
     "exercise": {
-      "type": ["string", "null"],
-      "description": "Stable exercise ID",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Exercise ID, where one exists",
       "x-los-cli": {
-        "flags": ["--exercise"],
+        "flags": [
+          "--exercise"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -122,10 +164,15 @@
       }
     },
     "source": {
-      "type": ["string", "null"],
-      "description": "Source sheet/document ID for exercise identity",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Sheet or book the exercise is from",
       "x-los-cli": {
-        "flags": ["--source"],
+        "flags": [
+          "--source"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -141,10 +188,15 @@
       }
     },
     "label": {
-      "type": ["string", "null"],
-      "description": "Exercise label (e.g. 3a)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Name of the exercise there, such as 3a",
       "x-los-cli": {
-        "flags": ["--label"],
+        "flags": [
+          "--label"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -160,10 +212,15 @@
       }
     },
     "attempt": {
-      "type": ["string", "null"],
-      "description": "Attempt identifier for a went event",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Your own ID for this try, so it can be corrected later",
       "x-los-cli": {
-        "flags": ["--attempt"],
+        "flags": [
+          "--attempt"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -179,18 +236,34 @@
       }
     },
     "basis": {
-      "type": ["string", "null"],
-      "enum": ["seen", "checked", "said", "inferred", null],
-      "description": "Epistemic basis (seen, checked, said, inferred)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "seen",
+        "checked",
+        "said",
+        "inferred",
+        null
+      ],
+      "description": "How it is known: said by him, seen, checked against a source, inferred",
       "x-los-cli": {
-        "flags": ["--basis"],
+        "flags": [
+          "--basis"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
         "const": null,
         "default": null,
         "type": null,
-        "choices": ["seen", "checked", "said", "inferred"],
+        "choices": [
+          "seen",
+          "checked",
+          "said",
+          "inferred"
+        ],
         "metavar": "BASIS",
         "required": false,
         "stdin": false,
@@ -199,18 +272,32 @@
       }
     },
     "how": {
-      "type": ["string", "null"],
-      "enum": ["alone", "helped", "self-reported", null],
-      "description": "Independence level for went events (alone, helped, self-reported)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "alone",
+        "helped",
+        "self-reported",
+        null
+      ],
+      "description": "Whether he worked alone or was helped; self-reported when only he says so",
       "x-los-cli": {
-        "flags": ["--how"],
+        "flags": [
+          "--how"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
         "const": null,
         "default": null,
         "type": null,
-        "choices": ["alone", "helped", "self-reported"],
+        "choices": [
+          "alone",
+          "helped",
+          "self-reported"
+        ],
         "metavar": "HOW",
         "required": false,
         "stdin": false,
@@ -219,10 +306,15 @@
       }
     },
     "outcome": {
-      "type": ["string", "null"],
-      "description": "Result outcome (correct, partial, incorrect, abandoned)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Result of a try: correct, partial, incorrect, abandoned",
       "x-los-cli": {
-        "flags": ["--outcome"],
+        "flags": [
+          "--outcome"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -238,10 +330,15 @@
       }
     },
     "status": {
-      "type": ["string", "null"],
-      "description": "Status for step events",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "State of a plan step: pending, active, paused, complete, skipped",
       "x-los-cli": {
-        "flags": ["--status"],
+        "flags": [
+          "--status"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -257,10 +354,15 @@
       }
     },
     "text": {
-      "type": ["string", "null"],
-      "description": "Concise human-readable summary, intention, difficulty, or preference",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "One short sentence: what happened, what he wants next, what was hard",
       "x-los-cli": {
-        "flags": ["--text"],
+        "flags": [
+          "--text"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -276,10 +378,15 @@
       }
     },
     "topic": {
-      "type": ["string", "null"],
-      "description": "Topic key for wants/preference events",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What a wish or a difficulty is about",
       "x-los-cli": {
-        "flags": ["--topic"],
+        "flags": [
+          "--topic"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -295,10 +402,15 @@
       }
     },
     "field": {
-      "type": ["string", "null"],
-      "description": "Administrative record field name (requires admin scope)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Name of an administrative field, such as exam_date",
       "x-los-cli": {
-        "flags": ["--field"],
+        "flags": [
+          "--field"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -314,10 +426,15 @@
       }
     },
     "value": {
-      "type": ["string", "null"],
-      "description": "Administrative record field value",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Value of the administrative field",
       "x-los-cli": {
-        "flags": ["--value"],
+        "flags": [
+          "--value"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -333,10 +450,15 @@
       }
     },
     "corrects_attempt": {
-      "type": ["string", "null"],
-      "description": "Prior attempt ID corrected by this event (does not move stopping point)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The attempt ID this note corrects; it is no second try",
       "x-los-cli": {
-        "flags": ["--corrects-attempt"],
+        "flags": [
+          "--corrects-attempt"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -352,10 +474,15 @@
       }
     },
     "verified_by": {
-      "type": ["string", "null"],
-      "description": "Source or authority that verified a check or correction",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The source a check or a correction rests on",
       "x-los-cli": {
-        "flags": ["--verified-by"],
+        "flags": [
+          "--verified-by"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -372,9 +499,56 @@
     },
     "source_error": {
       "type": "boolean",
-      "description": "Mark that an error came from the source material rather than the learner",
+      "description": "The sheet or book is wrong here, not he",
       "x-los-cli": {
-        "flags": ["--source-error"],
+        "flags": [
+          "--source-error"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Day the work happened, when it is noted later (default: today)",
+      "x-los-cli": {
+        "flags": [
+          "--on"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "DATE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "asked": {
+      "type": "boolean",
+      "description": "The learner asked for this save; works while noting is paused",
+      "x-los-cli": {
+        "flags": [
+          "--asked"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -390,10 +564,15 @@
       }
     },
     "withdraw": {
-      "type": ["string", "null"],
-      "description": "Durably withdraw a prior diary event ID without reviving older intentions",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Take back a saved item for good, by its id or a try's attempt id",
       "x-los-cli": {
-        "flags": ["--withdraw"],
+        "flags": [
+          "--withdraw"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -410,9 +589,11 @@
     },
     "pause": {
       "type": "boolean",
-      "description": "Pause automatic learner-memory capture and question logging",
+      "description": "Stop noting, in every chat and session, until --resume",
       "x-los-cli": {
-        "flags": ["--pause"],
+        "flags": [
+          "--pause"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -429,9 +610,11 @@
     },
     "resume": {
       "type": "boolean",
-      "description": "Resume automatic learner-memory capture (never backfills paused turns)",
+      "description": "Start noting again; what was said in between is not added",
       "x-los-cli": {
-        "flags": ["--resume"],
+        "flags": [
+          "--resume"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -447,10 +630,15 @@
       }
     },
     "batch_json": {
-      "type": ["string", "null"],
-      "description": "Atomic JSON batch of diary events",
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Several items saved together or not at all, as a JSON list",
       "x-los-cli": {
-        "flags": ["--batch-json"],
+        "flags": [
+          "--batch-json"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -465,11 +653,16 @@
         "envelope_owned": false
       }
     },
-    "op_id": {
-      "type": ["string", "null"],
-      "description": "Caller-generated durable operation ID for exact idempotent replay",
+    "idempotency_key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Your own name for this save, so a retry is never noted twice",
       "x-los-cli": {
-        "flags": ["--op-id"],
+        "flags": [
+          "--idempotency-key"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -477,26 +670,7 @@
         "default": null,
         "type": null,
         "choices": null,
-        "metavar": "OP_ID",
-        "required": false,
-        "stdin": false,
-        "transport_only": false,
-        "envelope_owned": false
-      }
-    },
-    "intent_sha256": {
-      "type": ["string", "null"],
-      "description": "Optional canonical intent digest for --reconcile verification",
-      "x-los-cli": {
-        "flags": ["--intent-sha256"],
-        "position": null,
-        "action": "store",
-        "nargs": null,
-        "const": null,
-        "default": null,
-        "type": null,
-        "choices": null,
-        "metavar": "SHA256",
+        "metavar": "KEY",
         "required": false,
         "stdin": false,
         "transport_only": false,
@@ -505,9 +679,11 @@
     },
     "reconcile": {
       "type": "boolean",
-      "description": "Reconcile an uncertain write outcome by --op-id under lock",
+      "description": "Settle a save whose outcome is unknown, by its --op-id",
       "x-los-cli": {
-        "flags": ["--reconcile"],
+        "flags": [
+          "--reconcile"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -524,9 +700,11 @@
     },
     "recover": {
       "type": "boolean",
-      "description": "Recover a torn tail or optionally quarantine a corrupt diary log",
+      "description": "Repair the diary after an interrupted write",
       "x-los-cli": {
-        "flags": ["--recover"],
+        "flags": [
+          "--recover"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -541,11 +719,13 @@
         "envelope_owned": false
       }
     },
-    "quarantine": {
+    "accept": {
       "type": "boolean",
-      "description": "With --recover, non-destructively move a corrupt mid-file diary to quarantine",
+      "description": "With --recover, in his own terminal: go on without what is damaged or missing",
       "x-los-cli": {
-        "flags": ["--quarantine"],
+        "flags": [
+          "--accept"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -562,9 +742,11 @@
     },
     "include_admin": {
       "type": "boolean",
-      "description": "Include administrative records when explicitly authorized",
+      "description": "Also show exam dates, grades and other administrative records",
       "x-los-cli": {
-        "flags": ["--include-admin"],
+        "flags": [
+          "--include-admin"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -579,30 +761,16 @@
         "envelope_owned": false
       }
     },
-    "auto_capture": {
-      "type": "boolean",
-      "description": "Mark batch as automatic capture fenced by pause state and capture generation",
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "How many of the latest tries to show (default: 12)",
       "x-los-cli": {
-        "flags": ["--auto-capture"],
-        "position": null,
-        "action": "store_true",
-        "nargs": 0,
-        "const": true,
-        "default": false,
-        "type": null,
-        "choices": null,
-        "metavar": null,
-        "required": false,
-        "stdin": false,
-        "transport_only": false,
-        "envelope_owned": false
-      }
-    },
-    "capture_gen": {
-      "type": ["integer", "null"],
-      "description": "Expected pause capture generation for --auto-capture fencing",
-      "x-los-cli": {
-        "flags": ["--capture-gen"],
+        "flags": [
+          "--limit"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -610,26 +778,7 @@
         "default": null,
         "type": "int",
         "choices": null,
-        "metavar": "GEN",
-        "required": false,
-        "stdin": false,
-        "transport_only": false,
-        "envelope_owned": false
-      }
-    },
-    "source_surface": {
-      "type": ["string", "null"],
-      "description": "Originating interface label (cli, obsidian-chat, claude-code, codex, ui)",
-      "x-los-cli": {
-        "flags": ["--source-surface"],
-        "position": null,
-        "action": "store",
-        "nargs": null,
-        "const": null,
-        "default": null,
-        "type": null,
-        "choices": null,
-        "metavar": "SURFACE",
+        "metavar": "N",
         "required": false,
         "stdin": false,
         "transport_only": false,
@@ -638,9 +787,11 @@
     },
     "json": {
       "type": "boolean",
-      "description": "Print JSON output",
+      "description": "no-op: this command always prints JSON",
       "x-los-cli": {
-        "flags": ["--json"],
+        "flags": [
+          "--json"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -658,8 +809,8 @@
   },
   "x-los-cli-command": {
     "name": "remember",
-    "help": "read, record, withdraw, pause, or reconcile scoped private learner memory",
-    "description": "Read, record, withdraw, pause, resume, or reconcile scoped private learner memory in DiaryStore.",
+    "help": "note, show or take back what he did, found hard and wants next",
+    "description": "Keep private learner memory: note, show, withdraw, pause, resume or repair. One action per call.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
@@ -670,9 +821,16 @@
     "category": "Study and memory",
     "example": [
       "remember",
-      "--show",
-      "--course",
-      "module-hu-m2-statistik-analysis"
+      "--kind",
+      "went",
+      "--unit",
+      "unit-demo",
+      "--label",
+      "3a",
+      "--how",
+      "helped",
+      "--outcome",
+      "correct"
     ]
   }
 }

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import errno
 import json
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -25,10 +27,11 @@ from learning_os.store.contracts.capability_catalog import command_definitions
 from learning_os.store.contracts.gateway import INGRESS_CLI
 from learning_os.store.diagnostics import tracer as diag_tracer
 from learning_os.store.diary import (
+    DiaryBehindError,
     DiaryConflictError,
     DiaryCorruptError,
+    DiaryRefusedError,
     DiaryStore,
-    DiaryUncertainError,
 )
 from learning_os.store.fingerprint import canonical_fingerprint
 from learning_os.store.materials.reading_cards import ReadingStore
@@ -67,11 +70,13 @@ def _mk_batch(
     }
 
 
-def _mini_core(tmp_path: Path) -> Path:
+def _mini_core(tmp_path: Path, *, git: bool = False) -> Path:
     """Create a minimal Core directory with sibling reading-memory authority."""
     los = tmp_path / "LearningOS"
     core = los / "repository"
     core.mkdir(parents=True)
+    if git:
+        subprocess.run(["git", "init", "-q", str(core)], check=True)
     return core
 
 
@@ -159,32 +164,40 @@ def test_diary_stop_derivation_exercise_identity_and_pause_fence(tmp_path: Path)
         ))
 
 
-def test_diary_uncertain_torn_tail_reconcile_and_corrupt_containment(tmp_path: Path) -> None:
+def test_diary_failed_and_interrupted_writes_and_corrupt_containment(tmp_path: Path) -> None:
     core = _mini_core(tmp_path)
     store = DiaryStore(core)
     store.commit_batch(_mk_batch("op-1", [
         {"id": "e1", "kind": "next", "subject": {"course": "c1", "unit": "u1"}, "text": "Safe initial", "basis": "said", "activity": False},
     ]))
+    saved = store.log_path.read_bytes()
 
-    # Inject partial write / ENOSPC -> DiaryUncertainError
+    # A write that fails half way, as on a full disk, is undone: the answer "nothing was saved" is true.
     failing = DiaryStore(core, fault_hook=lambda stage: stage == "partial_write")
     b_fail = _mk_batch("op-fail", [
         {"id": "e2", "kind": "next", "subject": {"course": "c1", "unit": "u1"}, "text": "Lost write", "basis": "said", "activity": False},
     ])
-    with pytest.raises(DiaryUncertainError):
+    with pytest.raises(DiaryRefusedError, match="nothing was saved"):
         failing.commit_batch(b_fail)
+    assert store.log_path.read_bytes() == saved
 
-    # Read and backup MUST fail closed while torn tail is unrepaired
-    with pytest.raises(DiaryCorruptError):
-        store.read_state()
+    # A crash leaves half a line. It never counts, it is never lost, and no backup passes over it.
+    with store.log_path.open("ab") as log:
+        log.write(saved[: len(saved) // 2])
+    assert store.read_state()["next"]["next:c1:u1"]["text"] == "Safe initial"  # type: ignore[index]
     with pytest.raises(DiaryCorruptError):
         store.verify_for_backup()
-
-    # Reconcile by same op_id quarantines torn tail and proves op-fail absent
     rec = store.reconcile("op-fail", str(b_fail["intent_sha256"]))
     assert rec["status"] == "absent"
     assert len(rec["quarantined_tails"]) == 1  # type: ignore[arg-type]
-    assert store.read_state()["next"]["next:c1:u1"]["text"] == "Safe initial"  # type: ignore[index]
+    assert store.log_path.read_bytes() == saved
+
+    # The next save sets such a rest aside by itself.
+    with store.log_path.open("ab") as log:
+        log.write(saved[: len(saved) // 2])
+    assert store.commit_batch(b_fail).status == "committed"
+    assert store.read_state()["next"]["next:c1:u1"]["text"] == "Lost write"  # type: ignore[index]
+    store.verify_for_backup()
 
     # Flip 1 silent bit in committed frame payload -> blocks read & backup; non-destructive quarantine recovers
     raw = bytearray(store.log_path.read_bytes())
@@ -196,9 +209,9 @@ def test_diary_uncertain_torn_tail_reconcile_and_corrupt_containment(tmp_path: P
     with pytest.raises(DiaryCorruptError):
         store.verify_for_backup()
     with pytest.raises(DiaryCorruptError):
-        store.recover(quarantine_corrupt_log=False)
+        store.recover()
 
-    rep = store.recover(quarantine_corrupt_log=True)
+    rep = store.recover(accept=True)
     assert rep.status == "corrupt_quarantined" and len(rep.quarantined_files) == 1
     assert store.read_batches() == []
 
@@ -241,36 +254,97 @@ def test_diary_concurrent_two_writers_one_reader(tmp_path: Path) -> None:
     assert len(final["attempts"]["c1:ex-w2"]) == 10  # type: ignore[index]
 
 
-def test_diary_closure_watermark_and_stale_restore(tmp_path: Path) -> None:
-    core = _mini_core(tmp_path)
+def _say(store: DiaryStore, op_id: str, **event: object) -> None:
+    store.commit_batch(_mk_batch(op_id, [
+        {"id": f"ev-{op_id}", "subject": {"course": "c1", "unit": "u1"}, "basis": "said", "activity": False, **event},
+    ]))
+
+
+def _mark_file(core: Path) -> Path:
+    return core / ".git" / "learningos" / "diary-mark.json"
+
+
+def test_an_older_copy_of_the_diary_is_noticed_and_brings_nothing_back(tmp_path: Path) -> None:
+    core = _mini_core(tmp_path, git=True)
     store = DiaryStore(core)
-    store.commit_batch(_mk_batch("op-1", [
-        {"id": "e1", "kind": "next", "subject": {"course": "c1", "unit": "u1"}, "text": "Old wish", "basis": "said", "activity": False},
-    ]))
-    snap_before_undo = store.log_path.read_bytes()
-    store.commit_batch(_mk_batch("op-2", [
-        {"id": "e2", "kind": "undo", "target_id": "e1", "basis": "said", "activity": False},
-    ]))
-    wm_path = tmp_path / "closure-watermark.json"
-    wm = store.write_closure_watermark(wm_path)
+    _say(store, "dropped", kind="next", text="Old wish")
+    _say(store, "kept", kind="next", text="Good wish")
+    backup = store.log_path.read_bytes()
+    _say(store, "undo", kind="undo", target_id="ev-dropped")
+    _say(store, "pause", kind="pause", paused=True, generation=1)
 
-    # Restore stale snapshot against newer watermark -> stale & disabled!
-    core2 = _mini_core(tmp_path / "restored-stale")
-    fresh = DiaryStore(core2).restore_from_bytes(snap_before_undo, watermark=wm)
-    assert fresh.freshness == "stale"
-    assert not fresh.allow_personalization and not fresh.allow_auto_capture
-    assert "e1" in fresh.missing_closures
+    # Time Machine brings the diary of last week. Nothing reads, adds to or certifies it.
+    store.log_path.write_bytes(backup)
+    for attempt in (
+        store.read_state, store.verify_for_backup, store.recover, lambda: store.reconcile("op"),
+        lambda: _say(store, "new", kind="next", text="New wish"),
+    ):
+        with pytest.raises(DiaryBehindError, match="older copy"):
+            attempt()
+    assert store.log_path.read_bytes() == backup
 
-    # Restore without watermark -> unknown & disabled!
-    core3 = _mini_core(tmp_path / "restored-unknown")
-    fresh_unk = DiaryStore(core3).restore_from_bytes(snap_before_undo, watermark=None)
-    assert fresh_unk.freshness == "unknown"
-    assert not fresh_unk.allow_personalization and not fresh_unk.allow_auto_capture
+    # He decides to go on with it. What he had dropped stays dropped, and the pause holds.
+    assert store.recover(accept=True).status == "older_copy_accepted"
+    state = store.read_state()
+    wishes = {row["text"] for row in state["next"].values()}  # type: ignore[attr-defined]
+    assert wishes == {"Good wish"}
+    assert state["pause"]["paused"] is True  # type: ignore[index]
+    _say(store, "new", kind="next", text="New wish")
+    assert store.recover().status == "clean"
 
-    # Restore current snapshot against matching watermark -> verified_current!
-    core4 = _mini_core(tmp_path / "restored-current")
-    fresh_cur = DiaryStore(core4).restore_from_bytes(store.log_path.read_bytes(), watermark=wm)
-    assert fresh_cur.freshness == "verified_current" and fresh_cur.allow_personalization
+    # The folder itself gone is no "nothing known yet" either.
+    shutil.rmtree(store.diary_dir)
+    with pytest.raises(DiaryBehindError):
+        store.read_state()
+
+
+def test_a_diary_without_its_mark_waits_for_him(tmp_path: Path) -> None:
+    """A new Mac, or a fresh clone beside the old notes: nothing shows that they are the newest."""
+    core = _mini_core(tmp_path, git=True)
+    store = DiaryStore(core)
+    _say(store, "wish", kind="next", text="Good wish")
+    mark = _mark_file(core)
+    assert stat.S_IMODE(mark.stat().st_mode) == 0o600
+    assert b"wish" not in mark.read_bytes()
+    for broken in (None, b"{}", b"no mark"):
+        if broken is None:
+            mark.unlink()
+        else:
+            mark.write_bytes(broken)
+        with pytest.raises(DiaryBehindError, match="newest copy"):
+            store.read_state()
+        assert store.recover(accept=True).status == "older_copy_accepted"
+        assert len(store.read_batches()) == 1
+
+
+def test_a_mark_that_lags_behind_still_counts_and_catches_up(tmp_path: Path) -> None:
+    core = _mini_core(tmp_path, git=True)
+    store = DiaryStore(core)
+    _say(store, "first", kind="next", text="First wish")
+    early = _mark_file(core).read_bytes()
+    backup = store.log_path.read_bytes()
+    _say(store, "undo", kind="undo", target_id="ev-first")
+    # The Mac died after the save and before the mark.
+    _mark_file(core).write_bytes(early)
+    assert store.read_state()["next"] == {}
+    _say(store, "second", kind="next", text="Second wish")
+    store.log_path.write_bytes(backup)
+    assert store.recover(accept=True).status == "older_copy_accepted"
+    assert store.read_state()["next"] == {}
+
+
+def test_a_damaged_diary_set_aside_keeps_his_pause(tmp_path: Path) -> None:
+    core = _mini_core(tmp_path, git=True)
+    store = DiaryStore(core)
+    _say(store, "pause", kind="pause", paused=True, generation=1)
+    damaged = store.log_path.read_bytes().replace(b"said", b"sajd")
+    store.log_path.write_bytes(damaged)
+    with pytest.raises(DiaryCorruptError):
+        store.recover()
+    report = store.recover(accept=True)
+    assert report.status == "corrupt_quarantined"
+    assert (store.quarantine_dir / report.quarantined_files[0]).read_bytes() == damaged
+    assert store.read_state()["pause"]["paused"] is True  # type: ignore[index]
 
 
 def test_private_journal_enospc_no_phantom_resurrection_and_dir_sync_error(tmp_path: Path) -> None:

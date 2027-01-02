@@ -18,8 +18,9 @@ import io
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 from learning_os.app.learner_memory import read_learner_memory
 from learning_os.domain.resume_brief import (
@@ -162,77 +163,45 @@ def _changes_from_git_h1(
         return changes_from_state_diff(before_state, after_state, repo, at="")
 
 
-def _assemble_brief(
+def _question_brief(
     root: Path,
+    questions: Sequence[Mapping[str, object]],
     *,
-    state_dir: Path | None = None,
-    study_root: Path | None = None,
-    today: _dt.date | None = None,
-    unit_id: str | None = None,
-    topic: str | None = None,
-    max_bytes: int = DEFAULT_MAX_BYTES,
-    use_git_diff: bool = True,
-) -> ResumeBriefResult | None:
-    """Compile the compact brief from live stores, or None when nothing is recorded."""
-    day = today if today is not None else observations.today()
-    resolved_root = Path(root).resolve()
-    repo = load_repo(resolved_root)
-    memory = read_learner_memory(
-        resolved_root,
-        repo,
-        unit_id=unit_id,
-        include_admin=False,
-        include_questions=True,
-        state_dir=state_dir,
-        study_root=study_root,
-        today=day,
-    )
-    questions = memory.get("recent_questions")
-    q_rows = [dict(q) for q in questions] if isinstance(questions, list) else []
-    if not q_rows:
-        return None
-    marks_raw = memory.get("understood_marks")
-    marks = (
-        dict(marks_raw)
-        if isinstance(marks_raw, Mapping)
-        else _read_study_marks(resolved_root, study_root=study_root)
-    )
+    study_root: Path | None,
+    today: _dt.date,
+    unit_id: str | None,
+    topic: str | None,
+    max_bytes: int,
+    use_git_diff: bool,
+) -> str:
+    """Where his last question stood and what is new since, or ``""``."""
+    if not questions:
+        return ""
+    repo = load_repo(root)
+    marks = _read_study_marks(root, study_root=study_root)
 
-    prelim = build_resume_brief(
-        repo,
-        questions=q_rows,
-        marks=marks,
-        changes_since=(),
-        today=day,
-        focus_unit=unit_id,
-        focus_topic=topic,
-        resume_pointer=None,
-        max_bytes=max_bytes,
-    )
+    def build(changes: Sequence[TopicChange]) -> ResumeBriefResult:
+        return build_resume_brief(
+            repo,
+            questions=questions,
+            marks=marks,
+            changes_since=changes,
+            today=today,
+            focus_unit=unit_id,
+            focus_topic=topic,
+            resume_pointer=None,
+            max_bytes=max_bytes,
+        )
+
+    anchor_dt = _parse_iso(build(()).anchor_at)
     changes: list[TopicChange] = []
-    anchor_dt = _parse_iso(prelim.anchor_at)
     if anchor_dt is not None:
-        # Prefer fast receipt scanning over expensive `git archive` + second `load_repo`
-        # unless no receipts cover the anchor window.
-        receipt_changes = _changes_from_receipts(resolved_root, repo, since_at=anchor_dt)
-        if receipt_changes or not use_git_diff:
-            changes.extend(receipt_changes)
-        else:
-            git_changes = _changes_from_git_h1(resolved_root, repo, since_at=anchor_dt)
-            if git_changes is not None:
-                changes.extend(git_changes)
-
-    return build_resume_brief(
-        repo,
-        questions=q_rows,
-        marks=marks,
-        changes_since=changes,
-        today=day,
-        focus_unit=unit_id,
-        focus_topic=topic,
-        resume_pointer=None,
-        max_bytes=max_bytes,
-    )
+        git_changes = _changes_from_git_h1(root, repo, since_at=anchor_dt) if use_git_diff else None
+        changes = git_changes if git_changes is not None else _changes_from_receipts(root, repo, since_at=anchor_dt)
+    result = build(changes)
+    if result.mode == "empty" or (result.mode == "fallback_pointer" and not result.changes_included):
+        return ""
+    return result.text
 
 
 def last_time_block(
@@ -246,38 +215,20 @@ def last_time_block(
     max_bytes: int = DEFAULT_MAX_BYTES,
     use_git_diff: bool = True,
 ) -> str:
-    """Render the <= 1,000-byte "Where you were" block, or ``""`` when nothing is recorded."""
-    resolved_root = Path(root).resolve()
+    """What he did and asked last, for the first message of a chat, in ``max_bytes`` together."""
+    root = Path(root).resolve()
     day = today if today is not None else observations.today()
     memory = read_learner_memory(
-        resolved_root,
-        None,
-        unit_id=unit_id,
-        include_admin=False,
-        include_questions=False,
-        state_dir=state_dir,
-        study_root=study_root,
-        today=day,
+        root, unit_id=unit_id, include_questions=True,
+        state_dir=state_dir, study_root=study_root, today=day,
     )
-    startup = str(memory.get("startup_block") or "").strip()
-    result = _assemble_brief(
-        root,
-        state_dir=state_dir,
-        study_root=study_root,
-        today=today,
-        unit_id=unit_id,
-        topic=topic,
-        max_bytes=max_bytes,
-        use_git_diff=use_git_diff,
+    startup = str(memory["startup_block"])
+    asked = _question_brief(
+        root, cast("list[dict[str, object]]", memory["recent_questions"]),
+        study_root=study_root, today=day, unit_id=unit_id, topic=topic,
+        max_bytes=max_bytes - (len(startup.encode("utf-8")) + 2 if startup else 0), use_git_diff=use_git_diff,
     )
-    q_text = ""
-    if result is not None and result.mode != "empty":
-        if not (result.mode == "fallback_pointer" and not result.changes_included):
-            q_text = result.text
-    if startup and q_text:
-        combined = f"{startup}\n\n{q_text}"
-        return combined[:max_bytes].rstrip() if len(combined.encode("utf-8")) > max_bytes else combined
-    return startup or q_text
+    return "\n\n".join(part for part in (startup, asked) if part)
 
 
 def question_lines(
@@ -291,17 +242,16 @@ def question_lines(
     max_bytes: int = DEFAULT_MAX_BYTES,
     use_git_diff: bool = True,
 ) -> list[str]:
-    """Return the rendered brief lines for ``los resume --reply text``, or ``[]``."""
-    block = last_time_block(
-        root,
-        state_dir=state_dir,
-        study_root=study_root,
-        today=today,
-        unit_id=unit_id,
-        topic=topic,
-        max_bytes=max_bytes,
-        use_git_diff=use_git_diff,
+    """The lines about his last questions for ``resume``; what he did stands there already."""
+    root = Path(root).resolve()
+    day = today if today is not None else observations.today()
+    memory = read_learner_memory(
+        root, unit_id=unit_id, include_questions=True,
+        state_dir=state_dir, study_root=study_root, today=day,
     )
-    if not block:
-        return []
-    return [line for line in block.splitlines() if line.strip()]
+    asked = _question_brief(
+        root, cast("list[dict[str, object]]", memory["recent_questions"]),
+        study_root=study_root, today=day, unit_id=unit_id, topic=topic,
+        max_bytes=max_bytes, use_git_diff=use_git_diff,
+    )
+    return [line for line in asked.splitlines() if line.strip()]

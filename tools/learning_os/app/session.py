@@ -31,7 +31,6 @@ from learning_os.store.evidence import (
     dump_idempotency_entries,
     shared_ledgers_canonical,
     shared_ledgers_proven_since,
-    verify_idempotency_ledger_rows,
 )
 from learning_os.store.fs import clean_git_env
 from learning_os.store.revisions import dump_revisions
@@ -948,39 +947,21 @@ def repair_replayed_session_ownership(root: Path,
                     "cannot repair session ownership: "
                     f"{relative} changed since its recorded transaction"
                 )
-        empty_rev_sha = hashlib.sha256(dump_revisions({}).encode("utf-8")).hexdigest()
-        empty_idem_sha = hashlib.sha256(
-            dump_idempotency_entries({}).encode("utf-8")
-        ).hexdigest()
+        # Without a commit the chain starts at two empty ledgers.
         has_head = (root / ".git").exists() and _current_head(root) is not None
-        if has_head:
-            head_rev_blob = _git_tree_blob(root, "HEAD", "operations/transactions/revisions.yaml")
-            head_idem_blob = _git_tree_blob(root, "HEAD", "operations/transactions/idempotency.yaml")
-            base_rev_sha = (
-                hashlib.sha256(head_rev_blob).hexdigest()
-                if head_rev_blob is not None
-                else empty_rev_sha
+        base = {
+            name: hashlib.sha256(
+                (_git_tree_blob(root, "HEAD", f"operations/transactions/{name}") if has_head else None)
+                or empty.encode("utf-8")
+            ).hexdigest()
+            for name, empty in (
+                ("revisions.yaml", dump_revisions({})),
+                ("idempotency.yaml", dump_idempotency_entries({})),
             )
-            base_idem_sha = (
-                hashlib.sha256(head_idem_blob).hexdigest()
-                if head_idem_blob is not None
-                else empty_idem_sha
-            )
-            ledgers_proven = shared_ledgers_proven_since(
-                root,
-                revisions_sha256=base_rev_sha,
-                idempotency_sha256=base_idem_sha,
-            )
-        else:
-            ledgers_proven = shared_ledgers_proven_since(
-                root,
-                revisions_sha256=empty_rev_sha,
-                idempotency_sha256=empty_idem_sha,
-            )
-            if not ledgers_proven and shared_ledgers_canonical(root):
-                failures, _unverified = verify_idempotency_ledger_rows(root)
-                ledgers_proven = not failures
-        if not ledgers_proven:
+        }
+        if not shared_ledgers_proven_since(
+            root, revisions_sha256=base["revisions.yaml"], idempotency_sha256=base["idempotency.yaml"],
+        ):
             raise _ReplayRecoveryError(
                 "cannot repair session ownership: the session ledger is gone, and this "
                 "receipt cannot prove the bytes of the shared revision and idempotency "

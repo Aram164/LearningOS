@@ -527,6 +527,10 @@
     "cli_command": null,
     "handler": "inbox_list"
    },
+   "learner.remember": {
+    "cli_command": "remember",
+    "handler": "learner_remember"
+   },
    "legacy.archive.inspect": {
     "cli_command": null,
     "handler": "legacy_archive_inspect"
@@ -8309,6 +8313,467 @@
     "type": "int"
    }
   ],
+  "remember": [
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "accept",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--accept"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "asked",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--asked"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "attempt",
+    "metavar": "ATTEMPT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--attempt"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "checked",
+     "inferred",
+     "said",
+     "seen"
+    ],
+    "default_repr": "None",
+    "dest": "basis",
+    "metavar": "BASIS",
+    "nargs": null,
+    "option_strings": [
+     "--basis"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "batch_json",
+    "metavar": "JSON",
+    "nargs": null,
+    "option_strings": [
+     "--batch-json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "corrects_attempt",
+    "metavar": "ATTEMPT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--corrects-attempt"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "course",
+    "metavar": "MODULE_ID",
+    "nargs": null,
+    "option_strings": [
+     "--course"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "exercise",
+    "metavar": "EXERCISE_ID",
+    "nargs": null,
+    "option_strings": [
+     "--exercise"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "field",
+    "metavar": "FIELD",
+    "nargs": null,
+    "option_strings": [
+     "--field"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "alone",
+     "helped",
+     "self-reported"
+    ],
+    "default_repr": "None",
+    "dest": "how",
+    "metavar": "HOW",
+    "nargs": null,
+    "option_strings": [
+     "--how"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "idempotency_key",
+    "metavar": "KEY",
+    "nargs": null,
+    "option_strings": [
+     "--idempotency-key"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "include_admin",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--include-admin"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "next",
+     "record",
+     "step",
+     "stuck",
+     "wants",
+     "went"
+    ],
+    "default_repr": "None",
+    "dest": "kind",
+    "metavar": "KIND",
+    "nargs": null,
+    "option_strings": [
+     "--kind"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "label",
+    "metavar": "LABEL",
+    "nargs": null,
+    "option_strings": [
+     "--label"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "limit",
+    "metavar": "N",
+    "nargs": null,
+    "option_strings": [
+     "--limit"
+    ],
+    "required": false,
+    "type": "int"
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "on",
+    "metavar": "DATE",
+    "nargs": null,
+    "option_strings": [
+     "--on"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "outcome",
+    "metavar": "OUTCOME",
+    "nargs": null,
+    "option_strings": [
+     "--outcome"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "pause",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--pause"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "reconcile",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--reconcile"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "recover",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--recover"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "resume",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--resume"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "show",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--show"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "source",
+    "metavar": "SOURCE_ID",
+    "nargs": null,
+    "option_strings": [
+     "--source"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "source_error",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--source-error"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "stage",
+    "metavar": "STAGE_ID",
+    "nargs": null,
+    "option_strings": [
+     "--stage"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "status",
+    "metavar": "STATUS",
+    "nargs": null,
+    "option_strings": [
+     "--status"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "text",
+    "metavar": "TEXT",
+    "nargs": null,
+    "option_strings": [
+     "--text"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "topic",
+    "metavar": "TOPIC",
+    "nargs": null,
+    "option_strings": [
+     "--topic"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "unit",
+    "metavar": "UNIT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--unit"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "value",
+    "metavar": "VALUE",
+    "nargs": null,
+    "option_strings": [
+     "--value"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "verified_by",
+    "metavar": "REF",
+    "nargs": null,
+    "option_strings": [
+     "--verified-by"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "withdraw",
+    "metavar": "EVENT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--withdraw"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "research-capture": [
    {
     "action": "store",
@@ -12279,6 +12744,7 @@
   "learner.ability-observation.append.schema.json": "f21830c95cf145e3350fa6da02ae79d416fc27160afba84906fd1e7034a7ccaf",
   "learner.observation.append.schema.json": "698534c95ebc02190007457f35e9c72beb2ae0d1fb3c8cfb9a1df8d3dbf8fe3a",
   "learner.observe.schema.json": "a94b17913da9b92be03a5ccecd61a35680fe15ff2f520058c8f82de3f81a9c91",
+  "learner.remember.schema.json": "866b6a81827a8c05a73b27f1fb3279c91376f50d5e7e852d11ecb2b61b03822b",
   "learner.stage-result.append.schema.json": "5351d32ef7901f005532a3a314fd0973d8088e83fe653108cb43c8adacaa0bf5",
   "legacy.archive.inspect.schema.json": "01f1ef5726bd424c244f702dbdbed015c0027bf7062b9023d40e46f9f39b3bb0",
   "legacy.archive.lock.publish.schema.json": "aafedb1a62ddcda8a522c772d7634e39299bceaadc0e1c6f1bf9b41a7f16c38a",

@@ -126,6 +126,8 @@ def filled(
     text = _START_TEMPLATE_PATH.read_text(encoding="utf-8").strip().replace("{keeping}", keep)
     memory = str(values.pop("memory", ""))
     text = text.replace("{memory}\n", f"{memory}\n" if memory else "")
+    if values["cite"].startswith("Cite "):
+        text = text.replace("Cite as {cite}.", "{cite}")
     for key, val in values.items():
         text = text.replace("{" + key + "}", val)
     return text

@@ -160,6 +160,15 @@ def research_checkout_env(root: Path) -> dict[str, str]:
     return {_MRE_GIT: str(git_dir), _MRE_STATE: str(state)}
 
 
+def diary_mark_path(root: Path) -> Path | None:
+    """Where this checkout keeps how far the learner diary got (ADR-036).
+
+    Apart from the diary, so that restoring the diary does not restore its mark.
+    A synthetic root without a git directory keeps none.
+    """
+    return None if _git_dir(root) is None else process_state_dir(root) / "diary-mark.json"
+
+
 def sealed_request_path(root: Path, key: str) -> Path:
     """Where ``seal_envelope.py --submit`` keeps the envelope it sealed for ``key``.
 

@@ -55,7 +55,6 @@ from learning_os.adapters.obsidian_chat_core import (
     write_private,
 )
 from learning_os.adapters.obsidian_chat_memory import (
-    ControlOutcome,
     apply_pre_capture_controls,
     commit_noted_candidates,
 )
@@ -3314,13 +3313,13 @@ def _print_answer_around(
     scope: Scope,
     raw: str,
     shown_answer: str,
+    question: str | None,
 ) -> ChatMap:
     turn = TURN_AROUND.get()
     open_unit = turn.open_unit if turn is not None else scope.unit_id
     looked_topics = turn.looked_topics if turn is not None else ()
     lines_mode = turn.lines_mode if turn is not None else "once"
     found_topics = turn.found if turn is not None else ()
-    block_qlog = turn.block_question_log if turn is not None else False
     page = first_page_mention(shown_answer)
     try:
         outcome = render_answer_around(
@@ -3335,14 +3334,14 @@ def _print_answer_around(
         )
     except Exception as exc:  # noqa: BLE001 - best-effort enrichment never blocks an answer
         chat_event(state_dir, request.key, "around-failed", type(exc).__name__)
-        if not block_qlog:
+        if question is not None:
             fallback_topic = (
                 found_topics[0] if found_topics
                 else (looked_topics[0] if looked_topics else None)
             )
             try:
                 chat_question(
-                    state_dir, request.key, request.user_message,
+                    state_dir, request.key, question,
                     topic=fallback_topic, found=found_topics, page=page,
                 )
             except Exception:  # noqa: BLE001 - never cost the answer because the log failed
@@ -3368,14 +3367,14 @@ def _print_answer_around(
         if updated_shown != (chat.shown or {}):
             chat = replace(chat, shown=updated_shown)
             save_map(state_dir, request.key, chat)
-    if not block_qlog:
+    if question is not None:
         topic = outcome.question_topic or (
             found_topics[0] if found_topics
             else (looked_topics[0] if looked_topics else None)
         )
         try:
             chat_question(
-                state_dir, request.key, request.user_message,
+                state_dir, request.key, question,
                 topic=topic, found=found_topics, page=page, ended=outcome.ended,
             )
         except Exception:  # noqa: BLE001 - never cost the answer because the log failed
@@ -3396,29 +3395,26 @@ def finish_answer(
 ) -> None:
     answer, proposed = decode_answer(raw, provider=provider) if decoded is None else decoded
     turn = TURN_AROUND.get()
-    control = (
-        turn.control_outcome
-        if turn is not None and isinstance(turn.control_outcome, ControlOutcome)
-        else apply_pre_capture_controls(
-            root,
-            message=request.user_message,
-            scope=scope,
-            turn_key=f"{request.key}:{chat.turns}",
+    control = turn.control if turn is not None else None
+    if control is None:
+        control = apply_pre_capture_controls(
+            root, message=request.user_message, scope=scope, turn_key=f"{request.key}:{chat.turns}",
         )
-    )
-    if (turn is None or not isinstance(turn.control_outcome, ControlOutcome)) and control.notice:
-        print(control.notice, flush=True)
+        if control.notice:
+            print(control.notice, flush=True)
     print(answer or "(no answer text)", flush=True)
-    chat = _print_answer_around(root, state_dir, request, chat, scope, raw, answer)
+    chat = _print_answer_around(root, state_dir, request, chat, scope, raw, answer, control.question)
     noted = commit_noted_candidates(
         root,
         raw_answer=raw,
         scope=scope,
         turn_key=f"{request.key}:{chat.turns}",
         control=control,
+        lecture=turn.open_unit if turn is not None else None,
+        lang=message_language(request.user_message),
     )
     if noted.notice:
-        print(noted.notice, flush=True)
+        print(f"\n{noted.notice}", flush=True)
     if proposed is None:
         return
     if (

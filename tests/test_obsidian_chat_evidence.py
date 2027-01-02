@@ -445,10 +445,11 @@ def test_alias_guidance_fits_or_falls_back_to_full_links():
     inputs = {"scope": "界" * 420, "web": "Web search is OFF.", "preflight": "long" * 60,
               "research": "1", "pdf": "Use only the learningos_research MCP tool `material_span`."}
     fits = dict(inputs)
-    assert advertise_aliases(Path("/" + "d" * 203) / "LearningOS" / "repository", fits)
+    long_path = Path("/" + "d" * 140) / "LearningOS" / "repository"  # twice as long as a usual one
+    assert advertise_aliases(long_path, fits)
     assert fits["cite"] == CITE_ALIASES
-    assert len(render_brief(Path("/" + "d" * 203) / "LearningOS" / "repository", fits).encode()) <= obsidian_chat.BRIEF_MAX_BYTES
-    depth = next(n for n in range(200, 4000, 8)
+    assert len(render_brief(long_path, fits).encode()) <= obsidian_chat.BRIEF_MAX_BYTES
+    depth = next(n for n in range(140, 4000, 8)
                  if not advertise_aliases(Path("/" + "d" * n) / "LearningOS" / "repository",
                                           dict(inputs)))
     root = Path("/" + "d" * depth) / "LearningOS" / "repository"

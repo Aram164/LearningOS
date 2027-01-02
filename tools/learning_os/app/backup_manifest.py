@@ -761,7 +761,7 @@ def build_backup_manifest(
                     diary_store.locked(create=False, shared=True)
                     if diary_store is not None
                     else contextlib.nullcontext(False)
-                ) as diary_present:
+                ):
                     if research_store is not None and research_present and research_store.has_pending_journal():
                         raise BackupManifestError(
                             "BACKUP_PENDING_RECOVERY: reading-memory/research holds uncommitted "
@@ -772,7 +772,7 @@ def build_backup_manifest(
                             "BACKUP_PENDING_RECOVERY: reading-memory/study holds uncommitted "
                             "journal entries; recover StudyStore before creating a backup"
                         )
-                    if diary_store is not None and diary_present:
+                    if diary_store is not None:
                         diary_store.verify_for_backup()
                     core_skip = {PLUGIN_STATE_PATH} if (skip_plugin_state and label == "core") else None
                     admitted_before = _admitted_paths(

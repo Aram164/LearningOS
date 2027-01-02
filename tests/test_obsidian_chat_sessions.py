@@ -190,6 +190,7 @@ def test_first_then_resumed_argv(vault, standin):
     expected_fs = dict.fromkeys(roots, "read") | dict.fromkeys(chat_write_paths(vault), "write") | {
         "/private/tmp": "none",
         "/private/var/tmp": "none",
+        str(vault / ".git/learningos/sealed-requests"): "none",
     }
     view_prefix = str((state / "research-view" / first.key).resolve()) + "/turn-"
     turn_leaves = []
@@ -276,7 +277,7 @@ def test_brief_size_commands_delta_and_scope_cases(mini_repo):
         inputs = _brief_inputs(scope, path, False, "")
         brief = render_brief(mini_repo, inputs)
         assert len(brief.encode()) <= obsidian_chat.BRIEF_MAX_BYTES
-        assert "adjust `page=N` to the exact cited physical page" in brief
+        assert "set `page=N` to the physical page cited" in brief
         commands = {
             "practice-context", "material-search", "inspect", "resume", "search",
             "note-read", "material-span", "research-context", "research-inspect", "capabilities",

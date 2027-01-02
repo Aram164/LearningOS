@@ -1,0 +1,48 @@
+operation: learner.remember
+fixture: rich_world
+observations: {now: "2026-10-01T09:00:00+02:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: note-a-try
+    kind: success
+    transport: cli
+    argv: [remember, --kind, went, --unit, unit-demo-l01, --source, sheet-1, --label, 3a, --attempt, try-1, --basis, seen, --how, helped, --outcome, correct, --text, needed the hint on the bound, --idempotency-key, op-note-a-try]
+    a5_base: true
+    expect: {site: null}
+  - id: nothing-yet
+    kind: success
+    transport: cli
+    argv: [remember, --show, --unit, unit-demo-l01]
+    expect: {site: null}
+  - id: withdraw-and-show
+    kind: sequence
+    steps:
+      - transport: cli
+        argv: [remember, --kind, next, --unit, unit-demo-l01, --text, do 3b, --idempotency-key, op-plan]
+      - transport: cli
+        argv: [remember, --kind, next, --unit, unit-demo-l01, --text, repeat the proof, --idempotency-key, op-plan-2]
+      - transport: cli
+        argv: [remember, --withdraw, ev-8868c6eb8730a44e, --idempotency-key, op-withdraw]
+      - transport: cli
+        argv: [remember, --show, --unit, unit-demo-l01]
+  - id: note-while-paused
+    kind: sequence
+    expect: {site: learner.remember.conflict}
+    steps:
+      - transport: cli
+        argv: [remember, --pause, --idempotency-key, op-pause]
+      - transport: cli
+        argv: [remember, --kind, stuck, --unit, unit-demo-l01, --text, the bound, --idempotency-key, op-stuck]
+  - id: no-place
+    kind: refusal
+    transport: cli
+    argv: [remember, --kind, next, --text, do 3b]
+    expect: {site: learner.remember.bad-request}
+  - id: unknown-item
+    kind: refusal
+    transport: cli
+    argv: [remember, --withdraw, ev-none]
+    expect: {site: learner.remember.unknown-item}
+untriggered:
+  - {site: learner.remember.out-of-scope, reason: fixture-inexpressible}
+  - {site: learner.remember.uncertain, reason: os-error-only}
+  - {site: learner.remember.unreadable, reason: fixture-inexpressible}

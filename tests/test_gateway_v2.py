@@ -724,18 +724,17 @@ def test_gateway_v2_post_commit_hook_failure_is_never_a_definitive_refusal(
     assert response["snapshot_after"]
     assert list((mini_repo / "operations/transactions").glob("transaction-*.yaml"))
 
-    # The retry discovers the committed receipt, but session ownership died
-    # with the first attempt's ledger write, so repair fails closed instead
-    # of inventing authorship. Still INTERNAL_FAILURE — never definitive.
+    # The exact retry finds the committed receipt. Both shared ledgers follow
+    # from it, so ownership is rebuilt and nothing is written a second time.
+    # An edited ledger still refuses: test_gateway_v2_replay_rebuilds_proven_ownership…
     replayed = _run(repo_root, mini_repo, tmp_path / "post-commit-retry.json", envelope)
-    assert replayed.returncode == 2
+    assert replayed.returncode == 0, replayed.stdout
     retry = json.loads(replayed.stdout)
-    assert retry["error"]["code"] == "INTERNAL_FAILURE"
-    assert retry["error"]["retryable"] is False
-    assert "session ledger" in retry["error"]["message"]
+    assert retry["ok"] is True and retry["replayed"] is True
+    assert retry["transaction_id"] == response["transaction_id"]
+    assert len(list((mini_repo / "operations/transactions").glob("transaction-*.yaml"))) == 1
 
-    # Once any later write re-establishes the ledger, the exact retry of
-    # the original envelope replays the committed receipt.
+    # A later write changes nothing about that.
     second = _envelope(mini_repo, key="capture-v2-002", text="second write")
     second["request_id"] = "request-capture-v2-002"
     second["approval"]["subject_sha256"] = intent_sha256(second)

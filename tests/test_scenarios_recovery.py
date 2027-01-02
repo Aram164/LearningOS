@@ -380,9 +380,19 @@ def _inspect(ctx: _RecoveryContext):
               "inspect", "concept-expected-value"])
 
 
-@pytest.mark.parametrize("point", crash_points.POINTS)
-def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str):
+@pytest.mark.parametrize(("point", "has_commit"), [
+    *((point, False) for point in crash_points.POINTS),
+    ("after-receipt-before-bookkeeping", True),
+])
+def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str, has_commit: bool):
     key = f"recovery-crash-{point}"
+    if has_commit:
+        # In the real library only the engine writes this ledger, and it commits that form.
+        from learning_os.store.revisions import dump_revisions, load_revisions
+
+        (ctx.root / "operations/transactions/revisions.yaml").write_text(
+            dump_revisions(load_revisions(ctx.root)), encoding="utf-8")
+        scenario_harness._commit_fixture(ctx.root, FIXTURE_NOW, None)
     before_tree = arch_effects.capture_tree(ctx.root)
     before_receipts = _receipt_names(ctx.root)
     _, envelope_path = _envelope(
@@ -430,9 +440,10 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str):
         return
 
     # After the receipt: the commit is irrevocable. Recovery keeps the tree
-    # and cleans the stale journal; exact replay proves the shared ledgers and
-    # authored files from the committed receipt chain and repairs the session
-    # ledger cleanly (M2 REQ-SAFE-02).
+    # and cleans the stale journal. A replay then repairs the session's lost
+    # bookkeeping where the last commit and the receipts since prove both shared
+    # ledgers byte by byte (ADR-036), as in the real library. This small library
+    # starts with ledgers no receipt explains, so without a commit it fails closed.
     from learning_os.store.session_ledger import session_ledger as _session_ledger
 
     assert not _session_ledger(ctx.root).is_file()
@@ -453,11 +464,16 @@ def test_crash_at_named_point(ctx: _RecoveryContext, wrapper: Path, point: str):
 
     replayed = scenario_harness.launch(
         ctx, _capability_argv(ctx, envelope_path, "stage.progress.update"))
-    assert replayed.returncode == 0, replayed.stdout[-2000:] or replayed.stderr[-2000:]
     replayed_response = _response(replayed)
-    assert replayed_response["ok"] is True
-    assert replayed_response["replayed"] is True
-    assert _session_ledger(ctx.root).is_file()
+    if has_commit:
+        assert replayed.returncode == 0, replayed.stdout[-2000:] or replayed.stderr[-2000:]
+        assert replayed_response["ok"] is True and replayed_response["replayed"] is True
+    else:
+        assert replayed.returncode == 2, replayed.stdout[-2000:]
+        error = replayed_response["error"]
+        assert (error["code"], error["retryable"]) == ("INTERNAL_FAILURE", False)
+        assert "reconcile this transaction by hand" in error["message"]
+    assert _session_ledger(ctx.root).is_file() is has_commit
     assert _receipt_names(ctx.root) == committed_names
     assert arch_effects.capture_tree(ctx.root) == committed_tree
     scenario_harness.check_witnesses(ctx)

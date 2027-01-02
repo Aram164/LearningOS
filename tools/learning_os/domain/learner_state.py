@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -49,6 +49,7 @@ HOW_VALUES: frozenset[str] = frozenset({
     "stuck",
     "self_reported",
     "self-reported",
+    "unknown",
 })
 
 STEP_STATUS_VALUES: frozenset[str] = frozenset({
@@ -60,7 +61,11 @@ STEP_STATUS_VALUES: frozenset[str] = frozenset({
     "revisit",
 })
 
+#: Two spellings reach the store; readers see one.
+_HOW_ALIASES: Mapping[str, str] = {"self_reported": "self-reported"}
+
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,160}$")
 
 
@@ -104,6 +109,12 @@ def normalize_local_label(label: str) -> str:
     return " ".join(label.strip().lower().split())
 
 
+def normalize_how(value: object) -> str:
+    """How a try went, in one spelling. Not recorded stays "unknown", never "alone"."""
+    how = str(value or "").strip()
+    return _HOW_ALIASES.get(how, how) or "unknown"
+
+
 def exercise_identity_key(
     subject: Mapping[str, object],
     label: str = "",
@@ -143,7 +154,7 @@ def slot_key_for_event(event: Mapping[str, object]) -> str | None:
         topic = str(event.get("topic") or event.get("label") or event.get("id") or "general")
         return f"stuck:{course}:{unit}:{topic}"
     if kind == "wants":
-        topic = str(event.get("topic") or "general")
+        topic = str(event.get("topic") or event.get("label") or event.get("id") or "general")
         return f"wants:{course}:{topic}"
     if kind == "record":
         field = str(event.get("field") or "")
@@ -180,6 +191,8 @@ def validate_diary_event(event: Mapping[str, object]) -> None:
             raise LearnerStateError(f"invalid step.status: {status!r}")
         if not isinstance(subj, Mapping) or not str(subj.get("stage") or "").strip():
             raise LearnerStateError("step event requires subject.stage")
+        if status == "complete" and basis == "inferred":
+            raise LearnerStateError("a step is complete only when said, seen or checked")
     elif kind == "record":
         if not isinstance(event.get("field"), str) or not str(event["field"]).strip():
             raise LearnerStateError("record event requires field")
@@ -251,34 +264,35 @@ class ReplayDisposition:
         }
 
 
-@dataclass(frozen=True)
-class RestoreFreshness:
-    """Outcome of comparing a restored diary against a trusted closure watermark (M2-R05)."""
-
-    freshness: str  # "verified_current" | "stale" | "unknown"
-    allow_personalization: bool
-    allow_auto_capture: bool
-    snapshot_max_seq: int
-    watermark_max_seq: int | None
-    missing_closures: tuple[str, ...]
-    reason: str
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "freshness": self.freshness,
-            "allow_personalization": self.allow_personalization,
-            "allow_auto_capture": self.allow_auto_capture,
-            "snapshot_max_seq": self.snapshot_max_seq,
-            "watermark_max_seq": self.watermark_max_seq,
-            "missing_closures": list(self.missing_closures),
-            "reason": self.reason,
-        }
-
-
 def _as_int(value: object, default: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return default
     return value
+
+
+def solved_alone(attempt: Mapping[str, object]) -> bool:
+    """Correct, without help, and somebody saw or checked it. Nothing less counts."""
+    return (
+        attempt.get("how") == "alone"
+        and attempt.get("basis") in ("seen", "checked")
+        and not attempt.get("source_error")
+        and str(attempt.get("outcome") or "").casefold() in ("correct", "solved", "verified", "passed")
+    )
+
+
+def _solved_since(
+    difficulty: Mapping[str, object], attempts: Mapping[str, Sequence[Mapping[str, object]]],
+) -> bool:
+    """He later solved the very task alone, in the same lecture. Undoing that try reopens it."""
+    topic = normalize_local_label(str(difficulty["topic"]))
+    when = (_as_int(difficulty["seq"]), _as_int(difficulty["ord"]))
+    return bool(topic) and any(
+        solved_alone(att) and not att.get("_withdrawn")
+        and (att["course"], att["unit"]) == (difficulty["course"], difficulty["unit"])
+        and normalize_local_label(str(att["label"])) == topic
+        and (_as_int(att["seq"]), _as_int(att["ord"])) > when
+        for tries in attempts.values() for att in tries
+    )
 
 
 def reduce_diary_batches(
@@ -286,20 +300,26 @@ def reduce_diary_batches(
     *,
     scope_course: str | None = None,
     include_admin: bool = False,
+    stop_scope: Callable[[str, str], bool] | None = None,
 ) -> dict[str, object]:
     """Deterministically reduce committed batches into scoped current learner state.
 
-    Orders strictly by ``(seq, event_ordinal)``, independent of wall clock.
+    State changes apply strictly by ``(seq, event_ordinal)``, independent of wall
+    clock. Only the stopping point looks at the day the work happened, so a try
+    noted late stays history. ``stop_scope(course, unit)`` picks the last activity
+    *inside* a scope, instead of the last one anywhere that may then be hidden.
     """
     sorted_batches = sorted(batches, key=lambda b: _as_int(b.get("seq")))
     events_by_id: dict[str, dict[str, object]] = {}
     slots: dict[str, dict[str, object]] = {}
     attempts: dict[str, list[dict[str, object]]] = {}
     attempt_by_id: dict[str, dict[str, object]] = {}
+    corrections: dict[str, list[dict[str, object]]] = {}
+    correction_by_event: dict[str, dict[str, object]] = {}
     withdrawn_ids: set[str] = set()
+    latest_day = ""
     pause_paused = False
     pause_gen = 0
-    explicit_stops: list[tuple[int, int, dict[str, object]]] = []
 
     for batch in sorted_batches:
         seq = _as_int(batch.get("seq"))
@@ -312,6 +332,10 @@ def reduce_diary_batches(
             ev: dict[str, object] = dict(raw_ev)
             ev["_seq"] = seq
             ev["_ord"] = ordinal
+            at = str(ev.get("at") or "")
+            # An event without a usable date counts as done when it was noted.
+            ev["_day"] = at[:10] if _DAY_RE.match(at) else latest_day
+            latest_day = max(latest_day, str(ev["_day"]))
             eid = str(ev["id"])
             kind = str(ev["kind"])
             events_by_id[eid] = ev
@@ -354,6 +378,8 @@ def reduce_diary_batches(
                                 }
                     if target_id in attempt_by_id:
                         attempt_by_id[target_id]["_withdrawn"] = True
+                    if target_id in correction_by_event:
+                        correction_by_event[target_id]["_withdrawn"] = True
                 if isinstance(target_slot, str) and target_slot:
                     prev_rev = _as_int(slots.get(target_slot, {}).get("rev"))
                     slots[target_slot] = {
@@ -376,14 +402,16 @@ def reduce_diary_batches(
 
                 corrects = ev.get("corrects_attempt")
                 if isinstance(corrects, str) and corrects in attempt_by_id:
-                    tgt = attempt_by_id[corrects]
-                    tgt["correction"] = {
+                    fix: dict[str, object] = {
                         "event_id": eid,
                         "text": str(ev.get("text") or ""),
                         "basis": str(ev["basis"]),
                         "verified_by": str(ev.get("verified_by") or "unresolved"),
                         "source_error": bool(ev.get("source_error", False)),
+                        "_withdrawn": False,
                     }
+                    corrections.setdefault(str(attempt_by_id[corrects]["event_id"]), []).append(fix)
+                    correction_by_event[eid] = fix
                     continue
 
                 att_id = str(ev.get("attempt") or eid)
@@ -398,7 +426,7 @@ def reduce_diary_batches(
                     "exercise": str(subj.get("exercise") or ""),
                     "source": str(subj.get("source") or ""),
                     "label": label,
-                    "how": str(ev.get("how") or "alone"),
+                    "how": normalize_how(ev.get("how")),
                     "basis": str(ev["basis"]),
                     "outcome": str(ev.get("outcome") or ""),
                     "verified_by": str(ev.get("verified_by") or ""),
@@ -409,12 +437,11 @@ def reduce_diary_batches(
                     "seq": seq,
                     "ord": ordinal,
                     "_withdrawn": False,
+                    "day": str(ev["_day"]),
                 }
                 attempts.setdefault(ex_key, []).append(att)
                 attempt_by_id[att_id] = att
                 attempt_by_id[eid] = att
-                if bool(ev.get("explicit_stop", False)) and bool(att["activity"]):
-                    explicit_stops.append((seq, ordinal, att))
                 continue
 
             sk = slot_key_for_event(ev)
@@ -437,17 +464,18 @@ def reduce_diary_batches(
                     }
 
     # Derive stopping point strictly from eligible non-withdrawn study activity (M2-R04)
-    stop_candidates: list[tuple[int, int, dict[str, object]]] = []
+    stop_candidates: list[tuple[str, int, int, dict[str, object]]] = []
     for ex_list in attempts.values():
         for att in ex_list:
             if bool(att.get("_withdrawn")) or not bool(att.get("activity")):
                 continue
-            if bool(att.get("source_error")):
-                continue
             att_course = str(att.get("course") or "")
             if scope_course is not None and att_course != scope_course:
                 continue
+            if stop_scope is not None and not stop_scope(att_course, str(att["unit"])):
+                continue
             stop_candidates.append((
+                str(att["day"]),
                 _as_int(att.get("seq")),
                 _as_int(att.get("ord")),
                 {
@@ -461,104 +489,79 @@ def reduce_diary_batches(
                     "label": str(att["label"]),
                     "how": str(att["how"]),
                     "basis": str(att["basis"]),
+                    "text": str(att["text"]),
+                    "day": str(att["day"]),
                 },
             ))
     for sk, sdata in slots.items():
-        if not sk.startswith("step:") or bool(sdata.get("closed")):
-            continue
         ev_raw = sdata.get("event")
-        if not isinstance(ev_raw, Mapping):
+        if not sk.startswith(("step:", "stuck:")) or not isinstance(ev_raw, Mapping):
             continue
-        if str(ev_raw.get("id")) in withdrawn_ids or not bool(ev_raw.get("activity", True)):
+        if str(ev_raw["id"]) in withdrawn_ids or not bool(ev_raw.get("activity", True)):
             continue
         subj_raw = ev_raw.get("subject")
         subj = subj_raw if isinstance(subj_raw, Mapping) else {}
         st_course = str(subj.get("course") or "")
         if scope_course is not None and st_course != scope_course:
             continue
+        if stop_scope is not None and not stop_scope(st_course, str(subj.get("unit") or "")):
+            continue
         stop_candidates.append((
+            str(ev_raw.get("_day") or ""),
             _as_int(ev_raw.get("_seq")),
             _as_int(ev_raw.get("_ord")),
             {
-                "kind": "step",
+                "kind": str(ev_raw["kind"]),
                 "event_id": str(ev_raw["id"]),
                 "course": st_course,
                 "unit": str(subj.get("unit") or ""),
                 "stage": str(subj.get("stage") or ""),
+                "label": str(ev_raw.get("label") or ""),
                 "status": str(ev_raw.get("status") or ""),
                 "text": str(ev_raw.get("text") or ""),
                 "basis": str(ev_raw["basis"]),
+                "day": str(ev_raw.get("_day") or ""),
             },
         ))
-    stop_candidates.sort(key=lambda item: (item[0], item[1]))
-    stop: dict[str, object] | None = stop_candidates[-1][2] if stop_candidates else None
+    stop_candidates.sort(key=lambda item: item[:3])
+    stop: dict[str, object] | None = stop_candidates[-1][3] if stop_candidates else None
 
-    active_next: dict[str, dict[str, object]] = {}
-    active_steps: dict[str, dict[str, object]] = {}
-    active_stuck: dict[str, dict[str, object]] = {}
-    active_wants: dict[str, dict[str, object]] = {}
-    active_records: dict[str, dict[str, object]] = {}
+    open_items: dict[str, dict[str, dict[str, object]]] = {
+        "next": {}, "stuck": {}, "step": {}, "wants": {}, "record": {},
+    }
     for sk, sdata in sorted(slots.items()):
-        if bool(sdata.get("closed")):
-            continue
         ev_raw = sdata.get("event")
-        if not isinstance(ev_raw, Mapping):
+        bucket = open_items.get(sk.partition(":")[0])
+        if bool(sdata.get("closed")) or bucket is None or not isinstance(ev_raw, Mapping):
             continue
         subj_raw = ev_raw.get("subject")
         subj = subj_raw if isinstance(subj_raw, Mapping) else {}
         course = str(subj.get("course") or "")
         if scope_course is not None and course and course != scope_course:
             continue
-        rev = _as_int(sdata.get("rev"))
-        if sk.startswith("next:"):
-            active_next[sk] = {
-                "rev": rev,
-                "event_id": str(ev_raw["id"]),
-                "text": str(ev_raw.get("text") or ""),
-                "course": course,
-                "unit": str(subj.get("unit") or ""),
-                "basis": str(ev_raw["basis"]),
-                "seq": _as_int(ev_raw.get("_seq")),
-            }
-        elif sk.startswith("stuck:"):
-            active_stuck[sk] = {
-                "rev": rev,
-                "event_id": str(ev_raw["id"]),
-                "text": str(ev_raw.get("text") or ""),
-                "course": course,
-                "unit": str(subj.get("unit") or ""),
-                "basis": str(ev_raw["basis"]),
-                "seq": _as_int(ev_raw.get("_seq")),
-            }
-        elif sk.startswith("step:"):
-            active_steps[sk] = {
-                "rev": rev,
-                "event_id": str(ev_raw["id"]),
-                "status": str(ev_raw.get("status") or ""),
-                "text": str(ev_raw.get("text") or ""),
-                "course": course,
-                "unit": str(subj.get("unit") or ""),
-                "stage": str(subj.get("stage") or ""),
-                "basis": str(ev_raw["basis"]),
-            }
-        elif sk.startswith("wants:"):
-            active_wants[sk] = {
-                "rev": rev,
-                "event_id": str(ev_raw["id"]),
-                "topic": str(ev_raw.get("topic") or "general"),
-                "text": str(ev_raw.get("text") or ""),
-                "course": course,
-                "basis": str(ev_raw["basis"]),
-            }
-        elif sk.startswith("record:") and include_admin:
-            active_records[sk] = {
-                "rev": rev,
-                "event_id": str(ev_raw["id"]),
-                "field": str(ev_raw.get("field") or ""),
-                "value": ev_raw.get("value"),
-                "course": course,
-                "basis": str(ev_raw["basis"]),
-            }
+        kind = str(ev_raw["kind"])
+        if kind == "record" and not include_admin:
+            continue
+        row: dict[str, object] = {
+            "rev": _as_int(sdata.get("rev")),
+            "event_id": str(ev_raw["id"]),
+            "text": str(ev_raw.get("text") or ""),
+            "course": course,
+            "unit": str(subj.get("unit") or ""),
+            "basis": str(ev_raw["basis"]),
+            "seq": _as_int(ev_raw.get("_seq")),
+            "ord": _as_int(ev_raw.get("_ord")),
+            "day": str(ev_raw.get("_day") or ""),
+        }
+        if kind == "step":
+            row.update(stage=str(subj.get("stage") or ""), status=str(ev_raw.get("status") or ""))
+        elif kind == "record":
+            row.update(field=str(ev_raw.get("field") or ""), value=ev_raw.get("value"))
+        elif kind in ("stuck", "wants"):
+            row["topic"] = str(ev_raw.get("topic") or ev_raw.get("label") or "")
+        if kind == "stuck" and _solved_since(row, attempts):
+            continue
+        bucket[sk] = row
 
     visible_attempts: dict[str, list[dict[str, object]]] = {}
     for ex_key, lst in sorted(attempts.items()):
@@ -568,7 +571,16 @@ def reduce_diary_batches(
                 continue
             if scope_course is not None and str(att.get("course") or "") != scope_course:
                 continue
-            kept.append({k: v for k, v in att.items() if not k.startswith("_")})
+            shown = {k: v for k, v in att.items() if not k.startswith("_")}
+            standing = [
+                fix for fix in corrections.get(str(att["event_id"]), ())
+                if not fix["_withdrawn"]
+            ]
+            if standing:
+                shown["correction"] = {
+                    k: v for k, v in standing[-1].items() if not k.startswith("_")
+                }
+            kept.append(shown)
         if kept:
             visible_attempts[ex_key] = kept
 
@@ -581,11 +593,11 @@ def reduce_diary_batches(
         "head_seq": head_seq,
         "pause": {"paused": pause_paused, "generation": pause_gen},
         "stop": stop,
-        "next": active_next,
-        "stuck": active_stuck,
-        "steps": active_steps,
-        "wants": active_wants,
-        "records": active_records,
+        "next": open_items["next"],
+        "stuck": open_items["stuck"],
+        "steps": open_items["step"],
+        "wants": open_items["wants"],
+        "records": open_items["record"],
         "attempts": visible_attempts,
         "slot_revisions": slot_revisions,
         "withdrawn_ids": sorted(withdrawn_ids),
@@ -644,84 +656,4 @@ def replay_status_for_op(
         op_id=op_id,
         seq=_as_int(target_batch.get("seq")),
         current_state=state,
-    )
-
-
-def build_closure_watermark(
-    batches: Sequence[Mapping[str, object]],
-    reduced: Mapping[str, object],
-) -> dict[str, object]:
-    """Build a compact trusted watermark of max sequence, pause generation, closures, and op IDs."""
-    max_seq = max((_as_int(b.get("seq")) for b in batches), default=0)
-    pause_raw = reduced.get("pause")
-    pause_gen = _as_int(pause_raw.get("generation")) if isinstance(pause_raw, Mapping) else 0
-    withdrawn_raw = reduced.get("withdrawn_ids")
-    withdrawn_ids = sorted({str(x) for x in withdrawn_raw}) if isinstance(withdrawn_raw, list) else []
-    op_ids = sorted({str(b.get("op_id")) for b in batches if isinstance(b.get("op_id"), str)})
-    return {
-        "v": DIARY_SCHEMA_VERSION,
-        "max_seq": max_seq,
-        "pause_gen": pause_gen,
-        "withdrawn_ids": withdrawn_ids,
-        "op_id_count": len(op_ids),
-        "op_ids_sha256": hashlib.sha256(canonical_diary_bytes(op_ids)).hexdigest(),
-    }
-
-
-def verify_restore_freshness(
-    restored_batches: Sequence[Mapping[str, object]],
-    watermark: Mapping[str, object] | None,
-) -> RestoreFreshness:
-    """Compare restored diary snapshot against trusted post-backup closure evidence (M2-R05)."""
-    snap_max_seq = max((_as_int(b.get("seq")) for b in restored_batches), default=0)
-    if watermark is None:
-        return RestoreFreshness(
-            freshness="unknown",
-            allow_personalization=False,
-            allow_auto_capture=False,
-            snapshot_max_seq=snap_max_seq,
-            watermark_max_seq=None,
-            missing_closures=(),
-            reason=(
-                "No trusted post-backup closure watermark supplied; restored personalization "
-                "and automatic capture remain disabled until safely reconciled."
-            ),
-        )
-    wm_max_seq = _as_int(watermark.get("max_seq"))
-    wm_withdrawn_raw = watermark.get("withdrawn_ids")
-    wm_withdrawn: set[str] = (
-        {str(x) for x in wm_withdrawn_raw} if isinstance(wm_withdrawn_raw, list) else set()
-    )
-    snap_withdrawn: set[str] = set()
-    for b in restored_batches:
-        evs = b.get("events")
-        if not isinstance(evs, list):
-            continue
-        for ev in evs:
-            if isinstance(ev, Mapping) and ev.get("kind") == "undo":
-                tid = ev.get("target_id")
-                if isinstance(tid, str) and tid:
-                    snap_withdrawn.add(tid)
-    missing = tuple(sorted(wm_withdrawn - snap_withdrawn))
-    if missing or snap_max_seq < wm_max_seq:
-        return RestoreFreshness(
-            freshness="stale",
-            allow_personalization=False,
-            allow_auto_capture=False,
-            snapshot_max_seq=snap_max_seq,
-            watermark_max_seq=wm_max_seq,
-            missing_closures=missing,
-            reason=(
-                "Restored snapshot predates later commits or withdrawals; refusing silent "
-                "promotion and disabling personalization/auto-capture until reconciled."
-            ),
-        )
-    return RestoreFreshness(
-        freshness="verified_current",
-        allow_personalization=True,
-        allow_auto_capture=True,
-        snapshot_max_seq=snap_max_seq,
-        watermark_max_seq=wm_max_seq,
-        missing_closures=(),
-        reason="Restored snapshot satisfies trusted closure watermark.",
     )

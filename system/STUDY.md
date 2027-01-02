@@ -30,6 +30,22 @@ question, so open the page.
 - Notes: `note-read NOTE_ID --toc`, then `--section N` or `--query "WORDS"`.
 - Cite the page with the link the reply gives. Never guess a page number.
 
+## Remember for next time
+
+`resume` shows what was noted before. Note what will matter next time, in one
+call and without an envelope. It stays private on this Mac.
+
+- A try: `remember --kind went --unit UNIT --label 3a --source "Sheet 5" --how helped --outcome correct --basis seen --text "needed a hint for the threshold"`.
+  `--how alone` only if he had no help, `--basis seen` only if you saw it.
+- `--kind stuck` for what stays hard, `next` for what he wants to do next,
+  `wants` for how he likes it. Use his words.
+- He takes something back: `remember --show`, then `remember --withdraw ID`.
+- He wants nothing noted: `remember --pause`. `--resume` only on his word. While
+  paused, `--asked` marks a save he asked for himself.
+
+Never note a whole conversation, and never that he understood something because
+you explained it.
+
 ## When the page text is not enough
 
 - `LOOK FIRST`: run the `--picture` command it names, open the image, work from

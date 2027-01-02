@@ -61,6 +61,7 @@ from learning_os.adapters.obsidian_chat_core import (
     mark_note_selection,
     private_directory,
 )
+from learning_os.adapters.obsidian_chat_memory import settle_noted
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
     TURN_TIMEOUT,
@@ -300,7 +301,7 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
             "allowUnsandboxedCommands": False,
             "network": {"allowedDomains": []},
             "filesystem": {
-                "denyRead": ["/", str(resolved_root / ".git/learningos/sealed-requests")],
+                "denyRead": ["/"],
                 "allowRead": allow_read,
                 "allowWrite": allow_write,
                 "denyWrite": deny_write,
@@ -463,7 +464,7 @@ def _structured_answer(event: dict[str, object]) -> str:
     structured = event.get("structured_output")
     if not isinstance(structured, dict):
         return ""
-    settled, _reason = settle_around(structured)
+    settled = settle_noted(settle_around(structured)[0])
     schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
     # This self-contained CLI schema has no $schema dialect for registry lookup.
     contract = loads_strict(schema.read_bytes())

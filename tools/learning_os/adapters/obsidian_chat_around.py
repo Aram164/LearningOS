@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from learning_os.adapters.obsidian_chat_memory import ControlOutcome
 from learning_os.app.study_replies import render_four_lines, render_line
 from learning_os.derive.surroundings import (
     Surroundings,
@@ -42,8 +43,7 @@ class AroundTurn:
     looked_topics: tuple[str, ...] = ()
     lines_mode: Literal["once", "asked", "off"] = "once"
     found: tuple[str, ...] = ()
-    block_question_log: bool = False
-    control_outcome: object = None
+    control: ControlOutcome | None = None
 
 
 #: Per-turn controller metadata passed across the unchanged ``finish_answer`` signature.

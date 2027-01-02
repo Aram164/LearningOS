@@ -642,16 +642,14 @@ BRIEF_MAX_BYTES = 5200
 #: The brief's default citation sentence, unchanged from before citation checks.
 CITE_LINKS = (
     "Cite inspected excerpts as `[short title, p. N](open_url)` with the span's link; "
-    "for a multi-page span, you may adjust `page=N` to the exact cited physical page inside "
-    "`pages`."
+    "in a multi-page span set `page=N` to the physical page cited."
 )
 #: The citation sentence on the checked path (Phase 4): short aliases the controller
 #: resolves against this turn's delivered pages, so a reused or invented page shows.
 CITE_ALIASES = (
     "Cite only pages `material_span` delivered in full this turn, as "
     "`[short title, p. N](los:H:N)`: H is the first 12 hex digits of the span's "
-    "`file_sha256`, N a page in its `pages_delivered`. Other material links show as "
-    "unverified."
+    "`file_sha256`, N one of its `pages_delivered`. Other links show as unverified."
 )
 
 
@@ -958,10 +956,13 @@ def _record_failed_question(
     root: Path,
     state_dir: Path,
     request: ChatRequest,
+    question: str | None,
     looked: LookupResult | None,
     open_unit: str | None,
     answer: str = "",
 ) -> None:
+    if question is None:
+        return
     found = looked.found if looked is not None else ()
     looked_topics = looked.topics if looked is not None else ()
     raw = answer if isinstance(answer, str) else ""
@@ -977,7 +978,7 @@ def _record_failed_question(
         topic = found[0] if found else (looked_topics[0] if looked_topics else None)
     try:
         chat_question(
-            state_dir, request.key, request.user_message,
+            state_dir, request.key, question,
             topic=topic, found=found, page=first_page_mention(raw), ended=ended,
         )
     except Exception:  # noqa: BLE001 - never cost the answer because the log failed
@@ -2168,6 +2169,25 @@ def handle_chat(
             if controller_message(request.user_message):
                 print("There is no checked change to apply.")
                 return 0
+            effective_context = _effective_context(request.context)
+            effective_request = replace(request, context=effective_context)
+            scope = resolve_scope(
+                root,
+                effective_context.active_file_path,
+                effective_request.user_message,
+                open_view=effective_context.open_view,
+            )
+            # What he orders about noting holds even if no model starts or answers (M2-R06).
+            control = apply_pre_capture_controls(
+                root,
+                message=request.user_message,
+                scope=scope,
+                turn_key=f"{request.key}:{saved.turns if saved is not None else 0}",
+            )
+            if control.notice:
+                print(control.notice, flush=True)
+            if control.only_order:
+                return 0
             if saved is None and not request.resume and (
                 state_dir / "chats" / f"{request.key}.json"
             ).exists():
@@ -2225,14 +2245,6 @@ def handle_chat(
                     raise ChatRefusal(str(exc)) from exc
             except ProviderConfigError as exc:
                 raise ChatRefusal(str(exc)) from exc
-            effective_context = _effective_context(request.context)
-            effective_request = replace(request, context=effective_context)
-            scope = resolve_scope(
-                root,
-                effective_context.active_file_path,
-                effective_request.user_message,
-                open_view=effective_context.open_view,
-            )
             web = chat_config.web_search
             provider_config = chat_config.providers.get(active_provider.name)
             began = time.monotonic()
@@ -2641,17 +2653,6 @@ def handle_chat(
                     finally:
                         if turn_scratch is not None:
                             active_provider.finish_turn(turn_scratch)
-            # Deterministic pre-capture control handling (M2-R06): runs even if the
-            # model returned empty, malformed, or incomplete output, and fences both
-            # auto-capture and question logging when paused or corrupt.
-            mem_control = apply_pre_capture_controls(
-                root,
-                message=request.user_message,
-                scope=scope,
-                turn_key=f"{request.key}:{chat.turns}",
-            )
-            if mem_control.notice:
-                print(mem_control.notice, flush=True)
             if isinstance(active_provider, (ClaudeProvider, GeminiProvider)) and (status != 0 or not complete):
                 if isinstance(active_provider, GeminiProvider) and status != 0:
                     outcome = active_provider.refine_failure(outcome, stderr_path)
@@ -2659,35 +2660,31 @@ def handle_chat(
                     chat_event(state_dir, request.key, "turn-incomplete", outcome)
                 # The host appends stdout to the conversation. Show one local explanation
                 # even if the CLI exited zero without a usable result.
-                if not mem_control.block_question_log:
-                    _record_failed_question(
-                        root, state_dir, request, looked, open_lecture, answer,
-                    )
+                _record_failed_question(
+                    root, state_dir, request, control.question, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: {active_provider.failure_message(status, outcome)}", flush=True)
                 return status or 2
             if status != 0:
-                if not mem_control.block_question_log:
-                    _record_failed_question(
-                        root, state_dir, request, looked, open_lecture, answer,
-                    )
+                _record_failed_question(
+                    root, state_dir, request, control.question, looked, open_lecture, answer,
+                )
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
                 return status
             if not saw_thread:
-                if not mem_control.block_question_log:
-                    _record_failed_question(
-                        root, state_dir, request, looked, open_lecture, answer,
-                    )
+                _record_failed_question(
+                    root, state_dir, request, control.question, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
             if outcome is not None and outcome != TURN_COMPLETED:
                 # #115: exit 0 is not completion. Without the provider's terminal event the
                 # answer may be partial, so none is shown and the brief does not advance.
                 chat_event(state_dir, request.key, "turn-incomplete", outcome)
-                if not mem_control.block_question_log:
-                    _record_failed_question(
-                        root, state_dir, request, looked, open_lecture, answer,
-                    )
+                _record_failed_question(
+                    root, state_dir, request, control.question, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: the {active_provider.name} turn did not complete ({outcome}). "
                       "No answer was kept; send the message again.")
                 return 2
@@ -2742,8 +2739,7 @@ def handle_chat(
                     looked_topics=looked.topics if looked is not None else (),
                     lines_mode=chat_config.lines,
                     found=looked.found if looked is not None else (),
-                    block_question_log=mem_control.block_question_log,
-                    control_outcome=mem_control,
+                    control=control,
                 )
             )
             try:

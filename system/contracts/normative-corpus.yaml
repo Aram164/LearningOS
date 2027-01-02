@@ -416,6 +416,15 @@ documents:
     summary: >-
       Developer architecture documentation for masters-planning.
 
+  - path: system/developer/components/private-memory.md
+    audience: developer
+    applies_to: []
+    class: reference
+    status: current
+    authority: binding
+    owner: system-map
+    summary: >-
+      Developer architecture documentation for private memory.
   - path: system/developer/components/materials.md
     audience: developer
     applies_to: []
@@ -1618,6 +1627,19 @@ documents:
     amends:
       - system/adr/ADR-021-private-reading-memory-2026-11-12.md
       - system/adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md
+
+  - path: system/adr/ADR-036-private-learner-memory-2027-01-02.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      What he did, found hard and wants next lives in one private diary with one
+      reader. Withdrawn items never return, and his orders win before any model runs.
+    amends:
+      - system/adr/ADR-021-private-reading-memory-2026-11-12.md
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

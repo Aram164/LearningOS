@@ -29,6 +29,8 @@ TEACHING
 
 AROUND THE TOPIC. LearningOS prints four lines under your answer; do not write them. Fill `around`: `about` the answer's topic or lecture point, `worth` the place ID you would pick. `skip` only while he tries something (`trying`), wants one thing (`only-this`), or it was no study topic (`no-topic`).
 
+NOTED. Fill `noted` with up to three things he did or said that matter next time, else null.
+
 {keeping}
 
 EVIDENCE. {evidence} Keep qualifications. Prefer current claims. Private findings need `research.capture`.
