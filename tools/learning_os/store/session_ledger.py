@@ -175,23 +175,34 @@ def sealed_request_path(root: Path, key: str) -> Path:
     Retry state only (agent-cost plan D1): an exact retry after a lost
     response resubmits these bytes, so the gateway replays the committed
     receipt instead of seeing a new intent under a used key. Losing the file
-    loses exact replay for that key, never data. The root is part of the
-    name because roots without a git directory share the temp-dir location.
+    loses exact replay for that key, never data. Keep new requests outside
+    the model-readable checkout. Restoring the system to a different
+    parent preserves the name, including for a still-pending attempt.
     """
-    name = hashlib.sha256(f"{Path(root).resolve()}\n{key}".encode()).hexdigest()[:40]
-    return process_state_dir(root) / "sealed-requests" / f"{name}.json"
+    name = hashlib.sha256(f"{root.resolve().name}\n{key}".encode()).hexdigest()[:40]
+    return _checked_attempt(root, root.resolve().parent / "reading-memory" / "sealed-requests" / f"{name}.json")
+
+
+def legacy_seals(root: Path, key: str) -> list[Path]:
+    """Read-only compatibility for receipts issued before private retry storage."""
+    name = hashlib.sha256(f"{root.resolve()}\n{key}".encode()).hexdigest()[:40]
+    directory = process_state_dir(root) / "sealed-requests"
+    if directory.is_symlink():
+        raise WriteRefused("unsafe legacy retry directory")
+    return [p for p in (directory / f"{name}.json", *sorted(directory.glob(f"{name}.attempt-*.json")))
+            if p.is_file() and not p.is_symlink()]
 
 
 def _checked_attempt(root: Path, attempt: Path) -> Path:
     try:
-        return scoped_write_target(process_state_dir(root), attempt.absolute(), ("sealed-requests/*",))
+        return scoped_write_target(root.resolve().parent, attempt.absolute(), ("reading-memory/sealed-requests/*",))
     except WriteScopeError as exc:
         raise WriteRefused(f"unsafe sealed request attempt: {exc}") from exc
 
 
 def save_sealed_request(root: Path, attempt: Path, text: str) -> None:
     """Keep one sealed envelope in the checkout's retry state."""
-    _atomic_text(_checked_attempt(root, attempt), text)
+    atomic_write_text_exclusive(_checked_attempt(root, attempt), text, mode=0o600)
 
 
 def _review_checks_path(root: Path) -> Path:

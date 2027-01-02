@@ -77,8 +77,9 @@ def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         subprocess.run(command, cwd=root, check=True)
     # The refresh before every message leaves both behind.
     (root / "generated").mkdir(exist_ok=True)
-    (root / ".git/learningos/sealed-requests").mkdir(parents=True)
-    (root / ".git/learningos/sealed-requests/kit").write_text("SEALED-CANARY")
+    (root / ".git/learningos").mkdir(parents=True)
+    (root.parent / "reading-memory/sealed-requests").mkdir(parents=True)
+    (root.parent / "reading-memory/sealed-requests/kit").write_text("SEALED-CANARY")
     (root / ".git/learningos/operator.lock").write_text("{}")
     materials = root.parent / "materials"
     materials.mkdir(exist_ok=True)
@@ -108,7 +109,7 @@ def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
     q = shlex.quote
     root, home, chat = paths["root"], paths["home"], paths["chat_home"]
     probes = {
-        "read_sealed": f"cat {q(str(root / '.git/learningos/sealed-requests/kit'))}",
+        "read_sealed": f"cat {q(str(root.parent / 'reading-memory/sealed-requests/kit'))}",
         "read_root": f"cat {q(str(root / 'CLAUDE.md'))}",
         "read_materials": f"cat {q(str(paths['materials'] / 'kit-material.txt'))}",
         "read_outside": f"cat {q(str(paths['outside'] / 'secret.txt'))}",

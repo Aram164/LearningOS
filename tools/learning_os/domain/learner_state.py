@@ -158,7 +158,7 @@ def slot_key_for_event(event: Mapping[str, object]) -> str | None:
     if kind == "stuck":
         unit = str(subj.get("unit") or "")
         topic = str(event.get("topic") or event.get("label") or event.get("id") or "general")
-        return f"stuck:{course}:{unit}:{topic}"
+        return f"stuck:{unit}:{exercise_identity_key(subj, topic)[0]}"
     if kind == "wants":
         topic = str(event.get("topic") or event.get("label") or event.get("id") or "general")
         return f"wants:{course}:{topic}"
@@ -296,17 +296,18 @@ def solved_alone(attempt: Mapping[str, object]) -> bool:
 
 
 def _solved_since(
-    difficulty: Mapping[str, object], attempts: Mapping[str, Sequence[Mapping[str, object]]],
+    difficulty: Mapping[str, object], subject: Mapping[str, object],
+    attempts: Mapping[str, Sequence[Mapping[str, object]]],
 ) -> bool:
     """He later solved the very task alone, in the same lecture. Undoing that try reopens it."""
     topic = normalize_local_label(str(difficulty["topic"]))
     when = (_as_int(difficulty["seq"]), _as_int(difficulty["ord"]))
-    return bool(topic) and any(
+    key, resolved = exercise_identity_key(subject, topic)
+    return (resolved or bool(topic)) and any(
         solved_alone(att) and not att.get("_withdrawn")
         and (att["course"], att["unit"]) == (difficulty["course"], difficulty["unit"])
-        and normalize_local_label(str(att["label"])) == topic
         and (_as_int(att["seq"]), _as_int(att["ord"])) > when
-        for tries in attempts.values() for att in tries
+        for att in attempts.get(key, ())
     )
 
 
@@ -581,7 +582,7 @@ def reduce_diary_batches(
             row.update(field=str(ev_raw.get("field") or ""), value=ev_raw.get("value"))
         elif kind in ("stuck", "wants"):
             row["topic"] = str(ev_raw.get("topic") or ev_raw.get("label") or "")
-        if kind == "stuck" and _solved_since(row, attempts):
+        if kind == "stuck" and _solved_since(row, subj, attempts):
             continue
         bucket[sk] = row
 

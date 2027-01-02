@@ -90,7 +90,7 @@ def bind_store(root: Path | None) -> None:
 def _open_lock(root: Path) -> int:
     directory = store_dir(root)
     directory.mkdir(parents=True, exist_ok=True)
-    return os.open(directory / ".traces.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
 @contextmanager

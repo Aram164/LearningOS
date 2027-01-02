@@ -285,7 +285,10 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
     # grant an ancestor of a sealed approval, even for an instant.
     visible = [str(resolved_root)]
     git_dir = resolved_root / ".git"
-    if git_dir.is_dir():
+    # Old checkouts can have retry files inside Git. Limit discovery
+    # there until they are archived. New seals live outside the vault.
+    legacy = git_dir / "learningos/sealed-requests"
+    if legacy.is_symlink() or legacy.exists():
         visible = [str(p) for p in sorted(resolved_root.iterdir())
                    if p != git_dir and not p.is_symlink() and p.name != ".obsidian"]
         visible += [str(p) for p in sorted(git_dir.iterdir())

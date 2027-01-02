@@ -41,7 +41,6 @@ from learning_os.domain.learner_state import (
     LearnerStateError,
     compute_intent_sha256,
     normalize_how,
-    reduce_diary_batches,
     validate_diary_event,
 )
 from learning_os.store import observations
@@ -299,59 +298,63 @@ def _commit(ctx: OpContext, req: Mapping[str, object], store: DiaryStore) -> Res
     base: dict[str, object] = {"id": _event_id(op_id, 0), "basis": "said", "at": today.isoformat(), "activity": False}
     target = _word(req.get("withdraw"))
     pausing = req.get("pause") is True or req.get("resume") is True
-    batches = store.read_batches()
-    prior = next((b for b in batches if b["op_id"] == op_id), None)
-    if prior:
-        original = cast("list[Mapping[str, object]]", prior["events"])[0].get("at")
-        if isinstance(original, str):
-            today = _dt.date.fromisoformat(original[:10])
-            base["at"] = today.isoformat()
-    generation = cast("dict[str, int]", reduce_diary_batches(batches)["pause"])["generation"]
     said: str | None = None
-    if pausing:
-        events = [{**base, "kind": "pause", "paused": req.get("pause") is True, "generation": generation + 1}]
-    elif req.get("withdraw") is not None:
-        if target is None:
-            _refuse("--withdraw needs the id of a saved item", "bad-request")
-        event = _require_saved(batches, target)
-        said = str(event.get("text") or event.get("label") or event.get("kind"))
-        events = [{**base, "kind": "undo", "target_id": str(event["id"])}]
-    else:
-        events = [
-            _build_event(ctx.root, item, op_id=op_id, index=index, course=course, unit=unit, today=today)
-            for index, item in enumerate(_items(req))
-        ]
-        fresh: dict[str, Mapping[str, object]] = {}
-        for event in events:
-            corrected = event.get("corrects_attempt")
-            if isinstance(corrected, str):
-                old = fresh.get(corrected) or _require_saved(batches, corrected)
-                subject = cast("Mapping[str, object]", old.get("subject") or {})
-                here = cast("Mapping[str, object]", event.get("subject") or {})
-                if (old.get("kind") != "went" or old.get("corrects_attempt")
-                        or event.get("kind") != "went"
-                        or any(subject.get(k) != here.get(k) for k in ("course", "unit"))):
-                    _refuse("correction needs a try in the same lecture", "bad-request")
-            if event.get("attempt"):
-                fresh[str(event["attempt"])] = event
-    asked = pausing or target is not None or req.get("asked") is True
-    disposition = store.commit_batch({
-        "v": DIARY_SCHEMA_VERSION,
-        "op_id": op_id,
-        "intent_sha256": compute_intent_sha256(
-            owner="learner",
-            action="learner.remember",
-            scope={"course": course, "unit": unit},
-            # A pause counts itself up. A repeat of the same one is still the same wish.
-            payload={"events": [{k: v for k, v in e.items() if k != "generation"} for e in events]},
-            preconditions={},
-        ),
-        "source": str(ctx.channel or "cli"),
-        "auto_capture": not asked,
-        "capture_gen": generation,
-        "expected_versions": {},
-        "events": events,
-    }, expected_head=len(batches))
+    events: list[dict[str, object]] = []
+
+    def prepare(batches: Sequence[Mapping[str, object]], generation: int) -> Mapping[str, object]:
+        nonlocal events, said, today
+        prior = next((b for b in batches if b["op_id"] == op_id), None)
+        if prior:
+            original = cast("list[Mapping[str, object]]", prior["events"])[0].get("at")
+            if isinstance(original, str):
+                today = _dt.date.fromisoformat(original[:10])
+                base["at"] = today.isoformat()
+        if pausing:
+            events = [{**base, "kind": "pause", "paused": req.get("pause") is True, "generation": generation + 1}]
+        elif req.get("withdraw") is not None:
+            if target is None:
+                _refuse("--withdraw needs the id of a saved item", "bad-request")
+            event = _require_saved(batches, target)
+            said = str(event.get("text") or event.get("label") or event.get("kind"))
+            events = [{**base, "kind": "undo", "target_id": str(event["id"])}]
+        else:
+            events = [
+                _build_event(ctx.root, item, op_id=op_id, index=index, course=course, unit=unit, today=today)
+                for index, item in enumerate(_items(req))
+            ]
+            fresh: dict[str, Mapping[str, object]] = {}
+            for event in events:
+                corrected = event.get("corrects_attempt")
+                if isinstance(corrected, str):
+                    old = fresh.get(corrected) or _require_saved(batches, corrected)
+                    subject = cast("Mapping[str, object]", old.get("subject") or {})
+                    here = cast("Mapping[str, object]", event.get("subject") or {})
+                    if (old.get("kind") != "went" or old.get("corrects_attempt")
+                            or event.get("kind") != "went"
+                            or any(subject.get(k) != here.get(k) for k in ("course", "unit"))):
+                        _refuse("correction needs a try in the same lecture", "bad-request")
+                if event.get("attempt"):
+                    fresh[str(event["attempt"])] = event
+        asked = pausing or target is not None or req.get("asked") is True
+        return {
+            "v": DIARY_SCHEMA_VERSION,
+            "op_id": op_id,
+            "intent_sha256": compute_intent_sha256(
+                owner="learner",
+                action="learner.remember",
+                scope={"course": course, "unit": unit},
+                # A pause counts itself up. A repeat of the same one is still the same wish.
+                payload={"events": [{k: v for k, v in e.items() if k != "generation"} for e in events]},
+                preconditions={},
+            ),
+            "source": str(ctx.channel or "cli"),
+            "auto_capture": not asked,
+            "capture_gen": generation,
+            "expected_versions": {},
+            "events": events,
+        }
+
+    disposition = store.commit_batch(prepare)
     reply = _reply(
         "commit", status=disposition.status, idempotency_key=disposition.op_id,
         replayed=disposition.replayed, current_state=disposition.current_state,

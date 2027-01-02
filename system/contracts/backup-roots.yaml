@@ -131,6 +131,7 @@ roots:
       - study/exercises
       - study/idempotency
       - diary
+      - sealed-requests
     files: []
     # Reconstructible derived subtrees explicitly exempted from backup coverage.
     # Every entry here must have an automated rebuild-equivalence test.

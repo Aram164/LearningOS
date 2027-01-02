@@ -559,3 +559,12 @@ def test_correction_removes_independent_success_and_fences_course(library: Path)
     _note(library, "--batch-json", json.dumps([dict(correction, unit=OTHER)]), code=2)
     _, kept = _noted(library, {"kind": "went", "lecture": OTHER, "text": "wrong course"})
     assert not kept.committed_ids
+
+
+def test_difficulties_with_matching_numbers_stay_separate_by_source() -> None:
+    a = _event("e1", "stuck", topic="3a")
+    b = _event("e2", "stuck", topic="3a")
+    a["subject"]["source"], b["subject"]["source"] = "sheet-one", "sheet-two"
+    assert len(_state(a, b)["stuck"]) == 2
+    solved = _event("e3", "went", label="3a", subject=b["subject"], how="alone", outcome="correct")
+    assert [r["event_id"] for r in _state(a, b, solved)["stuck"].values()] == ["e1"]

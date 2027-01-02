@@ -762,3 +762,16 @@ def test_acknowledged_torn_line_cannot_be_truncated(tmp_path: Path) -> None:
     with pytest.raises(DiaryBehindError):
         store.recover(accept=True)
     assert store.log_path.read_bytes() == damaged
+
+
+def test_replacing_history_with_a_valid_same_length_prefix_fails_closed(tmp_path: Path) -> None:
+    store = DiaryStore(_mini_core(tmp_path / "source", git=True))
+    other = DiaryStore(_mini_core(tmp_path / "replacement", git=True))
+    for target, text in [(store, "Valid"), (other, "Wrong")]:
+        _say(target, "wish", kind="next", text=text)
+        _say(target, "stop", kind="pause", paused=True, generation=1)
+    assert store.log_path.read_bytes().splitlines()[-1] == other.log_path.read_bytes().splitlines()[-1]
+    store.log_path.write_bytes(other.log_path.read_bytes())
+    for attempt in (store.read_state, store.verify_for_backup, store.recover):
+        with pytest.raises(DiaryBehindError):
+            attempt()

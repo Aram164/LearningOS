@@ -526,6 +526,7 @@ def _committed_request(root: Path, key: str,
     replays. Nothing that holds the committed request is ever replaced.
     """
     from learning_os.store.session_ledger import (
+        legacy_seals,
         promote_sealed_request,
         sealed_attempts,
         sealed_request_path,
@@ -551,7 +552,48 @@ def _committed_request(root: Path, key: str,
         if stored is not None:
             promote_sealed_request(attempt, root, key)
             return path, stored
+    for old in legacy_seals(root, key):
+        stored = holding(old)
+        if stored is not None:
+            return old, stored
     return None
+
+
+def _from_study_receipt(root: Path, key: str, row: dict, *, capability: str,
+                        payload: dict, channel: str, session_id: str | None,
+                        approval_kind: str) -> dict | None:
+    """Recover ordinary save guards from verified evidence, never today's tree.
+
+    Review bundles and plan envelopes have independent verification consumers.
+    Only discard a redundant body when reconstruction reproduces it in full.
+    """
+    from learning_os.domain.failures import TransactionFailure
+    from learning_os.store.contracts.gateway import GatewayRequestContext
+    from learning_os.store.evidence import verify_committed_evidence
+
+    if capability not in ("study.save", "study.take-back") or row["capability"] != capability:
+        return None
+    request = GatewayRequestContext(
+        request_id=row["request_id"], idempotency_key=key, channel=channel, capability=capability,
+        intent_sha256=row["intent_sha256"], approval_kind=approval_kind,
+        approval_subject_sha256=row["intent_sha256"], expected_snapshot=row["snapshot_before"],
+        session_id=session_id)
+    try:
+        verified = verify_committed_evidence(root, request)
+    except (OSError, TransactionFailure):
+        return None
+    if verified is None:
+        return None
+    receipt = verified[0]
+    envelope = {
+        "schema_version": GATEWAY_SCHEMA_VERSION, "request_id": row["request_id"],
+        "idempotency_key": key, "capability": capability, "channel": channel,
+        **({"session_id": session_id} if session_id is not None else {}),
+        "expected_snapshot": receipt["snapshot_before"],
+        "expected_revisions": receipt.get("expected_revisions"),
+        "payload": payload, "approval": receipt["request"]["approval"],
+    }
+    return envelope if intent_sha256(envelope) == row["intent_sha256"] else None
 
 
 def _settle_attempt(root: Path, key: str, attempt: Path) -> None:
@@ -561,7 +603,15 @@ def _settle_attempt(root: Path, key: str, attempt: Path) -> None:
 
     committed = load_idempotency_entries(root).get(key)
     if committed is not None:
-        _committed_request(root, key, committed)
+        saved = _committed_request(root, key, committed)
+        if saved is not None:
+            path, body = saved
+            if (path.parent == attempt.parent and "review" not in body
+                    and body == _from_study_receipt(
+                        root, key, committed, capability=body["capability"], payload=body["payload"],
+                        channel=body["channel"], session_id=body.get("session_id"),
+                        approval_kind=body["approval"]["kind"])):
+                discard_sealed_request(root, path)
     discard_sealed_request(root, attempt)  # a no-op once it was promoted
 
 
@@ -614,6 +664,14 @@ def _seal_with_key(root: Path, *, capability: str, payload: dict, key: str,
                 kept[1], capability=capability, channel=channel,
                 session_id=session_id, payload=payload):
             return kept[0], False
+        if kept is None and review is None:
+            restored = _from_study_receipt(
+                root, key, committed, capability=capability, payload=payload, channel=channel,
+                session_id=session_id, approval_kind=approval_kind)
+            if restored is not None:
+                attempt = sealed_attempt_path(root, key, committed["request_id"])
+                save_sealed_request(root, attempt, json.dumps(restored, ensure_ascii=False))
+                return attempt, True
     request_id = request_id or _fresh_request_id(key)
     common = dict(capability=capability, payload=payload, key=key,
                   request_id=request_id, channel=channel,
@@ -701,8 +759,8 @@ def _submit(root: Path, args: argparse.Namespace, payload: dict,
             replay_only=False), ingress=ingress)
     finally:
         sys.stdin = old_stdin
-        if fresh:
-            _settle_attempt(root, args.key, sealed)
+    if fresh:
+        _settle_attempt(root, args.key, sealed)
     if code == 0:
         print(_validation_line(_commit.LAST_VALIDATION.get()), file=sys.stderr)
     return code
