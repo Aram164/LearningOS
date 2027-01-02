@@ -112,11 +112,10 @@ def filled(
         "also": ("with also for the other language" if typed else '`--also "the same in the other language"`'),
         "looked_up": _LOOKED_UP_STEP_1,
         "page_check": (
-            "PAGE CHECK. `LOOK FIRST`: inspect the page picture named, work from it, then save with "
-            f"{entry['page_card']}. `ALREADY LOOKED AT`: unverified earlier reading; recheck the picture "
-            "if text stays doubtful and an exact symbol matters. No warning does not guarantee accuracy "
-            "for negations, roots, fractions, inequalities, indices or exponents — look when an answer turns "
-            "on them. Stale or unindexed search notice: tell him to run `make materials`."
+            "PAGE CHECK. `LOOK FIRST`: open the picture it names, work from it, save with "
+            f"{entry['page_card']}. `ALREADY LOOKED AT`: unverified; look again if the text stays "
+            "doubtful and an exact symbol matters. No warning is no proof: look when a negation, root, "
+            "fraction, inequality, index or exponent decides. Search out of date: he runs `make materials`."
         ),
         "passage_lookup": (
             "set `pages_only: true` on the material-search read"
