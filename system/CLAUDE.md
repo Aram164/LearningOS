@@ -11,6 +11,8 @@ with `log:` is learner work: use the operator route. Answer it from the entry
 read, not from Git history or `work/proposals/`, which record how the system was
 built.
 
+- **Answer, explain, practise or continue study without saving:** read
+  [system/STUDY.md](STUDY.md); it is enough.
 - **Change code, architecture, contracts, tests or documentation:** read
   [system/DEVELOPER.md](DEVELOPER.md), then the owning component and task references.
 - **Operate learner records:** read [system/OPERATOR.md](OPERATOR.md) and use its task

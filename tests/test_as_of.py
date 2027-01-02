@@ -242,8 +242,8 @@ def test_as_of_real_repo_reads_and_refusals() -> None:
     assert out_write.exit_code == 2
     assert "read-only" in out_write.stderr
 
-    # 4. Known real gap day (2026-11-06) and pre-history date (2026-10-01) fail honestly
-    for bad_target in ("2026-10-01", "2026-11-06", "2027-01-01"):
+    # 4. Known real gap day (2026-11-06), pre-history (2026-10-01), and future (2099-01-01) fail honestly
+    for bad_target in ("2026-10-01", "2026-11-06", "2099-01-01"):
         out_bad = run_as_of_cli(REPO_ROOT, bad_target, args._operation, args)
         assert out_bad.exit_code == 2
         assert "refusing to guess" in out_bad.stderr or "precedes" in out_bad.stderr or "after" in out_bad.stderr

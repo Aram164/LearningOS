@@ -81,7 +81,7 @@ A small change of the node changes the loss along every path at once. …
 | Place on a web page | the heading, in quotes | "see website" |
 | Link to a page | `[pdf p. 22](obsidian://learningos-material?sha256=…&page=22)` | a path |
 | Link to a note | `[Why two paths add](../machine-learning/note-….md)`, an ordinary relative link. The validator checks it | a file name or an ID in backticks |
-| Formula | `$…$`. Single signs such as σ² may stay as they are. None in the four lines at the top | a picture of a formula |
+| Formula | `$…$` or `$$…$$` (plain formulas such as P(X ≤ x) and `\( \)` are refused when saving). Single signs such as σ² may stay as they are. None in the four lines at the top | a picture of a formula |
 | Date in a record | `2026-12-24` | |
 | Date for him | `24 Dec 2026`, in the chat "yesterday", "on Monday". The program computes it from his Mac's clock | an agent's own date |
 | What a place adds (`angle`) | One sentence, at most 120 characters: what he gets here and not in the places beside it | praise, admin, "A good introduction to …" |

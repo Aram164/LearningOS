@@ -34,6 +34,7 @@ FILL: dict[str, dict[str, str]] = {
             "the tool `material_span` with `place`: FILE:PAGE or a route ID. "
             "Where a reply says `material-span X`, use this tool with X"
         ),
+        "page_card": "the `page_card` tool (`page`, `says`)",
         "cite": "`[short title, p. N](los:FILE:N)`, only pages this tool delivered in this turn",
         "form": f"`cat {_FORMS}`",
         "web": WEB_OFF_TEXT,
@@ -42,6 +43,7 @@ FILL: dict[str, dict[str, str]] = {
     "codex, full links": {
         "run": "Every command below runs as `{los} COMMAND`.",
         "page": _CLI_PAGE,
+        "page_card": '`page-card HANDLE:PAGE --says "..."`',
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": f"`cat {_FORMS}`",
         "web": WEB_OFF_TEXT,
@@ -50,6 +52,7 @@ FILL: dict[str, dict[str, str]] = {
     "claude": {
         "run": "Every command below runs in Bash as `los COMMAND`.",
         "page": _CLI_PAGE,
+        "page_card": '`page-card HANDLE:PAGE --says "..."`',
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": f"`cat {_FORMS}`",
         "web": "Whether web search is on stands with his message.",
@@ -62,6 +65,7 @@ FILL: dict[str, dict[str, str]] = {
             "End every turn with `finish`."
         ),
         "page": "operation `material-span` with FILE:PAGE or a route ID; both stand in the replies",
+        "page_card": "the `page_card` tool (`page`, `says`)",
         "cite": "`[short title, p. N](the link the reply gives)`",
         "form": "operation `proposal-schema` with NAME",
         "web": "Whether web search is on stands with his message.",
@@ -107,6 +111,13 @@ def filled(
         "more": ("Use only listed fields and operations." if typed else "More commands: `capabilities --compact`."),
         "also": ("with also for the other language" if typed else '`--also "the same in the other language"`'),
         "looked_up": _LOOKED_UP_STEP_1,
+        "page_check": (
+            "PAGE CHECK. `LOOK FIRST`: inspect the page picture named, work from it, then save with "
+            f"{entry['page_card']}. `ALREADY LOOKED AT`: unverified earlier reading; recheck the picture "
+            "if text stays doubtful and an exact symbol matters. No warning does not guarantee accuracy "
+            "for negations, roots, fractions, inequalities, indices or exponents — look when an answer turns "
+            "on them. Stale or unindexed search notice: tell him to run `make materials`."
+        ),
         "passage_lookup": (
             "set `pages_only: true` on the material-search read"
             if who == "gemini" else 'use `material-search "words" --pages-only`'

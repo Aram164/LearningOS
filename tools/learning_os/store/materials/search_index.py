@@ -1467,8 +1467,11 @@ def unrefreshed_pdfs(repo_root: Path) -> list[str]:
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []  # never refreshed: there is nothing to compare with
     base = repo_root.parent / "materials"
+    if base.is_symlink() or not base.is_dir():
+        return []
     now = {}
-    for directory, _, names in os.walk(base):
+    for directory, dirnames, names in os.walk(base, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not Path(directory, d).is_symlink()]
         for name in names:
             path = Path(directory, name)
             if name.lower().endswith(".pdf"):

@@ -1307,4 +1307,11 @@ def test_note_search_order_and_limit_do_not_depend_on_the_reply_form(mini_repo, 
     readable = search()
     assert readable.index(ids[-1]) < readable.index(ids[0])
     assert sum(note_id in readable for note_id in ids) == 8
+    assert "3 more:" in readable
+    snap = machine["snapshot_id"]
+    page2 = search("--offset", "8", "--expected-snapshot", snap)
+    assert sum(note_id in page2 for note_id in ids) == 3
+    assert "more:" not in page2
+    mid = search("--limit", "4", "--offset", "4", "--expected-snapshot", snap)
+    assert f"3 more: `--offset 8 --expected-snapshot {snap}`" in mid
     assert sum(note_id in search("--limit", "50") for note_id in ids) == len(ids)

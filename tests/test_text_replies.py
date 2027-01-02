@@ -139,10 +139,10 @@ def test_notes_that_hold_the_words_come_in_the_order_of_their_fit(mini_repo):
     assert lines[3] == "Demo note · note-demo"
     opened = _as_agent(mini_repo, "note-read", "note-zz-kernel", "--section", "The trick").stdout
     assert "a kernel replaces the product" in opened and "other words" not in opened
-    # A program keeps the order of the contract.
+    # Machine and readable forms keep the same fit order; machine form omits passage.
     record = json.loads(run_los(
         mini_repo, "search", "kernel trick", "--type", "note", "--content", "--json").stdout)
-    assert [row["id"] for row in record["items"]] == ["note-demo", "note-zz-kernel"]
+    assert [row["id"] for row in record["items"]] == ["note-zz-kernel", "note-demo"]
     assert "passage" not in record["items"][0]
 
 

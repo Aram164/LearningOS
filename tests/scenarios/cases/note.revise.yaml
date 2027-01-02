@@ -71,6 +71,12 @@ cases:
     request: {note_id: note-demo-analysis, file: "<CASEDATA>/revised.md", file_sha256: "sha256:8ca5d3245b367b1a6aae840e60e7c361ea201549a3bdbf5b898737f1374c0293"}
     artifact_ids: []
     expect: {site: note.revise.binding-change}
+  - id: plain-math
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-demo, file: "<CASEDATA>/revised.md", file_sha256: "sha256:49b6c561b3b0778d300af15ab6c7c16badcc0d3c9ec967df33ae837b7fcbd1a8"}
+    artifact_ids: []
+    expect: {site: note.revise.plain-math}
   - id: revise-needs-approve
     kind: refusal
     transport: cli

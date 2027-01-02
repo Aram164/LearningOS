@@ -94,6 +94,7 @@ files = [
   "tools/learning_os/domain/curriculum/learner_state.py",
   "tools/learning_os/domain/topic_names.py",
   "tools/learning_os/domain/note_form.py",
+  "tools/learning_os/domain/note_math.py",
   "tools/learning_os/domain/study_items.py",
   "tools/learning_os/domain/state_diff.py",
   "tools/learning_os/domain/resume_brief.py",
@@ -200,6 +201,7 @@ files = [
   "tools/study_launch.py",
   "tools/research_tool_server.py",
   "tools/research_confined_server.py",
+  "tools/refresh_materials.py",
 ]
 
 # Linting (engineering review 2026-08-18, item 12; added 2026-08-21).

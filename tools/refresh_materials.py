@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -30,6 +31,13 @@ from learning_os.store.materials import semantic_index as dense
 ROOT = Path(__file__).resolve().parents[1]
 ENCRYPTED, UNREADABLE = -1, -2
 
+_REFRESH_STEPS: dict[str, tuple[str, ...]] = {
+    "inventory": ("materials_manifest.py", "--build"),
+    "outlines": ("material_outline.py", "--refresh"),
+    "word index": ("build_material_search_index.py",),
+    "meaning index": ("build_material_semantic_index.py", "--threads", "4"),
+}
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,43 +53,49 @@ def _stat(path: Path) -> list[int]:
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def scan(base: Path, previous: dict, deep: bool) -> dict:
+def scan(base: Path, previous: object, deep: bool) -> dict[str, dict[str, object]]:
     if base.is_symlink() or not base.is_dir():
         raise ValueError("materials directory unavailable")
-    files = {}
-    if not isinstance(previous, dict):
-        previous = {}
+    files: dict[str, dict[str, object]] = {}
+    prev_map = previous if isinstance(previous, Mapping) else {}
     for rel, path in inventory.iter_material_files(base):
         pin = _stat(path)
-        old = previous.get(rel, {})
-        if (not deep and isinstance(old, dict) and old.get("stat") == pin
-                and re.fullmatch("[a-f0-9]{64}", str(old.get("sha256")))):
+        old = prev_map.get(rel)
+        if (not deep and isinstance(old, Mapping) and old.get("stat") == pin
+                and isinstance(old.get("sha256"), str)
+                and re.fullmatch("[a-f0-9]{64}", old["sha256"])):
             digest = old["sha256"]
         else:
-            digest = inventory.sha256(path)
+            digest = str(inventory.sha256(path))
             if _stat(path) != pin:
                 raise ValueError(f"changed while reading {rel}")
         files[rel] = {"stat": pin, "sha256": digest}
     return files
 
 
-def delta(before: dict, files: dict) -> dict:
+def delta(
+    before: Mapping[str, Mapping[str, object]],
+    files: Mapping[str, Mapping[str, object]],
+) -> dict[str, object]:
     removed = set(before) - set(files)
     by_digest: dict[str, list[str]] = {}
     for rel in sorted(removed):
-        by_digest.setdefault(before[rel]["sha256"], []).append(rel)
-    new, renamed = [], {}
+        by_digest.setdefault(str(before[rel]["sha256"]), []).append(rel)
+    new: list[str] = []
+    renamed: dict[str, str] = {}
     for rel in sorted(set(files) - set(before)):
-        matches = by_digest.get(files[rel]["sha256"])
+        matches = by_digest.get(str(files[rel]["sha256"]))
         if matches:
             source = matches.pop()
             renamed[source] = rel
             removed.remove(source)
         else:
             new.append(rel)
-    return {"new": new, "renamed": renamed,
-            "changed": sorted(r for r in files.keys() & before.keys() if files[r]["sha256"] != before[r]["sha256"]),
-            "missing": sorted(removed)}
+    changed = sorted(
+        r for r in files.keys() & before.keys()
+        if files[r]["sha256"] != before[r]["sha256"]
+    )
+    return {"new": new, "renamed": renamed, "changed": changed, "missing": sorted(removed)}
 
 
 def _versions() -> list[str]:
@@ -89,7 +103,7 @@ def _versions() -> list[str]:
             dense.index_identity([]).sha256, machine_read.READER]
 
 
-def _outputs(root: Path, digests: set[str]) -> dict:
+def _outputs(root: Path, digests: set[str]) -> dict[str, list[int]]:
     """Cheap invalidation hints only. Builders still prove their inputs on reuse."""
     cache = lexical.get_text_cache_dir(root)
     outlines = lexical.get_outline_base_dir(root)
@@ -97,7 +111,7 @@ def _outputs(root: Path, digests: set[str]) -> dict:
     semantic = dense.get_semantic_base_dir(root)
     if any(p.is_symlink() for p in (cache, outlines, semantic, index)):
         raise ValueError("redirected index directory")
-    pins = {}
+    pins: dict[str, list[int]] = {}
     for sha in digests:
         entry = cache / sha
         if entry.is_symlink():
@@ -133,7 +147,7 @@ def _extract(job: tuple[Path, str, str]) -> tuple[str, str, int]:
         pages = len(reader.pages)
         del reader
         result = text._extract(path, digest, rel, cache, pages)
-        if "pages" not in result:
+        if not isinstance(result, Mapping) or "pages" not in result:
             raise ValueError(str(result))
     except Exception:  # one damaged file must not keep every other file out of search
         print(rel, file=sys.stderr)
@@ -142,24 +156,33 @@ def _extract(job: tuple[Path, str, str]) -> tuple[str, str, int]:
     return digest, rel, pages
 
 
-def _valid_entry(cache: Path, digest: str, record: dict | None) -> bool:
-    if not record or type(record.get("pages")) is not int or record["pages"] < 1:
+def _valid_entry(cache: Path, digest: str, record: Mapping[str, object] | None) -> bool:
+    if not record or type(record.get("pages")) is not int:
         return False
-    if not isinstance(record.get("pages_sha256"), list) or len(record["pages_sha256"]) != record["pages"]:
+    pages = record["pages"]
+    assert isinstance(pages, int)
+    if pages < 1:
         return False
-    return text._index_valid(cache, digest, record["pages"])
+    page_hashes = record.get("pages_sha256")
+    if not isinstance(page_hashes, list) or len(page_hashes) != pages:
+        return False
+    return bool(text._index_valid(cache, digest, pages))
 
 
 def refresh_text(base: Path, pdfs: dict[str, str], unreadable: list[str]) -> int:
     cache = lexical.get_text_cache_dir(ROOT)
-    jobs = []
+    jobs: list[tuple[Path, str, str]] = []
     for digest, rel in pdfs.items():
         record = text.cache_index(cache, digest)
-        if record and _valid_entry(cache, digest, record):
+        if isinstance(record, dict) and _valid_entry(cache, digest, record):
             if record.get("material") != rel:
-                record["material"] = rel
-                atomic_write_text_exclusive(cache / digest / "index.json", json.dumps(record, indent=2, sort_keys=True) + "\n",
-                                            boundary=cache, error_factory=OSError)
+                updated = dict(record)
+                updated["material"] = rel
+                atomic_write_text_exclusive(
+                    cache / digest / "index.json",
+                    json.dumps(updated, indent=2, sort_keys=True) + "\n",
+                    boundary=cache, error_factory=OSError,
+                )
             continue
         jobs.append((base / rel, digest, rel))
     pages_read = 0
@@ -179,14 +202,33 @@ def refresh_text(base: Path, pdfs: dict[str, str], unreadable: list[str]) -> int
     return pages_read
 
 
-def _run(script: str, *args: str) -> None:
+def _run(step: str) -> None:
+    spec = _REFRESH_STEPS.get(step)
+    if spec is None:
+        raise ValueError(f"unsupported refresh step: {step!r}")
+    script, *args = spec
     print(script, flush=True)
-    subprocess.run([sys.executable, "-B", str(ROOT / "tools" / script), *args],
-                   stdout=sys.stdout, stderr=sys.stdout, check=True, cwd=ROOT)
+    subprocess.run(
+        [sys.executable, "-B", str(ROOT / "tools" / script), *args],
+        stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stdout,
+        check=True, cwd=ROOT,
+    )
+
+
+def _count_items(changes: Mapping[str, object]) -> str:
+    parts: list[str] = []
+    for kind, items in changes.items():
+        if isinstance(items, (list, dict)):
+            parts.append(f"{len(items)} {kind}")
+    summary = ", ".join(parts)
+    missing = changes.get("missing")
+    if isinstance(missing, list) and missing:
+        summary += " (" + ", ".join(json.dumps(str(r), ensure_ascii=False) for r in missing[:4]) + ")"
+    return summary
 
 
 def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
-    base = inventory.materials_root(ROOT)
+    base = Path(inventory.materials_root(ROOT))
     directory = lexical.get_search_base_dir(ROOT)
     if directory.resolve() != directory:
         raise ValueError("redirected refresh directory")
@@ -194,9 +236,8 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
     if stamp.is_symlink():
         raise ValueError("redirected stamp")
     try:
-        last = json.loads(stamp.read_text())
-        if not isinstance(last, dict):
-            last = {}
+        loaded = json.loads(stamp.read_text(encoding="utf-8"))
+        last: dict[str, object] = loaded if isinstance(loaded, dict) else {}
     except (FileNotFoundError, ValueError):
         last = {}
     manifest = ROOT / "records/materials-manifest.yaml"
@@ -205,13 +246,11 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
     saved = inventory.load_manifest(manifest)
     if manifest.exists() and (not isinstance(saved, dict) or not isinstance(saved.get("files"), dict)):
         raise ValueError("invalid inventory")
-    before = saved["files"] if saved else {}
+    before: dict[str, dict[str, object]] = saved["files"] if isinstance(saved, dict) else {}
     files = scan(base, last.get("files", {}), deep)
     changes = delta(before, files)
-    pdfs = {row["sha256"]: rel for rel, row in files.items() if rel.lower().endswith(".pdf")}
-    summary = ", ".join(f"{len(items)} {kind}" for kind, items in changes.items())
-    if changes["missing"]:
-        summary += " (" + ", ".join(json.dumps(r, ensure_ascii=False) for r in changes["missing"][:4]) + ")"
+    pdfs = {str(row["sha256"]): rel for rel, row in files.items() if rel.lower().endswith(".pdf")}
+    summary = _count_items(changes)
     cache = lexical.get_text_cache_dir(ROOT)
     for path in (cache, lexical.get_outline_base_dir(ROOT), dense.get_semantic_base_dir(ROOT)):
         if path.resolve() != path:
@@ -219,9 +258,12 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
     for sha in pdfs:
         if (cache / sha).is_symlink() or (cache / sha / "index.json").is_symlink():
             raise ValueError("redirected cache entry")
-    exclusions = last.get("encrypted")
-    if not isinstance(exclusions, list) or not all(isinstance(d, str) for d in exclusions):
-        exclusions = []
+    raw_exclusions = last.get("encrypted")
+    exclusions = (
+        [item for item in raw_exclusions if isinstance(item, str)]
+        if isinstance(raw_exclusions, list) and all(isinstance(d, str) for d in raw_exclusions)
+        else []
+    )
     active = set(pdfs) - set(exclusions)
     try:
         outputs = _outputs(ROOT, active)
@@ -239,7 +281,7 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
     log = scoped_write_target(ROOT, directory / "refresh.log", ("generated/material-search/**",))
     stage = "inventory"
     fd = os.open(log, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "a") as out:
+    with os.fdopen(fd, "a", encoding="utf-8") as out:
         if os.fstat(fd).st_nlink != 1:
             raise ValueError("linked diagnostic log")
         os.fchmod(fd, 0o600)
@@ -250,26 +292,31 @@ def refresh(*, check: bool, deep: bool) -> tuple[int, str]:
                 print(time.ctime(), changes, flush=True)
                 os.dup2(out.fileno(), 2)
                 if any(changes.values()):
-                    _run("materials_manifest.py", "--build")
+                    _run("inventory")
                 stage = "text"
                 original = dict(pdfs)
                 unreadable: list[str] = []
                 pages = refresh_text(base, pdfs, unreadable)
-                encrypted = sorted(d for d in set(original) - set(pdfs) if original[d] not in unreadable)
+                unreadable_set = set(unreadable)
+                unreadable_shas = {d for d, r in original.items() if r in unreadable_set}
+                encrypted = sorted(d for d in set(original) - set(pdfs) if d not in unreadable_shas)
                 stage = "outlines"
-                _run("material_outline.py", "--refresh")
+                _run("outlines")
                 stage = "word index"
-                _run("build_material_search_index.py")
+                _run("word index")
                 stage = "meaning index"
-                _run("build_material_semantic_index.py", "--threads", "4")
+                _run("meaning index")
                 stage = "verification"
-                if scan(base, files, False) != files or any(delta(inventory.load_manifest(manifest)["files"], files).values()):
+                saved_after = inventory.load_manifest(manifest)
+                after_files = saved_after["files"] if isinstance(saved_after, dict) else {}
+                if scan(base, files, False) != files or any(delta(after_files, files).values()):
                     raise ValueError("inventory changed during refresh")
                 outputs = _outputs(ROOT, set(pdfs))
                 if not outputs:
                     raise ValueError("incomplete index generation")
-                # A damaged file stays off the stamp, so the next run tries it again and search names it.
-                done = {rel: row for rel, row in files.items() if rel not in unreadable}
+                # Damaged files (and any duplicate path with the same digest) stay off the stamp,
+                # so the next run retries them and search names them.
+                done = {rel: row for rel, row in files.items() if str(row["sha256"]) not in unreadable_shas}
                 payload = {"_generated": text._generated_header("tools/refresh_materials.py"),
                            "encrypted": encrypted, "files": done, "outputs": outputs, "versions": _versions()}
                 atomic_write_text_exclusive(stamp, json.dumps(payload) + "\n", boundary=directory, error_factory=OSError)

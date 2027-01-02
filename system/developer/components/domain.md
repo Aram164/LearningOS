@@ -10,7 +10,9 @@ Provide dependency-light semantic leaves, identifiers, refusals and record rules
 - `tools/learning_os/domain/curriculum/*`
 
 The note form (four lines at the top, Sources at the end, lead sentence) is a
-pure domain leaf in `tools/learning_os/domain/note_form.py`.
+pure domain leaf in `tools/learning_os/domain/note_form.py`, paired with
+mathematical notation validation and conservative conversion in
+`tools/learning_os/domain/note_math.py`.
 
 ## Entry points
 

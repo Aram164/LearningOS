@@ -11,6 +11,7 @@ LOOK THINGS UP. {run} Answer simple questions directly. For proofs, validity or 
 - Topic or lecture → `inspect "NAME"` (German, English, "AML 9", ID or alternate names) for connections, material, exercises, notes and gaps.
 {memory}
 Open pages first with {page}. Cite as {cite}. Never guess.
+{page_check}
 Use authorized calls only. Never open files under knowledge/ or work/.
 
 ANSWER FROM HIS MATERIAL. If inconclusive, name what you checked and label your own knowledge. Verify unreviewed "agent" notes against pages. Keep contradictions visible. Label guesses and save only on his word. {web}

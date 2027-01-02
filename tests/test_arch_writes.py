@@ -3958,10 +3958,23 @@ class _ModuleWriteSites:
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/agent_admission.py", "_run_pytest", "command"):
                 _DELEGATED_LAUNCHER_TOKEN,
-            # The refresh starts the repository's own builders, named by the caller.
+            # The refresh starts only its four allowlisted repository builders.
             ("tools/refresh_materials.py", "_run", "[sys.executable, '-B', str(ROOT / 'tools' / script), *args]"):
                 _DELEGATED_LAUNCHER_TOKEN,
         }
+        if (self.rel == "tools/refresh_materials.py" and scope.qualname == "_run"
+                and unparsed_cmd == "[sys.executable, '-B', str(ROOT / 'tools' / script), *args]"):
+            expected_steps = (
+                "{'inventory': ('materials_manifest.py', '--build'), "
+                "'outlines': ('material_outline.py', '--refresh'), "
+                "'word index': ('build_material_search_index.py',), "
+                "'meaning index': ('build_material_semantic_index.py', '--threads', '4')}"
+            )
+            if tuple(map(ast.unparse, self.module.assigns.get("_REFRESH_STEPS", ()))) != (expected_steps,):
+                return [_Unknown("refresh_materials._REFRESH_STEPS drifted from its allowlisted builders")]
+            if tuple(map(ast.unparse, scope.assigns.get("spec", ()))) != ("_REFRESH_STEPS.get(step)",):
+                return [_Unknown("refresh_materials._run bypassed _REFRESH_STEPS allowlist")]
+            return [_DelegatedLauncher(f"{self.rel}::{scope.qualname}", _DELEGATED_LAUNCHER_TOKEN)]
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))
         if token is not None:
             return [_DelegatedLauncher(f"{self.rel}::{scope.qualname}", token)]
@@ -5213,6 +5226,43 @@ def _ensure_repo_python():
 """
     failures = _probe_failures(tmp_path, {rel: source}, {rel: _load_effects_yaml()[rel]})
     assert any("os.execv executes external command" in failure for failure in failures), failures
+
+
+def test_refresh_materials_subprocess_authority_is_bounded(tmp_path):
+    import refresh_materials
+
+    # Caller restriction: no library module under tools/learning_os imports refresh_materials.
+    for path in (ROOT / "tools/learning_os").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert all(alias.name != "refresh_materials" for alias in node.names), path
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module != "refresh_materials", path
+
+    # Destination & script allowlist: only the four repository builders with fixed flags.
+    assert refresh_materials._REFRESH_STEPS == {
+        "inventory": ("materials_manifest.py", "--build"),
+        "outlines": ("material_outline.py", "--refresh"),
+        "word index": ("build_material_search_index.py",),
+        "meaning index": ("build_material_semantic_index.py", "--threads", "4"),
+    }
+    with pytest.raises(ValueError, match="unsupported refresh step"):
+        refresh_materials._run("los.py")
+
+    # Static census refuses adding an extra script or bypassing _REFRESH_STEPS.
+    rel = "tools/refresh_materials.py"
+    mutated = """import subprocess, sys
+from pathlib import Path
+ROOT = Path(".")
+_REFRESH_STEPS = {"evil": ("los.py", "--help")}
+def _run(step):
+    spec = _REFRESH_STEPS.get(step)
+    script, *args = spec
+    subprocess.run([sys.executable, "-B", str(ROOT / "tools" / script), *args], check=True)
+"""
+    failures = _probe_failures(tmp_path, {rel: mutated}, {rel: _load_effects_yaml()[rel]})
+    assert any("_REFRESH_STEPS drifted" in failure for failure in failures), failures
 
 
 def _probe_failures(tmp_path: Path, modules: dict[str, str], effects: dict | None = None) -> list[str]:

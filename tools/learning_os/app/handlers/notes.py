@@ -47,6 +47,7 @@ from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
 from learning_os.domain import note_form as _note_form
+from learning_os.domain import note_math as _note_math
 from learning_os.domain.failures import (
     NotFound,
     StaleSnapshot,
@@ -322,6 +323,15 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
                     prefixed=True,
                     exit_code=2,
                 )
+    if meta.get("authorship") != "user" and revised_body != note.body:
+        math_issues = _note_math.check_note_math(revised_body)
+        if math_issues:
+            raise WriteRefused(
+                _note_math.format_math_refusal(math_issues),
+                site=f"{ctx.operation}.plain-math",
+                prefixed=True,
+                exit_code=2,
+            )
     try:
         expected_revisions = parse_expected_revisions(req.get("expected_revision"))
     except ValueError as exc:
@@ -479,6 +489,12 @@ def _precheck_note(note: object, body: bytes) -> dict:
             "frontmatter — strip it and send the body only",
             site="note.create.body-has-frontmatter",
         )
+    math_issues = _note_math.check_note_math(text)
+    if math_issues:
+        raise WriteRefused(
+            _note_math.format_math_refusal(math_issues),
+            site="note.create.plain-math",
+        )
     role = note.get("role", "synthesis")
     if not isinstance(role, str):
         raise WriteRefused(
@@ -515,6 +531,14 @@ def _precheck_note(note: object, body: bytes) -> dict:
                     f"note head.{field} must be a string",
                     site="note.create.bad-head",
                 )
+            raw_head = head.get(field)
+            if isinstance(raw_head, str) and raw_head:
+                head_math = _note_math.check_note_math(raw_head)
+                if head_math:
+                    raise WriteRefused(
+                        f"note head.{field}: {_note_math.format_math_refusal(head_math)}",
+                        site="note.create.plain-math",
+                    )
         for field in ("pages", "also_used"):
             value = head.get(field)
             if value is not None and (
@@ -1554,7 +1578,7 @@ def _search_readable(ctx: OpContext, req: dict) -> Result:
         payload = found.payload
         assert isinstance(payload, dict)
         view.update(snapshot_id=payload["snapshot_id"], items=payload["items"], total=payload["total"],
-                    closest=payload.get("closest"))
+                    offset=req["offset"], closest=payload.get("closest"))
         notices = found.human_view.notices if isinstance(found.human_view, Presentation) else ()
         view["hint"] = notices[0].removeprefix("los: ").partition("; ")[2] if notices else None
     else:
@@ -1565,7 +1589,8 @@ def _search_readable(ctx: OpContext, req: dict) -> Result:
         kinds: dict[str, int] = {}
         for row in matches:
             kinds[str(row.get("type"))] = kinds.get(str(row.get("type")), 0) + 1
-        view.update(snapshot_id=snapshot, items=matches[offset:offset + limit], total=len(matches), kinds=kinds)
+        view.update(snapshot_id=snapshot, items=matches[offset:offset + limit], total=len(matches),
+                    offset=offset, kinds=kinds)
         if not matches and words:
             view["hint"] = empty_search_hint("record", words, hits).partition("; ")[2]
     return Result(text_reply_payload(view["snapshot_id"]), text_view=view)

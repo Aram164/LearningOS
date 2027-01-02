@@ -32,7 +32,7 @@ from learning_os.derive.retention import (
 )
 from learning_os.derive.surroundings import nearest_topics
 from learning_os.derive.validation import validate
-from learning_os.domain import note_form
+from learning_os.domain import note_form, note_math
 from learning_os.domain.failures import WriteRefused
 from learning_os.domain.practice import (
     exercise_label,
@@ -409,6 +409,19 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
                 f'the title has {len(out["title"])} characters, at most 60.',
                 index, total, "study.save.too-long",
             )
+        for field_name, field_value in (
+            ("text", out["text"]),
+            ("shows", out["shows"]),
+            ("needs", out["needs"]),
+            ("leaves_out", out["leaves_out"]),
+            ("other_language", out["other_language"]),
+        ):
+            math_issues = note_math.check_note_math(field_value)
+            if math_issues:
+                raise _item_refusal(
+                    f"in {field_name}, {note_math.format_math_refusal(math_issues)}",
+                    index, total, "study.save.plain-math",
+                )
         pages = out.get("pages")
         if not isinstance(pages, list) or not pages or any(not isinstance(p, str) or not p.strip() for p in pages):
             raise _item_refusal(
@@ -498,6 +511,17 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
             raise _item_refusal("number must be text, an integer or null.", index, total, "study.save.bad-number")
         if isinstance(number, bool):
             raise _item_refusal("number must be text, an integer or null.", index, total, "study.save.bad-number")
+        for field_name, field_value in (
+            ("task", out["task"]),
+            ("solution", solution if isinstance(solution, str) else ""),
+        ):
+            if field_value:
+                math_issues = note_math.check_note_math(field_value)
+                if math_issues:
+                    raise _item_refusal(
+                        f"in {field_name}, {note_math.format_math_refusal(math_issues)}",
+                        index, total, "study.save.plain-math",
+                    )
     return out
 
 

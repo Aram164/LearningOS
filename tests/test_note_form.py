@@ -10,8 +10,9 @@ from gateway_helpers import approved_v2_cli, file_sha256
 
 from learning_os.derive.projection.projection.records_knowledge import project_notes
 from learning_os.derive.validation import validate
-from learning_os.domain import note_form
+from learning_os.domain import note_form, note_math
 from learning_os.store.loader import load_repo
+from learning_os.store.materials.record_sections import extract_note_pieces
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -210,3 +211,160 @@ def test_twelve_agent_notes_without_a_top_title_have_a_short_text(real_repo):
     projected = {row["id"]: row for row in project_notes(real_repo)}
     for note_id in TWELVE_WITHOUT_TOP_TITLE:
         assert projected[note_id]["summary"].strip(), note_id
+
+
+def test_note_math_checks_delimiters_and_plain_formulas_without_false_positives():
+    body = "\n".join([
+        "# Variance and CDF",
+        "",
+        "Inline math $P(X \\le x) = F(x)$ and display:",
+        "$$\\sigma^2 = \\mathbb{E}[(X - \\mu)^2]$$",
+        "",
+        "Code `x_i ≤ y_i` and fenced blocks stay untouched:",
+        "```python",
+        "assert x <= y  # α + β",
+        "```",
+        "Links [pdf p. 4](obsidian://learningos-material?sha256=abcdef0123456789&page=4) and prose step -> next -> done stay untouched.",
+        "",
+        r"Wrong delimiter \(x^2 + y^2\) here.",
+        r"Wrong block \[a + b = c\] here.",
+        "Plain Unicode formula P(X ≤ x) = F(x) here.",
+        "Single symbol σ² stays allowed, while σ² ≥ 0 is caught.",
+        "Root expression √(x² + y²) is caught too.",
+    ])
+    issues = note_math.check_note_math(body)
+    assert [(i.line_no, i.kind) for i in issues] == [
+        (12, "delimiter"),
+        (13, "delimiter"),
+        (14, "plain"),
+        (15, "plain"),
+        (16, "plain"),
+    ]
+    assert issues[0].corrected == "Wrong delimiter $x^2 + y^2$ here."
+    assert issues[1].corrected == "Wrong block $$a + b = c$$ here."
+    assert issues[2].corrected == r"Plain Unicode formula $P(X \le x) = F(x)$ here."
+    assert issues[3].corrected == r"Single symbol σ² stays allowed, while $\sigma ^{2} \ge 0$ is caught."
+    assert issues[4].corrected == r"Root expression $\sqrt{x^{2} + y^{2}}$ is caught too."
+    refusal = note_math.format_math_refusal(issues)
+    assert "line 12:" in refusal
+    assert "$x^2 + y^2$" in refusal
+    assert "and 2 more line(s)" in refusal
+
+
+def test_note_math_convert_proves_roundtrip_and_leaves_unprovable_alone():
+    source = (
+        "CDF: P(X ≤ x) = F(x), root √(x² + y²), and backtick `Var(X) = E[X²] - E[X]²`.\n"
+        "Code `foo_bar()` and `a/b.py` stay code.\n"
+    )
+    res = note_math.convert_note_math(source)
+    assert res.converted == 3
+    assert res.left_alone == 0
+    assert r"$P(X \le x) = F(x)$" in res.text
+    assert r"$\sqrt{x^{2} + y^{2}}$" in res.text
+    assert r"$\operatorname{Var}(X) = E[X^{2}] - E[X]^{2}$" in res.text
+    assert "`foo_bar()`" in res.text
+    assert "`a/b.py`" in res.text
+    # Round-trip proof refuses unconvertible symbols rather than silently altering them.
+    assert note_math.convert_formula("x ⊕ y") is None
+
+
+def test_join_broken_sentences_and_link_page_mentions():
+    wrapped = (
+        "# Title\n\n"
+        "- **Shows:** why this line stays separate even if it is longer than fifty-five characters\n"
+        "Next paragraph starts here and is definitely longer than fifty-five characters\n"
+        "and continues on the next line.\n\n"
+        "$$\n"
+        "a + b = c\n"
+        "$$\n\n"
+        "See 89749245bc80:4-5 and 89749245bc80:99 and `89749245bc80:4`.\n"
+    )
+    joined, n_joined = note_math.join_broken_sentences(wrapped)
+    assert n_joined == 1
+    assert "fifty-five characters and continues on the next line." in joined
+    assert "- **Shows:** why this line stays separate" in joined
+    assert "$$\na + b = c\n$$" in joined
+
+    sha = "89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf"
+    linked, n_linked = note_math.link_page_mentions(
+        joined,
+        resolve_handle=lambda prefix, last: (sha, 20) if prefix == "89749245bc80" else None,
+    )
+    assert n_linked == 1
+    assert f"[pdf pp. 4–5](obsidian://learningos-material?sha256={sha}&page=4)" in linked
+    assert "89749245bc80:99" in linked
+    assert "`89749245bc80:4`" in linked
+
+
+def test_note_create_and_revise_enforce_latex_math_but_preserve_user_notes(mini_repo):
+    # 1. note-create refuses plain Unicode math and \( \) with exact corrected line.
+    bad_body = mini_repo / "bad-math.md"
+    bad_body.write_text("The bound is P(X ≤ x) = F(x).\n", encoding="utf-8")
+    path = "knowledge/notes/mathematics/note-math-check.md"
+    record = {"id": "note-math-check", "title": "Math check", "path": path}
+    refused = approved_v2_cli(
+        mini_repo, "note-create",
+        "--note", json.dumps(record),
+        "--body-file", str(bad_body),
+        "--body-file-sha256", file_sha256(bad_body),
+        artifact_ids=["note-math-check"], idempotency_key="note-math-refused",
+    )
+    assert refused.returncode != 0
+    msg = json.loads(refused.stdout)["error"]["message"]
+    assert "$P(X \\le x) = F(x)$" in msg
+    assert not (mini_repo / path).exists()
+
+    # 2. note-create accepts properly formatted $...$ LaTeX.
+    good_body = mini_repo / "good-math.md"
+    good_body.write_text("The bound is $P(X \\le x) = F(x)$.\n", encoding="utf-8")
+    created = approved_v2_cli(
+        mini_repo, "note-create",
+        "--note", json.dumps(record),
+        "--body-file", str(good_body),
+        "--body-file-sha256", file_sha256(good_body),
+        artifact_ids=["note-math-check"], idempotency_key="note-math-ok",
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+
+    # 3. note-revise refuses agent/operator body change with \( \).
+    note_file = mini_repo / path
+    current_text = note_file.read_text(encoding="utf-8")
+    bad_rev = mini_repo / "bad-rev.md"
+    bad_rev.write_text(current_text.replace("$P(X \\le x) = F(x)$", r"\(P(X \le x)\)"), encoding="utf-8")
+    rev_refused = approved_v2_cli(
+        mini_repo, "note-revise", "note-math-check",
+        "--file", str(bad_rev),
+        "--file-sha256", file_sha256(bad_rev),
+        "--approve",
+        artifact_ids=["note-math-check"], idempotency_key="note-math-rev-bad",
+    )
+    assert rev_refused.returncode != 0
+    assert "$P(X \\le x)$" in json.loads(rev_refused.stdout)["error"]["message"]
+
+    # 4. note-revise preserves user-authored notes untouched.
+    user_rev = mini_repo / "user-rev.md"
+    user_rev.write_text(
+        current_text.replace("authorship: operator-drafted", "authorship: user").replace(
+            "$P(X \\le x) = F(x)$", "P(X ≤ x) = F(x)"
+        ),
+        encoding="utf-8",
+    )
+    rev_user = approved_v2_cli(
+        mini_repo, "note-revise", "note-math-check",
+        "--file", str(user_rev),
+        "--file-sha256", file_sha256(user_rev),
+        "--approve",
+        artifact_ids=["note-math-check"], idempotency_key="note-math-rev-user",
+    )
+    assert rev_user.returncode == 0, rev_user.stdout + rev_user.stderr
+
+
+def test_record_sections_skips_table_of_contents_heading():
+    body = (
+        "## Table of Contents\n"
+        "- Section one\n\n"
+        "## Real Section\n"
+        "Meaningful content about variance.\n"
+    )
+    pieces = extract_note_pieces(body)
+    assert [heading for heading, _text in pieces] == ["Real Section"]

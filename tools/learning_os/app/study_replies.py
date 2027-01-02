@@ -489,7 +489,7 @@ def render_practice_private(item: Mapping[str, object], context_view: Mapping[st
         lines.append(f"Place: {where}")
     lines.append("Solution unchecked: nobody checked it.")
     next_read = format_command(
-        f"practice-context {item.get('id')} --text", ctx,
+        f"practice-context {item.get('id')}", ctx,
     )
     lines.append(f"Next: `{next_read}`; read the private record only when he asks for the solution")
     return "\n".join(lines)
@@ -1083,11 +1083,19 @@ def record_search_text(view: dict[str, object]) -> str:
             lines.append(f"{row.get('title')} · {row['id']} · {_heading(row.get('section'))}")
             lines.append("  " + cut(re.sub(r"\s+", " ", str(row.get("text") or "")), 300))
     shown = len(_mapping_list(view.get("items")))
+    offset = max(0, _as_int(view.get("offset")))
+    remaining = max(0, total - offset - shown)
     kinds = view.get("kinds")
-    if total > shown and isinstance(kinds, Mapping) and len(kinds) > 1:
+    if remaining and isinstance(kinds, Mapping) and len(kinds) > 1:
         lines.append("One kind only, with `--type`: " + ", ".join(f"{kind} {count}" for kind, count in kinds.items()))
-    if total > shown:
-        lines.append(f"{total - shown} more: `--limit {min(100, shown * 3)}`")
+    if remaining:
+        snap = str(view.get("snapshot_id") or "")
+        if offset and snap:
+            lines.append(f"{remaining} more: `--offset {offset + shown} --expected-snapshot {snap}`")
+        elif offset:
+            lines.append(f"{remaining} more: `--offset {offset + shown}`")
+        else:
+            lines.append(f"{remaining} more: `--limit {min(100, shown * 3)}`")
     if notes_only and (shown or closest):
         lines.append("Read the fitting parts: `note-read NOTE-ID --query \"…\"`, or its headings: `--toc`")
     return "\n".join(lines)

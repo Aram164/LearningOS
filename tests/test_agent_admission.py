@@ -308,14 +308,15 @@ def test_each_provider_fence_cannot_write_the_admission_cache(tmp_path: Path) ->
     assert ".config/learningos" not in filesystem
     assert '"read"' in filesystem and filesystem.count('"write"') == 1  # generated/
 
-    # Claude: only generated/ and the per-turn scratch are writable; the cache lies outside every allowRead.
+    # Claude: only generated/, private page cards and the per-turn scratch are writable; the cache lies outside every allowRead.
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     (tmp_path / "vault").mkdir(exist_ok=True)
     settings = claude.claude_settings(tmp_path / "vault", (), scratch)
     sandbox = settings["sandbox"]  # type: ignore[index]
     generated = str((tmp_path / "vault" / "generated").resolve())
-    assert sandbox["filesystem"]["allowWrite"] == [generated, str(scratch.resolve())]
+    page_cards = str((tmp_path / "reading-memory" / "pages").resolve())
+    assert sandbox["filesystem"]["allowWrite"] == [generated, page_cards, str(scratch.resolve())]
     assert all(not cache_text.startswith(str(Path(path).resolve())) for path in sandbox["filesystem"]["allowRead"])
 
     # Gemini: the typed read worker profile allows file writes only there too.

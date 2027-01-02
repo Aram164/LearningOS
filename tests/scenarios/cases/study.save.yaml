@@ -24,6 +24,27 @@ cases:
           also_used: []
     artifact_ids: [study-request:scenario-study.save-keep-explanation-s0, note-expected-value-why-expectation-sums]
     expect: {site: null}
+  - id: plain-math
+    kind: refusal
+    transport: gateway
+    channel: codex
+    request:
+      run: run-20261001-1a2b3c4d
+      items:
+        - type: explanation
+          about: Expected value
+          kind: intuition
+          title: Plain math formula
+          shows: why expectation weights outcomes by probability.
+          needs: the definition of expectation.
+          leaves_out: infinite support.
+          text: The cumulative distribution satisfies P(X ≤ x) = F(x).
+          other_language: Warum der Erwartungswert Ausgänge gewichtet.
+          compared: [{with: note-demo-analysis, says: adds, why: adds a short summary.}]
+          pages: ["61b4d4e33f92:1"]
+          also_used: []
+    artifact_ids: []
+    expect: {site: study.save.plain-math}
   - id: direct-cli-refused
     kind: refusal
     transport: cli

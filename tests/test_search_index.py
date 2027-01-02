@@ -702,12 +702,17 @@ def test_cli_matches_exhaustive_oracle(tmp_path: Path):
 
     _write_corpus(tmp_path)
     _stage_producers(tmp_path)
+    repo = notes_module._note_collection(tmp_path)
     for query in QUERIES:
         code, out, err = _run_search(tmp_path, query)
         assert code == 0, err
         payload = json.loads(out)
         ordered = _ordered_notes(tmp_path)
-        expected = _exhaustive_content_search(tmp_path, ordered, _compiled(query))
+        raw = _exhaustive_content_search(tmp_path, ordered, _compiled(query))
+        expected = [
+            {k: v for k, v in row.items() if k != "passage"}
+            for row in notes_module._by_fit(repo, raw, query)
+        ]
         assert payload["contract"] == "note-content-search"
         assert payload["items"] == expected[:100]
         assert payload["total"] == len(expected)

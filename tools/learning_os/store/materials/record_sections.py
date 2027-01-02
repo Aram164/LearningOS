@@ -83,7 +83,7 @@ _SHORT_PIECE = 200
 _PIECE_HEADING_RE = re.compile(r"^(#{1,4})[ \t]+(.*)$", re.M)
 _FENCE_RE = re.compile(r"```.*?```", re.S)
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
-_LIST_HEADINGS = ("contents", "inhalt", "sources", "quellen")
+_LIST_HEADINGS = ("contents", "table of contents", "inhalt", "sources", "quellen")
 
 
 def extract_note_beliefs(body: str) -> tuple[str, str, str]:

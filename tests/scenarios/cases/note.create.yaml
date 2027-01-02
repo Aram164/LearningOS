@@ -123,6 +123,12 @@ cases:
     request: {note: {id: note-scenario-create-25, title: "Body with its own frontmatter", path: "knowledge/notes/mathematics/note-scenario-create-25.md"}, body_file: "<CASEDATA>/body.bin", body_file_sha256: "sha256:e0ebed8143d8c3c8df5910e59018a4aa5f62365a17e92cadd2535e7ce78f3d65"}
     artifact_ids: []
     expect: {site: note.create.body-has-frontmatter}
+  - id: plain-math
+    kind: refusal
+    transport: gateway
+    request: {note: {id: note-scenario-create-26, title: "Plain Unicode math", path: "knowledge/notes/mathematics/note-scenario-create-26.md"}, body_file: "<CASEDATA>/body.bin", body_file_sha256: "sha256:17c816046b325da924f3817afef29ac3f3552ef1491a8e1ebeff1e71b9c606ce"}
+    artifact_ids: []
+    expect: {site: note.create.plain-math}
   - id: bad-body-file
     kind: refusal
     transport: gateway

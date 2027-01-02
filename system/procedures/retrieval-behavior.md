@@ -236,7 +236,7 @@ No card covers page 19 yet (`cards: []`). Read the narrow `span_reference` range
 $ los material-study-span unit-demo-l01 "$R" --extract --pages "pdf p. 19" --session "$S" | $PY -c 'import json,sys; d = json.load(sys.stdin); r = d["study"]["reads"][0]; print(d["contract"], r["state"], r["entry"], r["pages"]); print(d["span"]["spans"][0]["excerpt"].strip()); print([e["entry"] for e in d["study"]["open_entries"]])'
 material-study-span-v1 opened rd-b791b4e8f829196f pdf p. 19
 --- PDF p.19 ---
-Expected value, page 19 of 24: Chebyshev squares the deviation bound
+Expected value, page 19 of 24: Chebyshev square
 ['rd-b791b4e8f829196f']
 ```
 
@@ -251,7 +251,7 @@ Read `pdf p. 20` (a transition line before the worked example, opening `rd-c255e
 
 ```scrut
 $ los material-study-span unit-demo-l01 "$R" --extract --pages "pdf p. 20" --session "$S" | $PY -c 'import json,sys; d = json.load(sys.stdin); r = d["study"]["reads"][0]; print(r["state"], r["entry"], d["span"]["spans"][0]["excerpt"].splitlines()[-1])'
-opened rd-c255e393ce320d62 Expected value, page 20 of 24: the first pass ends here, example unread
+opened rd-c255e393ce320d62 Expected value, page 20 of 24: the first pass ends
 ```
 
 ```scrut
@@ -276,8 +276,8 @@ The learner's own notes are searched separately, over their full bodies:
 ```scrut
 $ los search --type note --content "expected value" --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["contract"], d["total"]); [print(i["id"], i["path"]) for i in d["items"]]'
 note-content-search 2
-note-demo knowledge/notes/mathematics/note-demo.md
 note-demo-analysis knowledge/notes/mathematics/note-demo-analysis.md
+note-demo knowledge/notes/mathematics/note-demo.md
 ```
 
 ## Open the explaining note body
