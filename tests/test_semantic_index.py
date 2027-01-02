@@ -2143,3 +2143,61 @@ def test_sqlite_fallback_matrix_cache_bounds_bytes_evicts_loaded_and_preserves_p
     idx2.dense_pages(tail_scope, set(), q, k=5)
     assert put_calls == 0
     semantic.clear_semantic_index_caches()
+
+
+@pytest.mark.parametrize("order", [(1, 2), (2, 1)])
+def test_bilingual_rejection_excludes_the_document_in_both_phrasings(indexed_world, monkeypatch, order):
+    sha = hashlib.sha256((indexed_world.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    text = "expected value weights outcomes by the known relative frequency"
+    _cache_page(indexed_world, sha, text, text)
+    embedder = HashEmbedder()
+    builder.build_index(indexed_world, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    # Force a different winning page per phrasing, but run the real cache checks and fusion.
+    pages = iter(order)
+    monkeypatch.setattr(semantic.SemanticIndex, "dense_pages",
+                        lambda *args, **kwargs: [DensePage(sha, next(pages), 0, len(text), 1.0)])
+    (semantic.text_cache_dir(indexed_world) / sha / "pp-0002.txt").write_text("stale")
+    result = search.execute_search(indexed_world, "expected value", also="Erwartungswert",
+                                   mode="hybrid", material=BOOK)
+    assert result.retrieval_mode == "hybrid"
+    assert result.hits and all(hit["channels"] == ["lexical"] for hit in result.hits)
+    assert result.semantic["integrity"] == {
+        "candidates_checked": 2, "candidates_rejected": 2, "documents_rejected": 1, "offline": "verified",
+    }
+    _validate_response(result.to_dict())
+
+
+def test_ocr_removal_with_equal_offsets_reuses_only_identical_passages(cache):
+    # Simulate a tokenizer which ignores trailing punctuation. The page changes,
+    # but an unchanged native chunk ends before the ignored suffix in both cases.
+    class IgnoreSuffix(_CountingEmbedder):
+        def encode(self, text):
+            return super().encode(text.rstrip(" !"))
+
+    native = "probability weights outcomes by the known relative frequency"
+    _cache_page(cache, SHA_A, native)
+    _read_by_machine(cache, SHA_A, {1: "! " * 12})
+
+    def build():
+        encoder = IgnoreSuffix()
+        db, metrics = builder.build_index(cache, encoder)
+        assert semantic.offline_verification(db, metrics["identity"]) == "verified"
+        with semantic.read_generation(db) as con:
+            row = con.execute("SELECT char_start, char_end, vec FROM chunks WHERE sha256=?", (SHA_A,)).fetchone()
+        return row, encoder.encoded
+
+    before, _ = build()
+    (semantic.text_cache_dir(cache) / SHA_A / machine_read.FILE_NAME).unlink()
+    after, encoded_count = build()
+    assert encoded_count == 0
+    assert before[:2] == after[:2] == (0, len(native))
+    expected = HashEmbedder().embed([model.PASSAGE_PREFIX + native])[0].tobytes()
+    assert before[2] == after[2] == expected
+    # When the suffix did contribute to the passage, removal must discard the embedding.
+    _read_by_machine(cache, SHA_A, {1: "separate " * 12})
+    changed, _ = build()
+    assert changed[2] != expected
+    (semantic.text_cache_dir(cache) / SHA_A / machine_read.FILE_NAME).unlink()
+    restored, count = build()
+    assert restored == after and count == 1

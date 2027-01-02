@@ -3348,6 +3348,13 @@ def execute_search(
                     retrieval_mode = "lexical-fallback"
                     dense = [[] for _ in questions]
                     break
+            # A failed page invalidates the document for the whole answer,
+            # including matches already verified under a different phrasing.
+            integrity = semantic.get("integrity")
+            if rejected and len(questions) > 1 and isinstance(integrity, dict):
+                for number, matches in enumerate(dense):
+                    dense[number] = [page for page in matches if page.sha256 not in rejected]
+                    integrity["candidates_rejected"] += len(matches) - len(dense[number])
 
         scope_preferences = scope.preferred_paths() if scope is not None else {}
         observations: dict[str, object] = {

@@ -88,7 +88,11 @@ def reusable_rows(
 ) -> list[tuple[str, int, int, int, bytes]] | None:
     """The rows of an earlier generation whose texts are unchanged, or None.
 
-    Were scanned pages read since, or read anew, only those pages are left out.
+    The caller requires identical native page hashes. Current OCR pages are
+    re-embedded on a reading change. On removal, searchable() loses only
+    a suffix after whitespace collapse. Equal offsets therefore select the
+    very same passage bytes. If OCR ever replaces or interleaves native text,
+    this reuse rule must change with it.
     """
     read_anew: set[int] = set()
     if recorded != doc.pages_sha256_digest:
