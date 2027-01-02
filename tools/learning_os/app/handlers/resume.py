@@ -896,6 +896,8 @@ def _resume_text_view(
     reply: object,
     snapshot_id: object,
     questions: tuple[str, ...] = (),
+    stage_progress: dict | None = None,
+    stage_results: dict | None = None,
 ) -> dict[str, object]:
     unit_title: str | None = None
     step_num: int | None = None
@@ -924,7 +926,33 @@ def _resume_text_view(
             if stage.get("id") == stage_id:
                 step_num = idx
                 step_title = str(stage.get("title") or "")
+                if stage_progress is None and isinstance(stage.get("progress"), dict):
+                    stage_progress = stage["progress"]
                 break
+        if stage_results is None and stage_id is not None:
+            try:
+                untargeted = stage_results_for(
+                    read_stage_results(repo), unit_id, stage_id,
+                )
+            except RuntimeInputError:
+                untargeted = []
+            if untargeted:
+                stage_results = {
+                    "results": [
+                        {
+                            "id": row.get("id"),
+                            "activity": row.get("activity"),
+                            "result": row.get("result"),
+                            "timestamp": row.get("timestamp"),
+                            "conditions": row.get("conditions", []),
+                            "assistance": row.get("assistance", ""),
+                            "note": row.get("note", ""),
+                        }
+                        for row in untargeted[:MAX_STAGE_RESULTS]
+                    ],
+                    "total": len(untargeted),
+                    "credit": "none",
+                }
     exams = [
         {
             "date": date_str,
@@ -943,6 +971,8 @@ def _resume_text_view(
         "step_num": step_num,
         "step_total": step_total,
         "step_title": step_title,
+        "stage_progress": stage_progress,
+        "stage_results": stage_results,
         "questions": list(questions),
         "exams": exams,
     }
@@ -1149,5 +1179,7 @@ def resume(ctx: OpContext, req: dict) -> Result:
             reply=req.get("reply"),
             snapshot_id=_snapshot(root),
             questions=questions,
+            stage_progress=stage_progress,
+            stage_results=untargeted_section,
         )
     return Result(output,  human_view=view, text_view=text_view)

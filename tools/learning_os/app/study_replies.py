@@ -1123,6 +1123,52 @@ def resume_text(view: dict[str, object]) -> str:
                 else " It says which record changed last, not what he studied."
             )
             lines.append(f"Step {how}: {step_title} (step {step_num} of {step_total}).{note}")
+        progress = view.get("stage_progress")
+        if isinstance(progress, Mapping):
+            summary = " ".join(str(progress.get("summary") or "").split())
+            next_step = " ".join(str(progress.get("next") or "").split())
+            updated = str(progress.get("updated") or "").strip()
+            when = (
+                f" ({_format_day(updated[:10])})"
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", updated)
+                else ""
+            )
+            if summary:
+                lines.append(f"Progress{when}: {cut(summary, 280)}")
+            if next_step:
+                lines.append(f"Planned next: {cut(next_step, 240)}")
+        stage_results = view.get("stage_results")
+        if isinstance(stage_results, Mapping) and _as_int(stage_results.get("total")) > 0:
+            total = _as_int(stage_results.get("total"))
+            rows = _mapping_list(stage_results.get("results"))
+            shown = rows[:3]
+            noun = "result" if total == 1 else "results"
+            bound = f"showing {len(shown)}, no credit" if total > len(shown) else "no credit"
+            lines.append(f"Stage results: {total} {noun} ({bound}):")
+            for row in shown:
+                ts = str(row.get("timestamp") or "").strip()
+                day = (
+                    _format_day(ts[:10])
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", ts)
+                    else ""
+                )
+                res_label = str(row.get("result") or "?")
+                details: list[str] = []
+                assistance = " ".join(str(row.get("assistance") or "").split())
+                if assistance:
+                    details.append(f"help: {cut(assistance, 40)}")
+                conds = [c for c in _str_list(row.get("conditions")) if c.strip()]
+                if conds:
+                    details.append(", ".join(conds[:3]))
+                head = f"{res_label}" + (f" ({day})" if day else "")
+                if details:
+                    head += f" [{'; '.join(details)}]"
+                activity = cut(" ".join(str(row.get("activity") or "").split()), 120)
+                note_txt = cut(" ".join(str(row.get("note") or "").split()), 160)
+                body = f" — {activity}" if activity else ""
+                if note_txt:
+                    body += f": {note_txt}"
+                lines.append(f"  {head}{body}")
     else:
         lines = ["Where you were: nothing recorded."]
 

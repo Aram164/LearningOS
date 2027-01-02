@@ -443,3 +443,82 @@ def test_resume_text_matches_prototype_on_real_repo(tmp_path: Path):
     )
     assert "Next: `inspect " in explicit_proc.stdout
     assert " --text`" in explicit_proc.stdout
+
+
+def test_resume_default_readable_preserves_progress_and_stage_results(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """Default readable `los resume` preserves progress.summary, progress.next, and bounded stage results."""
+    obs = tmp_path / "obs.json"
+    obs.write_text('{"now": "2026-10-01T14:30:00+02:00"}\n', encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs))
+    monkeypatch.delenv("LOS_REPLY", raising=False)
+
+    # Upgrade the demo study map to plan_template_version 1 so progress fields are admitted.
+    map_path = repo / UNIT_DIR / "study-map.yaml"
+    map_data = yaml.safe_load(map_path.read_text(encoding="utf-8"))
+    map_data["plan_template_version"] = 1
+    for number, stage in enumerate(map_data["stages"], 1):
+        stage["number"] = number
+        stage.setdefault("exam_critical", False)
+        stage.setdefault("concepts", ["concept-expected-value"])
+    write_yaml(map_path, map_data)
+
+    # Without progress or stage results, readable resume stays minimal (no extra lines).
+    bare = run_los(repo, "resume")
+    assert bare.returncode == 0, bare.stderr
+    assert "Progress" not in bare.stdout
+    assert "Planned next:" not in bare.stdout
+    assert "Stage results:" not in bare.stdout
+
+    # Record progress summary + next via governed stage.progress.update.
+    prog = approved_v2_cli(
+        repo,
+        "stage-progress", "unit-demo-l01", "stage-demo", "active",
+        "--progress-summary", "Derived discrete expectation; still unsure on continuous integral limits.",
+        "--progress-next", "Work Exercise 2.4 without hints.",
+        artifact_ids=["unit-demo-l01", "study-map-demo-l01"],
+        idempotency_key="resume-readable-progress",
+    )
+    assert prog.returncode == 0, prog.stdout + prog.stderr
+
+    # Record 4 untargeted stage results so we also verify bounding (shows newest 3 of 4).
+    attempts = [
+        ("Ex 2.0 warmup", "correct", "independent", "clean first pass"),
+        ("Ex 2.1 discrete sum", "correct", "independent", "checked edge case"),
+        ("Ex 2.2 indicator trick", "partial", "hint", "needed linearity reminder"),
+        ("Ex 2.3 continuous bounds", "incorrect", "worked-example", "swapped integration limits"),
+    ]
+    for idx, (activity, outcome, assistance, note) in enumerate(attempts):
+        obs.write_text(f'{{"now": "2026-10-01T14:3{idx + 1}:00+02:00"}}\n', encoding="utf-8")
+        res = approved_v2_cli(
+            repo,
+            "stage-result",
+            "--workspace", "workspace-demo",
+            "--unit", "unit-demo-l01",
+            "--stage", "stage-demo",
+            "--activity", activity,
+            "--result", outcome,
+            "--assistance", assistance,
+            "--condition", "closed-book",
+            "--note", note,
+            artifact_ids=["workspace-demo"],
+            idempotency_key=f"resume-readable-result-{idx}",
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+
+    readable = run_los(repo, "resume")
+    assert readable.returncode == 0, readable.stderr
+    out = readable.stdout
+    assert "Progress (1 Oct 2026): Derived discrete expectation; still unsure on continuous integral limits." in out
+    assert "Planned next: Work Exercise 2.4 without hints." in out
+    assert "Stage results: 4 results (showing 3, no credit):" in out
+    assert "incorrect (1 Oct 2026) [help: worked-example; closed-book] — Ex 2.3 continuous bounds: swapped integration limits" in out
+    assert "partial (1 Oct 2026) [help: hint; closed-book] — Ex 2.2 indicator trick: needed linearity reminder" in out
+    assert "correct (1 Oct 2026) [help: independent; closed-book] — Ex 2.1 discrete sum: checked edge case" in out
+    assert "Ex 2.0 warmup" not in out
+    # Keep the readable reply compact compared to the full JSON dossier.
+    machine = run_los(repo, "resume", "--json")
+    assert machine.returncode == 0, machine.stderr
+    assert len(out.encode("utf-8")) < len(machine.stdout.encode("utf-8"))
+    assert len(out.encode("utf-8")) < 1200
