@@ -107,8 +107,12 @@ def staged_from_outputs(repo, outputs: dict, *, inputs_before: dict | None = Non
 
 
 def prepare_repo(repo, *, inputs_before: dict | None = None,
-                 canonical_before: str | None = None) -> StagedPublication:
+                 canonical_before: str | None = None,
+                 outputs: dict[str, str] | None = None) -> StagedPublication:
     """Build every output from *repo* without exposing any of it.
+
+    ``outputs`` are the ones a second process already built from this same
+    loaded *repo*. They pass every check below like freshly built ones.
 
     The identity sidecar is the build's own stability proof: ``generate_all``
     omits it when a pinned input moved mid-build, so its absence refuses
@@ -118,7 +122,8 @@ def prepare_repo(repo, *, inputs_before: dict | None = None,
     stamp was hashed after the move from the stale loaded state.
     """
     root = repo.root
-    outputs = generate_all(repo, inputs_before=inputs_before)
+    if outputs is None:
+        outputs = generate_all(repo, inputs_before=inputs_before)
     staged = staged_from_outputs(
         repo, outputs, inputs_before=inputs_before,
         canonical_before=canonical_before)

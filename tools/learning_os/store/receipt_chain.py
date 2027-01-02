@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -163,6 +164,12 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+@lru_cache(maxsize=8192)
+def _parsed_receipt(text: str) -> object:
+    """What one receipt says. A chat save asks four times, and no reader changes the answer."""
+    return yaml.load(text, Loader=UniqueKeySafeLoader)
+
+
 def load_receipts(
     root: Path, *, parsed: Mapping[str, Mapping[str, object]] | None = None,
 ) -> tuple[list[dict[str, object]], list[str]]:
@@ -180,8 +187,8 @@ def load_receipts(
             malformed.append(path.name)
             continue
         try:
-            raw: object = (parsed or {}).get(f"{RECEIPT_DIR}/{path.name}") or yaml.load(
-                read_text_inside(root, path), Loader=UniqueKeySafeLoader)
+            raw: object = (parsed or {}).get(f"{RECEIPT_DIR}/{path.name}") or _parsed_receipt(
+                read_text_inside(root, path))
         except (OSError, PathBoundaryError, yaml.YAMLError, UnicodeDecodeError):
             malformed.append(path.name)
             continue

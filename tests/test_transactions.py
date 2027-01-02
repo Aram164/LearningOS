@@ -400,9 +400,8 @@ def test_projection_publication_refuses_a_changed_canonical_snapshot(
     external = mini_repo / "knowledge/notes/mathematics/external-race.md"
     original_prepare = ops_commit.prepare_repo
 
-    def prepare_then_mutate(repo, *, inputs_before, canonical_before):
-        staged = original_prepare(
-            repo, inputs_before=inputs_before, canonical_before=canonical_before)
+    def prepare_then_mutate(repo, **given):
+        staged = original_prepare(repo, **given)
         external.write_text("changed outside the transaction\n", encoding="utf-8")
         return staged
 

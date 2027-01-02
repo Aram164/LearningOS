@@ -16,25 +16,30 @@ from learning_os.domain.validation import (
 )
 
 
-def _generated_candidates(gen: Path, suffix: str) -> list[Path]:
-    """Enumerate matching files, symlinks, and dir-shaped paths without following dir links."""
-    found: list[Path] = []
+def _generated_candidates(gen: Path, *suffixes: str) -> list[Path]:
+    """Matching files, symlinks and dir-shaped paths, suffix by suffix, from one walk.
+
+    Links to directories are not followed.
+    """
+    found: dict[str, list[Path]] = {suffix: [] for suffix in suffixes}
     if not gen.is_dir() or gen.is_symlink():
-        return found
+        return []
     for dirpath, dirnames, filenames in os.walk(gen, followlinks=False):
         current = Path(dirpath)
         next_dirs: list[str] = []
-        for name in sorted(dirnames):
+        for name in dirnames:
             candidate = current / name
-            if name.endswith(suffix):
-                found.append(candidate)
+            for suffix in suffixes:
+                if name.endswith(suffix):
+                    found[suffix].append(candidate)
             if not candidate.is_symlink():
                 next_dirs.append(name)
         dirnames[:] = next_dirs
-        for name in sorted(filenames):
-            if name.endswith(suffix):
-                found.append(current / name)
-    return sorted(found)
+        for name in filenames:
+            for suffix in suffixes:
+                if name.endswith(suffix):
+                    found[suffix].append(current / name)
+    return [path for suffix in suffixes for path in sorted(found[suffix])]
 
 
 def _collect_http_urls(value, urls: set[str] | None = None) -> set[str]:
@@ -153,10 +158,7 @@ class ChecksGenerated:
         # Per-file findings come from the one shared read in
         # `generated_reads`, so the validator and the validation-cache
         # pin cannot drift apart.
-        for f in _generated_candidates(gen, ".md"):
-            for code, message in generated_reads.generated_file_findings(f):
-                self.err(code, message, self._rel(f))
-        for f in _generated_candidates(gen, ".json"):
+        for f in _generated_candidates(gen, ".md", ".json"):
             for code, message in generated_reads.generated_file_findings(f):
                 self.err(code, message, self._rel(f))
         # Archived workspaces excluded from generated indexes

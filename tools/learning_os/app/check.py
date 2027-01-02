@@ -58,6 +58,11 @@ def _try_clone(source: Path, target: Path) -> bool:
     return clone is not None and clone(os.fsencode(source), os.fsencode(target), 1) == 0
 
 
+#: The handler proves their form, pages, near notes and guards. Nobody reads the staged
+#: library, and the commit that follows validates all of it (ADR-037).
+_VALIDATED_AT_COMMIT = frozenset({"study.save", "study.take-back"})
+
+
 @contextlib.contextmanager
 def staged_shadow(root: Path, writes: Mapping[Path, str | bytes],
                    deletes: Iterable[Path] = ()) -> Iterator[Path]:
@@ -218,39 +223,11 @@ def real_tree_errors(root: Path) -> list[str]:
     return [str(finding) for finding in _tree_findings(root)]
 
 
-def check_proposal(
-    ctx: OpContext,
-    proposal: TransactionProposal,
-    *,
-    include_impact: bool = False,
-) -> dict:
-    """Stage the proposal on a shadow copy, validate once, return the record.
-
-    The record carries the capability, the ok flag, the refusal list, the
-    staged run's warning regressions against the real tree's baseline, the
-    live snapshot, the current revisions for the proposal's artifacts, and
-    the sorted relative write/delete lists. When ``include_impact=True``,
-    also attaches the learner-facing ``impact`` report computed against the
-    same staged snapshot. Exactly one ``validate`` call; the shadow is
-    removed before returning.
-    """
+def _staged_findings(
+    ctx: OpContext, proposal: TransactionProposal, *, include_impact: bool,
+) -> tuple[list[str], list[str], dict[str, object] | None]:
+    """Refusals, new warning signatures and the impact report of the staged content."""
     root = ctx.root
-    write_rels: list[str] = []
-    for path in proposal.writes:
-        try:
-            rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
-        except ValueError:
-            raise ValueError(
-                f"planned write escapes repository: {path}") from None
-        write_rels.append(rel)
-    delete_rels: list[str] = []
-    for path in (proposal.deletes or ()):
-        try:
-            rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
-        except ValueError:
-            raise ValueError(
-                f"planned delete escapes repository: {path}") from None
-        delete_rels.append(rel)
     impact_dict: dict[str, object] | None = None
     with staged_shadow(root, proposal.writes, proposal.deletes or ()) as shadow:
         staged_repo = load_repo(shadow)
@@ -282,6 +259,49 @@ def check_proposal(
                 practice_lecture_renderer=render_practice_lecture,
             )
             impact_dict = impact_report.to_dict()
+    return payload_errors, regressions, impact_dict
+
+
+def check_proposal(
+    ctx: OpContext,
+    proposal: TransactionProposal,
+    *,
+    include_impact: bool = False,
+) -> dict:
+    """Stage the proposal on a shadow copy, validate once, return the record.
+
+    The record carries the capability, the ok flag, the refusal list, the
+    staged run's warning regressions against the real tree's baseline, the
+    live snapshot, the current revisions for the proposal's artifacts, and
+    the sorted relative write/delete lists. When ``include_impact=True``,
+    also attaches the learner-facing ``impact`` report computed against the
+    same staged snapshot. Exactly one ``validate`` call, and none where the commit
+    alone validates: then ``validated`` is false. The shadow is removed before returning.
+    """
+    root = ctx.root
+    write_rels: list[str] = []
+    for path in proposal.writes:
+        try:
+            rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            raise ValueError(
+                f"planned write escapes repository: {path}") from None
+        write_rels.append(rel)
+    delete_rels: list[str] = []
+    for path in (proposal.deletes or ()):
+        try:
+            rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            raise ValueError(
+                f"planned delete escapes repository: {path}") from None
+        delete_rels.append(rel)
+    payload_errors: list[str] = []
+    regressions: list[str] = []
+    impact_dict: dict[str, object] | None = None
+    validated = proposal.capability not in _VALIDATED_AT_COMMIT
+    if validated:
+        payload_errors, regressions, impact_dict = _staged_findings(
+            ctx, proposal, include_impact=include_impact)
     # The two layers that describe the repository ON DISK cannot be answered
     # by the shadow; they are read from the real root, exactly as the live
     # transaction reads them. They stay in their own list so a refusal can say
@@ -322,6 +342,7 @@ def check_proposal(
         "environment_findings": [finding.as_dict()
                                  for finding in environment_findings],
         "failure_class": failure_class,
+        "validated": validated,
         "warnings_delta": regressions,
         "expected_snapshot": ctx.snapshot_id(),
         "expected_revisions": {

@@ -31,7 +31,6 @@ from learning_os.derive.retention import (
     note_beliefs,
 )
 from learning_os.derive.surroundings import nearest_topics
-from learning_os.derive.validation import validate
 from learning_os.domain import note_form, note_math
 from learning_os.domain.failures import TransactionIdempotencyConflict, WriteRefused
 from learning_os.domain.practice import (
@@ -83,6 +82,7 @@ from learning_os.domain.topic_names import (
     named_lecture,
     names,
 )
+from learning_os.domain.validation import Issue
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note
 from learning_os.store.contracts.gateway import (
@@ -731,6 +731,15 @@ def _rejected_explanation_records(
     return out
 
 
+def _older_error(issue: Issue) -> WriteRefused:
+    """The library was broken before this save, so changing the item would not help."""
+    return _refusal(
+        f"the check found an older error in {issue.path or 'the repository'}: "
+        f"{issue.message} Tell Aram; it cannot be repaired from here.",
+        "study.save.older-error",
+    )
+
+
 def _private_exercise_records(root: Path, site: str) -> list[dict[str, object]]:
     try:
         return StudyStore(root).exercises(include_inactive=True)
@@ -1318,18 +1327,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 repo, material, item, i, total, about=resolved["about_id"], indexes=indexes,
             )
 
-    # 8. whole validation: an older error anywhere stops the save before writing.
-    issues = validate(repo)
-    errors = [issue for issue in issues if issue.severity == "E"]
-    if errors:
-        first_issue = errors[0]
-        raise _refusal(
-            f"the check found an older error in {first_issue.path or 'the repository'}: "
-            f"{first_issue.message} Tell Aram; it cannot be repaired from here.",
-            "study.save.older-error",
-        )
-
-    # Build one transaction.
+    # Build one transaction. Its commit validates the whole library once, with the new items.
     today = observations.today().isoformat()
     writes: dict[Path, bytes | str] = {}
     created: list[str] = []
@@ -1723,6 +1721,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             proposal=TransactionProposal(
                 capability="study.save",
                 writes=writes,
+                older_error=_older_error,
                 artifact_ids=artifact_ids,
                 expected_revisions=expected_revisions,
                 metadata=metadata,

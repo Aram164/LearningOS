@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -121,7 +122,11 @@ class CorpusIssue:
 
 
 def load(root: Path) -> Corpus:
-    """Read and schema-validate the index. Raises rather than guessing."""
+    """Read and schema-validate the index. Raises rather than guessing.
+
+    Four checks of one validation ask for it, so equal text is parsed once.
+    Callers read the result and never change it.
+    """
     corpus_path = root / CORPUS_RELATIVE
     if not corpus_path.is_file():
         raise NormativeCorpusError(
@@ -129,13 +134,27 @@ def load(root: Path) -> Corpus:
             "system/ bind and which are retired"
         )
     try:
-        raw = safe_load(corpus_path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        text = corpus_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise NormativeCorpusError(f"cannot read {CORPUS_RELATIVE}: {exc}") from exc
+    schema_path = root / SCHEMA_RELATIVE
+    try:
+        schema = schema_path.read_text(encoding="utf-8") if schema_path.is_file() else None
+    except OSError as exc:
+        raise NormativeCorpusError(f"cannot read {SCHEMA_RELATIVE}: {exc}") from exc
+    return _parsed(text, schema)
+
+
+@lru_cache(maxsize=2)
+def _parsed(text: str, schema: str | None) -> Corpus:
+    try:
+        raw = safe_load(text)
+    except yaml.YAMLError as exc:
         raise NormativeCorpusError(f"cannot read {CORPUS_RELATIVE}: {exc}") from exc
     if not isinstance(raw, dict):
         raise NormativeCorpusError(f"{CORPUS_RELATIVE} is not a mapping")
 
-    _schema_check(root, raw)
+    _schema_check(schema, raw)
 
     documents = tuple(
         Document(
@@ -166,7 +185,7 @@ def load(root: Path) -> Corpus:
     return corpus
 
 
-def _schema_check(root: Path, raw: dict) -> None:
+def _schema_check(schema_text: str | None, raw: dict) -> None:
     """Validate against the sibling schema. A missing schema is a closed door.
 
     The schema lives beside the index under ``system/contracts/`` rather than
@@ -174,14 +193,13 @@ def _schema_check(root: Path, raw: dict) -> None:
     ``system/schema/*.schema.json`` and would read a prose-governing schema as
     a change to the stored record format.
     """
-    schema_path = root / SCHEMA_RELATIVE
-    if not schema_path.is_file():
+    if schema_text is None:
         raise NormativeCorpusError(
             f"missing {SCHEMA_RELATIVE} — the index has no declared shape"
         )
     try:
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        schema = json.loads(schema_text)
+    except json.JSONDecodeError as exc:
         raise NormativeCorpusError(f"cannot read {SCHEMA_RELATIVE}: {exc}") from exc
 
     errors = sorted(

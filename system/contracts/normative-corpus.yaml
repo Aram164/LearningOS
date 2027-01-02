@@ -1640,6 +1640,19 @@ documents:
       reader. Withdrawn items never return, and his orders win before any model runs.
     amends:
       - system/adr/ADR-021-private-reading-memory-2026-11-12.md
+  - path: system/adr/ADR-037-one-validation-per-save-2027-01-02.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      A save validates its complete staged content once, at the commit. The overview
+      is built meanwhile in a child that writes nothing.
+    amends:
+      - system/adr/ADR-018-operations-boundary-and-enforced-architecture-2026-10-03.md
+      - system/adr/ADR-031-study-agent-saving-and-taking-back-2026-12-24.md
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

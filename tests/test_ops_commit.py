@@ -605,7 +605,8 @@ def test_standard_hooks_wire_validation_publish_and_touched(mini_repo: Path, mon
     prepared = StagedPublication(snapshot=snapshot, expose=lambda: None)
     prepare_calls: list = []
 
-    def fake_prepare(repo, *, inputs_before, canonical_before):
+    def fake_prepare(repo, *, inputs_before, canonical_before, outputs):
+        assert outputs is None  # no child could build anything from this double
         prepare_calls.append((repo, inputs_before, canonical_before))
         return prepared
 

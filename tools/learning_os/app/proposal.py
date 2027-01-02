@@ -122,6 +122,9 @@ class TransactionProposal:
     translate: Callable[[BaseException], BaseException | None] | None = None
     # The call site's own except-chain around commit; the pipeline raises the
     # translation `from` the original, or re-raises the original when None.
+    older_error: Callable[[Issue], WriteRefused] | None = None
+    # When the staged content does not validate, the commit looks at the library
+    # without it. Was that broken already, this words the refusal for its first error.
 
     @property
     def family(self) -> CommitFamily:

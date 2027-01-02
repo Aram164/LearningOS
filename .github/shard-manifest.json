@@ -167,6 +167,7 @@
       "tests/test_operations_gate.py",
       "tests/test_operator_discovery.py",
       "tests/test_ops_commit.py",
+      "tests/test_build_ahead.py",
       "tests/test_ops_context.py",
       "tests/test_phaseB_prospective_lineage.py",
       "tests/test_plan_edit_brief.py",

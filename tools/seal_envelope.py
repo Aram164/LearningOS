@@ -111,7 +111,7 @@ from learning_os.adapters.study_policies import (  # noqa: E402
     requires_reviewed_seal,
 )
 from learning_os.app.admission import ingress_refusal  # noqa: E402
-from learning_os.app.handlers import load_all as _load_handlers  # noqa: E402
+from learning_os.app.handlers import ensure_registered  # noqa: E402
 from learning_os.app.registry import REGISTRY  # noqa: E402
 from learning_os.domain.failures import WriteRefused  # noqa: E402
 from learning_os.store.contracts.gateway import (  # noqa: E402
@@ -135,7 +135,6 @@ from learning_os.store.study_fence import (  # noqa: E402
     write_local_output_file,
 )
 
-_load_handlers()
 _audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
 
 # capability-envelope.schema.json bounds request_id at 128 characters.
@@ -372,7 +371,7 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
         if replacement is not None:
             raise ValueError(f"capability {capability} is closed; use {replacement} instead")
         raise ValueError(f"unknown capability: {capability}")
-    if capability not in REGISTRY:
+    if not ensure_registered(capability):
         raise ValueError(f"{capability} is not a registered operation")
 
     operation = REGISTRY[capability]
@@ -1014,7 +1013,7 @@ def main(argv: list[str] | None = None, *, ingress: str = INGRESS_CLI) -> int:
                 file=sys.stderr,
             )
             return 2
-        if args.capability not in REGISTRY:
+        if not ensure_registered(args.capability):
             message = ("--check-out requires a registered operation"
                        if args.check_out else
                        f"{args.capability} is not a registered operation")

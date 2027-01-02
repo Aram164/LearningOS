@@ -35,7 +35,7 @@ from learning_os.store.diary import (
 )
 from learning_os.store.fingerprint import canonical_fingerprint
 from learning_os.store.materials.reading_cards import ReadingStore
-from learning_os.store.private_journal import PrivateJournalError
+from learning_os.store.private_journal import PrivateJournalError, PrivateJournalStore
 from learning_os.store.study_store import (
     StudyConflictError,
     StudyStore,
@@ -420,9 +420,9 @@ def test_private_journal_enospc_no_phantom_resurrection_and_dir_sync_error(tmp_p
     assert "point:u1:p2" in st.marks()
 
 
-def test_backup_manifest_refuses_pending_study_journal_and_corrupt_diary(mini_repo: Path) -> None:
-    """R2 F4 / REQ-BKP-02: backup_manifest uniformly blocks pending StudyStore journals and corrupt diaries."""
-    ui = mini_repo.parent / "obsidian-ui"
+def test_backup_finishes_an_interrupted_save_and_refuses_damage(mini_repo: Path) -> None:
+    """R2 F4 / REQ-BKP-02: what a crash cut off is finished first. Damage means no backup."""
+    ui = mini_repo.with_name("obsidian-ui")
     (ui / "plugin").mkdir(parents=True, exist_ok=True)
     for name in ("main.js", "styles.css", "manifest.json", "build-info.json"):
         (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")
@@ -447,11 +447,21 @@ def test_backup_manifest_refuses_pending_study_journal_and_corrupt_diary(mini_re
     assert "diary/log.jsonl" in rm_paths
     assert "study/marks/understood.json" in rm_paths
 
-    # Pending StudyStore journal MUST refuse backup with BACKUP_PENDING_RECOVERY
+    # A save that died after its journal was written is completed, then backed up.
+    with patch.object(PrivateJournalStore, "apply_operations", side_effect=KeyboardInterrupt), \
+            pytest.raises(KeyboardInterrupt):
+        st.set_mark("point:m1:p2", "2027-01-02")
+    assert st.has_pending_journal()
+    build_backup_manifest(mini_repo, ui_root=ui)
+    assert not st.has_pending_journal()
+    assert "point:m1:p2" in st.marks()
+
+    # A journal nobody can read stays where it is, and there is no backup.
     pending = st.root / ".journal" / "pending-test.json"
-    pending.write_text(json.dumps({"operations": []}), encoding="utf-8")
+    pending.write_text("{", encoding="utf-8")
     with pytest.raises(BackupManifestError, match="BACKUP_PENDING_RECOVERY"):
         build_backup_manifest(mini_repo, ui_root=ui)
+    assert pending.is_file()
     pending.unlink()
 
     # Corrupt DiaryStore frame MUST refuse backup!
@@ -464,7 +474,7 @@ def test_backup_manifest_refuses_pending_study_journal_and_corrupt_diary(mini_re
 
 def test_backup_uniform_reading_page_pending_journals_and_undeclared_subtrees(mini_repo: Path) -> None:
     """REQ-BKP-01 & REQ-BKP-03: uniform pending journal checks + undeclared private subtree gate."""
-    ui = mini_repo.parent / "obsidian-ui"
+    ui = mini_repo.with_name("obsidian-ui")
     (ui / "plugin").mkdir(parents=True, exist_ok=True)
     for name in ("main.js", "styles.css", "manifest.json", "build-info.json"):
         (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")
@@ -481,20 +491,21 @@ def test_backup_uniform_reading_page_pending_journals_and_undeclared_subtrees(mi
         pass
     assert undeclared_private_subtrees(mini_repo) == []
 
-    # Pending ReadingStore root journal MUST block backup without mutating it
+    # A card journal nobody can read blocks the backup and stays where it is
     rs_pending = rs.root / ".journal" / "pending-rs.json"
-    rs_pending.write_text(json.dumps({"operations": []}), encoding="utf-8")
+    rs_pending.write_text("{", encoding="utf-8")
     with pytest.raises(BackupManifestError, match="BACKUP_PENDING_RECOVERY"):
         build_backup_manifest(mini_repo, ui_root=ui)
-    assert rs_pending.is_file(), "backup_manifest must never mutate or drop pending journals"
+    assert rs_pending.is_file(), "a backup never drops a journal it cannot replay"
     rs_pending.unlink()
 
-    # Pending page-store journal MUST block backup
+    # So does a page journal that is no page version
     with rs.page_lock(create=True) as pjournal:
         page_pending = pjournal.root / ".journal" / "pending-page.json"
         page_pending.write_text(json.dumps({"operations": []}), encoding="utf-8")
     with pytest.raises(BackupManifestError, match="BACKUP_PENDING_RECOVERY"):
         build_backup_manifest(mini_repo, ui_root=ui)
+    assert page_pending.is_file()
     page_pending.unlink()
 
     # Derived cache subtree is explicitly exempt; any other undeclared subtree fails the gate

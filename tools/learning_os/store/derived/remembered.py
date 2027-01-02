@@ -27,6 +27,7 @@ import math
 import os
 import stat
 from collections import OrderedDict
+from collections.abc import Mapping
 from pathlib import Path
 
 from learning_os.domain.failures import TransactionFailure
@@ -107,6 +108,16 @@ class Remembered:
             self._used.add(key)
             self._trim()
 
+    def used(self) -> dict[str, str]:
+        """Every answer this command asked for, as it is stored."""
+        return {key: self._answers[key] for key in self._used if key in self._answers}
+
+    def add(self, answers: Mapping[str, str]) -> None:
+        """Count ``answers``, from another process's :meth:`used`, as used here too."""
+        self._answers.update(answers)
+        self._used.update(answers)
+        self._trim()
+
     def read(self, root: Path) -> None:
         """Take in what an earlier command kept under ``root``, once."""
         if root in self._on_disk:
@@ -134,12 +145,12 @@ class Remembered:
 
     def keep(self, root: Path) -> None:
         """Write what this command used, when the file lacks some of it."""
-        used = {key for key in self._used if key in self._answers}
-        if used <= self._on_disk.get(root, set()):
+        used = self.used()
+        if used.keys() <= self._on_disk.get(root, set()):
             return
         # JSON spells a line break or a tab inside a string as an escape, so
         # one line is one answer and the first tab ends its key.
-        body = "\n".join(f"{key}\t{self._answers[key]}" for key in sorted(used))
+        body = "\n".join(f"{key}\t{answer}" for key, answer in sorted(used.items()))
         try:
             write_derived_file(root, _file(root, self._name).name,
                                f"{self._head(body, root)}\n{body}".encode())
@@ -213,6 +224,17 @@ def remembered(name: str, root: Path | None = None) -> Remembered:
     if root is not None:
         memory.read(root)
     return memory
+
+
+def used() -> dict[str, dict[str, str]]:
+    """What this command has asked for so far, by kind of question."""
+    return {name: memory.used() for name, memory in _OPEN.items()}
+
+
+def add(root: Path, answers: Mapping[str, Mapping[str, str]]) -> None:
+    """Take in what a child of this command used, or :func:`keep` would forget it."""
+    for name, found in answers.items():
+        remembered(name, root).add(found)
 
 
 def keep(root: Path) -> None:

@@ -2524,8 +2524,12 @@ def check_and_seal(
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
             *common, "--guards", "auto", "--check-out", str(check_path),
         ]
+        # A study save needs no review evidence, so one call checks it and seals it.
+        in_one_call = validated.capability in _STUDY_CAPABILITIES
+        if in_one_call:
+            check_args += ["--out", str(envelope_path)]
         if proposal.delegated:
-            checked = _run_study_tool(root, "seal", [*check_args, "--out", str(envelope_path)], timeout=120)
+            checked = _run_study_tool(root, "seal", check_args, timeout=120)
         else:
             checked = run_core(root, "seal_envelope.py", check_args, timeout=120)
         if not check_path.is_file():
@@ -2536,8 +2540,7 @@ def check_and_seal(
         preview = render_preview(root, proposal, validated, record, provider=provider)
         format_approval_message(proposal, preview, "AAAA")
         seal_args = ["--guards-from", str(check_path), *common, "--out", str(envelope_path)]
-        if proposal.delegated:
-            # The broker checked and sealed the same operation under one request.
+        if in_one_call:
             # Approval and the gateway's fresh guarded submit remain separate.
             sealed = checked
         else:

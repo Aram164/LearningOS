@@ -517,10 +517,11 @@ def test_study_save_older_error_stops_and_names_file(mini_repo: Path, tmp_path: 
     })
     rel_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     code, out, err = _seal_and_submit(root, {"items": [_explanation_item(prefix)]}, "older-error", tmp_path=tmp_path)
+    # The library is validated at the save, so the save says it, not the check before it.
     assert code != 0, out + err
-    assert "the check found an older error in " in err
-    assert "Tell Aram; it cannot be repaired from here." in err
-    assert "knowledge/concept-relations.yaml" in err
+    reason = json.loads(out)["error"]["message"]
+    assert "the check found an older error in knowledge/concept-relations.yaml" in reason
+    assert "Tell Aram; it cannot be repaired from here." in reason
 
 
 def test_study_save_wrong_entrance_refused(mini_repo: Path, tmp_path: Path) -> None:

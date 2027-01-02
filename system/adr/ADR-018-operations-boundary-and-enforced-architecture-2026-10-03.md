@@ -74,3 +74,4 @@ the frozen snapshot refuses any unapproved addition, removal, or change.
 
 Accepted (Aram, 2026-10-03): Aram accepted PLAN revision 4 on 2026-10-03.
 Amended 2026-10-04: PLAN revision 5 adds A17–A19.
+Amended by [ADR-037](ADR-037-one-validation-per-save-2027-01-02.md): a commit may build the overview in a child process while it validates.

@@ -13,6 +13,7 @@ Admit, lock, dispatch and settle one operation through the shared application bo
 - `tools/learning_os/app/claim_admission.py`
 - `tools/learning_os/app/note_claim_admission.py`
 - `tools/learning_os/app/commit.py`
+- `tools/learning_os/app/build_ahead.py`
 - `tools/learning_os/app/context.py`
 - `tools/learning_os/app/lock.py`
 - `tools/learning_os/app/outcomes.py`
@@ -52,6 +53,7 @@ Used by: `ai-delivery`, `cli-adapter`, `operation-handlers`, `plan-gate`.
 
 ## Invariants
 
+- A commit validates its staged content once. A child may build the overview meanwhile and writes nothing. Pinning: `tests/test_build_ahead.py`.
 - Never dispatch an unadmitted write or bypass snapshot/replay checks. Pinning: `tests/test_ops_pipeline.py`.
 - Declare `OperationEffects` per operation independently of invocation kind. Pinning: `tests/test_agent_run.py`.
   Only `READ` permits the runner to schedule a read. `DERIVED_WRITE` includes
@@ -64,9 +66,8 @@ Used by: `ai-delivery`, `cli-adapter`, `operation-handlers`, `plan-gate`.
   mutation leaks to every later read in the same epoch because the session reuses the object, not a
   copy.
 
-Admission lives in `system/contracts/capabilities.yaml`; `app/admission.py` constants
-`GESTURE_ALLOWLIST` and `UI_REVIEWED_ALLOWLIST` enforce it. The UI mirrors
-its permitted gesture set and checks parity in its own contract check.
+Admission lives in `system/contracts/capabilities.yaml`; `app/admission.py` enforces it with
+`GESTURE_ALLOWLIST` and `UI_REVIEWED_ALLOWLIST`. The UI mirrors the gesture set and checks parity itself.
 
 ## Pinning tests
 
@@ -76,3 +77,4 @@ its permitted gesture set and checks parity in its own contract check.
 ## Binding ADRs
 
 - `system/adr/ADR-018-operations-boundary-and-enforced-architecture-2026-10-03.md`
+- `system/adr/ADR-037-one-validation-per-save-2027-01-02.md`

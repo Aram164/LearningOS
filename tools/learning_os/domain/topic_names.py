@@ -5,9 +5,9 @@ from __future__ import annotations
 import collections
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 ANGLES: tuple[str, ...] = (
     "course-aligned",
@@ -356,11 +356,18 @@ def pattern(name: str) -> re.Pattern[str]:
 
 @dataclass(frozen=True)
 class TopicNameIndex:
-    """Precompiled name tables and whole-word patterns for active concepts."""
+    """Name tables for active concepts, and whole-word patterns once they are needed."""
 
     concepts: dict[str, tuple[str, str | None, list[str]]]
     strong_names: dict[str, list[tuple[str, bool]]]
-    patterns: dict[str, list[tuple[str, bool, re.Pattern[str]]]]
+
+    @cached_property
+    def patterns(self) -> dict[str, list[tuple[str, bool, re.Pattern[str]]]]:
+        """Compiled only for a search in text; a name spelled as stored needs none."""
+        return {
+            cid: [(word, guarded, pattern(word)) for word, guarded in ordered]
+            for cid, ordered in self.strong_names.items()
+        }
 
 
 def build_topic_index(
@@ -369,19 +376,13 @@ def build_topic_index(
     """Build a reusable index over active (non-deprecated) concepts."""
     parsed_names: dict[str, tuple[str, str | None, list[str]]] = {}
     strong_names: dict[str, list[tuple[str, bool]]] = {}
-    patterns: dict[str, list[tuple[str, bool, re.Pattern[str]]]] = {}
     for cid, concept in concepts.items():
         if concept.get("deprecated"):
             continue
         parsed_names[cid] = names(concept)
-        ordered = sorted(strong(concept).items(), key=lambda pair: (-len(pair[0]), pair[0]))
-        strong_names[cid] = ordered
-        patterns[cid] = [(word, guarded, pattern(word)) for word, guarded in ordered]
-    return TopicNameIndex(
-        concepts=parsed_names,
-        strong_names=strong_names,
-        patterns=patterns,
-    )
+        strong_names[cid] = sorted(
+            strong(concept).items(), key=lambda pair: (-len(pair[0]), pair[0]))
+    return TopicNameIndex(concepts=parsed_names, strong_names=strong_names)
 
 
 def names_topic(
@@ -407,29 +408,30 @@ def find(
         return word
     folded = fold(word)
     plain = word.translate(PLAIN)
-    tiers: list[list[str]] = [
-        [
+    tiers: tuple[Callable[[], list[str]], ...] = (
+        lambda: [
             cid
             for cid, (label, _, _) in idx.concepts.items()
             if folded in (fold(label), fold(cid.removeprefix("concept-")))
         ],
-        [
+        lambda: [
             cid
             for cid, (_, _, aliases) in idx.concepts.items()
             if folded in {fold(alias) for alias in aliases}
         ],
-        [
+        lambda: [
             cid
             for cid, entries in idx.strong_names.items()
             if folded in {fold(entry) for entry, _ in entries}
         ],
-        [
+        lambda: [
             cid
             for cid, pats in idx.patterns.items()
             if any(pat.fullmatch(plain) for _, _, pat in pats)
         ],
-    ]
-    for hit in tiers:
+    )
+    for tier in tiers:
+        hit = tier()
         if len(hit) == 1:
             return hit[0]
     return None

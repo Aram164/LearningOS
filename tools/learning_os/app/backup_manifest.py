@@ -663,6 +663,23 @@ def backup_authorities(
     }
 
 
+def _finish_interrupted_saves(root: Path, authority: Path) -> None:
+    """Replay what a crash cut off, as the next save in each private store would.
+
+    A journal that cannot be replayed stays where it is, and there is no backup.
+    Research keeps its own command, ``los research-recover``.
+    """
+    reading = ReadingStore(root, root=authority)
+    study = StudyStore(root, root=authority, is_private_authority_root=True)
+    try:
+        with reading.locked(create=False), reading.page_lock(create=False), study.locked():
+            pass
+    except (ReadingStoreError, StudyStoreError) as exc:
+        raise BackupManifestError(
+            f"BACKUP_PENDING_RECOVERY: an interrupted private save cannot be finished: {exc}"
+        ) from exc
+
+
 def build_backup_manifest(
     root: Path,
     *,
@@ -709,6 +726,8 @@ def build_backup_manifest(
         observed_stats: dict[str, tuple[int, int, int, int, int]] = {}
         shipped_before: list[str] | None = None
         aliases_before: dict[str, str] | None = None
+        if label == READING_MEMORY:
+            _finish_interrupted_saves(root, authority)
         try:
             reading_store = (
                 ReadingStore(root, root=authority)

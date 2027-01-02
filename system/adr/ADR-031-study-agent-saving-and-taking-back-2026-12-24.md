@@ -51,3 +51,5 @@ back without touching anything Aram changed later.
 Run `tests/test_study_save.py`, `tests/test_format_fixtures.py`,
 `tests/test_contract_register.py`, `tests/test_contract_rebump.py`,
 `tests/test_normative_corpus.py`, and `make contract`.
+
+Amended by [ADR-037](ADR-037-one-validation-per-save-2027-01-02.md): the library is validated once, at the save, and not in the check before it.

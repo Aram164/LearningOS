@@ -9,11 +9,13 @@ before the standard legacy catches.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Required, TypedDict
 
+from learning_os.app.build_ahead import BuildAhead, Overview
 from learning_os.app.context import OpContext
 from learning_os.app.outcomes import record_gateway_refusal as _record_gateway_refusal
 from learning_os.app.outcomes import refusal_from_failure as _refusal_from_failure
@@ -29,6 +31,7 @@ from learning_os.app.proposal import (
     TransactionWritesHook,
     ValidationHook,
 )
+from learning_os.derive.projection import generate_all
 from learning_os.derive.validation import validate
 from learning_os.domain.codes import REVISION_CONFLICT
 from learning_os.domain.failures import (
@@ -37,13 +40,14 @@ from learning_os.domain.failures import (
     Refusal,
     TransactionConflict,
     TransactionSnapshotConflict,
+    TransactionValidationFailure,
     WriteRefused,
 )
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import PublishHook, StagedPublication, TransactionResult
 from learning_os.domain.validation import Issue
 from learning_os.store.contracts.gateway import current_gateway_request
-from learning_os.store.derived.remembered import keep as keep_remembered
+from learning_os.store.derived import remembered
 from learning_os.store.fingerprint import canonical_fingerprint as _canonical_fingerprint
 from learning_os.store.fingerprint import seed_source_fingerprint
 from learning_os.store.loader import load_repo
@@ -128,6 +132,19 @@ class _CommitArguments(TypedDict, total=False):
     write_authorities: Mapping[Path, str]
 
 
+def _build_overview(
+    repo: Repo, inputs_before: dict[str, object] | None, snapshot: str,
+) -> Overview:
+    """In the child: every generated file, and the remembered answers that took."""
+    before = remembered.used()
+    seed_source_fingerprint(repo, snapshot)
+    outputs = generate_all(repo, inputs_before=inputs_before)
+    return outputs, {
+        name: {key: answer for key, answer in found.items() if key not in before.get(name, {})}
+        for name, found in remembered.used().items()
+    }
+
+
 def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutcome:
     """Commit one named, receipt-producing canonical transaction.
 
@@ -192,6 +209,7 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
     observed_before: dict[str, object] | None = None
     canonical_before: str | None = None
     validation_summary: dict[str, object] = {}
+    ahead: BuildAhead | None = None
 
     def _safe_observe() -> dict[str, object] | None:
         try:
@@ -200,10 +218,13 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
             return None
 
     def validation_errors() -> Sequence[object]:
-        nonlocal validated_repo, observed_before, canonical_before
+        nonlocal validated_repo, observed_before, canonical_before, ahead
         observed_before = _safe_observe()
         canonical_before = f"sha256:{_canonical_fingerprint(root)}"
         validated_repo = load_repo(root)
+        if proposal.publish == "STANDARD":
+            ahead = BuildAhead.start(functools.partial(
+                _build_overview, validated_repo, observed_before, canonical_before))
         issues = validate(validated_repo, online=False)
         validation_summary.clear()
         validation_summary.update(_validation_summary(root, issues))
@@ -221,9 +242,13 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
             repo = validated_repo
         if snapshot_after_id is not None:
             seed_source_fingerprint(repo, snapshot_after_id)
+        built = ahead.result() if ahead is not None else None
+        if built is not None:
+            remembered.add(root, built[1])
         staged = prepare_repo(
             repo, inputs_before=observed_before,
             canonical_before=canonical_before or snapshot_after_id,
+            outputs=built[0] if built is not None else None,
         )
         validated_repo = None
         observed_before = None
@@ -302,6 +327,11 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         # use still exits 2 through los.py's TransactionFailure handler.
         raise
     except TransactionFailure as exc:
+        if isinstance(exc, TransactionValidationFailure) and proposal.older_error is not None:
+            older = next((issue for issue in validate(load_repo(root), online=False)
+                          if issue.severity == "E"), None)
+            if older is not None:
+                raise proposal.older_error(older) from exc
         # Canonical write refusal is a handled operator error, not an internal
         # process failure. Preserve the gateway's established exit-code 2.
         # A typed failure also records its V2 code for the gateway dispatch;
@@ -310,7 +340,10 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         if refusal is not None:
             _record_gateway_refusal(refusal.code, refusal.retryable)
         return CommitOutcome(2, [str(exc)], {}, refusal=refusal)
-    keep_remembered(root)
+    finally:
+        if ahead is not None:
+            ahead.stop()
+    remembered.keep(root)
     confirmation = _confirmation_from(result)
     if validation_summary and not confirmation.get("replayed"):
         LAST_VALIDATION.set(dict(validation_summary))
